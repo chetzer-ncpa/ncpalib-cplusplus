@@ -20,17 +20,18 @@ namespace NCPA {
          * @brief
          */
         class abstract_atmospheric_property_1d
-            : public abstract_atmospheric_property {
+            : public Cloneable<abstract_atmospheric_property_1d,abstract_atmospheric_property> {
+                using parent_t = Cloneable<abstract_atmospheric_property_1d,abstract_atmospheric_property>;
             public:
                 /**
                  * @brief
                  */
-                abstract_atmospheric_property_1d() {}
+                abstract_atmospheric_property_1d() = default;
 
                 /**
                  * @brief
                  */
-                virtual ~abstract_atmospheric_property_1d() {}
+                virtual ~abstract_atmospheric_property_1d() = default;
 
                 /**
                  * @brief
@@ -41,8 +42,8 @@ namespace NCPA {
                     abstract_atmospheric_property_1d& a,
                     abstract_atmospheric_property_1d& b ) noexcept {
                     using std::swap;
-                    swap( static_cast<abstract_atmospheric_property&>( a ),
-                          static_cast<abstract_atmospheric_property&>( b ) );
+                    swap( static_cast<parent_t&>( a ),
+                          static_cast<parent_t&>( b ) );
                 }
 
                 /**
@@ -51,10 +52,7 @@ namespace NCPA {
                  */
                 virtual size_t size() const = 0;
 
-                /**
-                 * @brief
-                 * @return std::unique_ptr<abstract_atmospheric_property_1d>
-                 */
+               
                 virtual std::unique_ptr<abstract_atmospheric_property_1d>
                     clone1d() const = 0;
 
@@ -70,7 +68,7 @@ namespace NCPA {
                  * @return abstract_atmospheric_property_1d&
                  */
                 virtual abstract_atmospheric_property_1d& set_interpolator(
-                    NCPA::interpolation::interpolator_1d_type_t interp_type )
+                    NCPA::interpolation::interpolator_type_t interp_type )
                     = 0;
 
                 /**
@@ -78,15 +76,15 @@ namespace NCPA {
                  * @param extrap_type
                  * @return abstract_atmospheric_property_1d&
                  */
-                virtual abstract_atmospheric_property_1d& set_extrapolator(
-                    NCPA::interpolation::extrapolator_1d_type_t extrap_type )
-                    = 0;
+                // virtual abstract_atmospheric_property_1d& set_extrapolator(
+                //     NCPA::interpolation::extrapolator_type_t extrap_type )
+                //     = 0;
 
                 /**
                  * @brief
                  * @return NCPA::interpolation::Interpolator1D<double, double>&
                  */
-                virtual NCPA::interpolation::Interpolator1D<double, double>&
+                virtual NCPA::interpolation::Interpolator<double>&
                     interpolator() = 0;
 
                 /**

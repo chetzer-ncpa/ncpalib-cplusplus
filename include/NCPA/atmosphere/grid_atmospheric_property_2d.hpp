@@ -1,10 +1,12 @@
 #pragma once
 
+#include "NCPA/arrays.hpp"
 #include "NCPA/atmosphere/abstract_atmospheric_property.hpp"
 #include "NCPA/atmosphere/abstract_atmospheric_property_2d.hpp"
 #include "NCPA/atmosphere/AtmosphericProperty1D.hpp"
 #include "NCPA/atmosphere/declarations.hpp"
 #include "NCPA/atmosphere/tuple_atmospheric_property_1d.hpp"
+#include "NCPA/cloneable.hpp"
 #include "NCPA/defines.hpp"
 #include "NCPA/exceptions.hpp"
 #include "NCPA/interpolation.hpp"
@@ -16,21 +18,26 @@
 namespace NCPA {
     namespace atmos {
         class grid_atmospheric_property_2d
-            : public abstract_atmospheric_property_2d {
+            : public Cloneable<grid_atmospheric_property_2d,
+                               abstract_atmospheric_property_2d> {
+                using parent_t = Cloneable<grid_atmospheric_property_2d,
+                                           abstract_atmospheric_property_2d>;
+
             public:
                 using abstract_atmospheric_property_2d::resample;
 
                 grid_atmospheric_property_2d() {
                     set_interpolator(
-                        NCPA::interpolation::interpolator_2d_type_t::
-                            NEAREST_NEIGHBOR );
+                        NCPA::interpolation::interpolator_type_t::
+                            NEAREST_NEIGHBOR_2D );
                 }
 
                 grid_atmospheric_property_2d( const vector_u_t& r,
                                               const vector_u_t& z,
                                               const vector2d_u_t& p ) :
                     grid_atmospheric_property_2d() {
-                    if (p.dim( 0 ) != r.size() || p.dim( 1 ) != z.size()) {
+                    if (p.get().dim( 0 ) != r.size()
+                        || p.get().dim( 1 ) != z.size()) {
                         throw std::range_error( "Values dimensions do not "
                                                 "match axes dimensions!" );
                     }
@@ -51,9 +58,9 @@ namespace NCPA {
                 }
 
                 virtual grid_atmospheric_property_2d& clear() override {
-                    _axes[ 0 ].clear();
-                    _axes[ 1 ].clear();
-                    _vals.clear();
+                    _axes[ 0 ].get().clear();
+                    _axes[ 1 ].get().clear();
+                    _vals.get().clear();
                     _axis_limits[ 0 ] = std::pair<double, double>( { 0, 0 } );
                     _axis_limits[ 1 ] = std::pair<double, double>( { 0, 0 } );
                     _spline.clear();
@@ -72,19 +79,24 @@ namespace NCPA {
                     this->clear();
                     _axes[ 0 ] = ranges;
                     _axes[ 1 ] = atmos1ds[ 0 ]->axis();
-                    _vals = vector2d_u_t( _axes[ 0 ].size(), _axes[ 1 ].size(),
-                                          atmos1ds[ 0 ]->get_units() );
+                    _vals.get().resize( _axes[ 0 ].size(), _axes[ 1 ].size() );
+                    _vals.set_units( atmos1ds[ 0 ]->get_units() );
+                    // _vals = vector2d_u_t( _axes[ 0 ].size(), _axes[ 1
+                    // ].size(),
+                    //                       atmos1ds[ 0 ]->get_units() );
                     for (size_t i = 0; i < ranges.size(); ++i) {
                         auto clone = atmos1ds[ i ]->clone1d();
                         abstract_atmospheric_property_1d *temp = clone.get();
                         temp->resample( _axes[ 1 ] );
-                        _vals[ i ] = temp->values();
+                        size_t counter = 0;
+                        for (auto val : temp->values().get()) {
+                            _vals.get().at( i, counter++ ) = val;
+                        }
                     }
                     this->reset_limits( 0 );
                     this->reset_limits( 1 );
                     this->_init_spline();
                     return *this;
-                    ;
                 }
 
                 virtual grid_atmospheric_property_2d& set(
@@ -92,7 +104,7 @@ namespace NCPA {
                     const abstract_atmospheric_property_1d& atmos1d )
                     override {
                     return this->set(
-                        vector_u_t( 1, range ),
+                        vector_u_t( range ),
                         std::vector<const abstract_atmospheric_property_1d *>(
                             1, &atmos1d ) );
                 }
@@ -108,19 +120,32 @@ namespace NCPA {
                     const scalar_u_t& range,
                     const abstract_atmospheric_property_1d& atmos1d )
                     override {
-                    _axes[ 0 ].push_back(
+                    _axes[ 0 ].get().push_back(
                         range.get_as( _axes[ 0 ].get_units() ) );
                     auto clone                             = atmos1d.clone1d();
                     abstract_atmospheric_property_1d *temp = clone.get();
                     temp->resample( _axes[ 1 ] );
-                    auto shape = _vals.shape();
+                    auto appended_vals = temp->values();
+
+                    auto shape = _vals.get().shape();
                     shape[ 0 ]++;
-                    _vals.reshape( shape );
-                    _vals[ shape[ 0 ] - 1 ] = temp->values();
+                    SmartVector<double> newvals( shape );
+                    size_t nr = shape[ 0 ];
+                    size_t nz = shape[ 1 ];
+
+                    for (size_t r = 0; r < nr; ++r) {
+                        for (size_t z = 0; z < nz; ++z) {
+                            if (r == ( nr - 1 )) {
+                                newvals.at( r, z )
+                                    = appended_vals.get().at( z );
+                            } else {
+                                newvals.at( r, z ) = _vals.get().at( r, z );
+                            }
+                        }
+                    }
                     this->reset_limits( 0 );
                     this->_init_spline();
                     return *this;
-                    ;
                 }
 
                 grid_atmospheric_property_2d(
@@ -141,19 +166,19 @@ namespace NCPA {
                                   grid_atmospheric_property_2d& b ) noexcept {
                     using std::swap;
                     swap(
-                        static_cast<abstract_atmospheric_property_2d&>( a ),
-                        static_cast<abstract_atmospheric_property_2d&>( a ) );
+                        static_cast<parent_t&>( a ),
+                        static_cast<parent_t&>( a ) );
                     swap( a._axes, b._axes );
                     swap( a._vals, b._vals );
                     swap( a._spline, b._spline );
                     swap( a._axis_limits, b._axis_limits );
                 }
 
-                virtual std::unique_ptr<abstract_atmospheric_property> clone()
-                    const override {
-                    return std::unique_ptr<abstract_atmospheric_property>(
-                        new grid_atmospheric_property_2d( *this ) );
-                }
+                // virtual std::unique_ptr<abstract_atmospheric_property> clone()
+                //     const override {
+                //     return std::unique_ptr<abstract_atmospheric_property>(
+                //         new grid_atmospheric_property_2d( *this ) );
+                // }
 
                 virtual grid_atmospheric_property_2d& copy(
                     const abstract_atmospheric_property& source ) override {
@@ -171,6 +196,8 @@ namespace NCPA {
                                 &source );
 
                         const vector_u_t srcvec = srcptr->values();
+                        
+
                         vector2d_u_t values2d( 1, srcvec.size(),
                                                srcvec.get_units() );
                         for (size_t i = 0; i < srcptr->size(); ++i) {
@@ -429,7 +456,7 @@ namespace NCPA {
                 std::array<vector_u_t, 2> _axes;
                 std::array<std::pair<double, double>, 2> _axis_limits;
                 vector2d_u_t _vals;
-                NCPA::interpolation::Interpolator2D<double, double>
+                NCPA::interpolation::Interpolator<double>
                     _spline;  // stored as [r][z]
         };
     }  // namespace atmos

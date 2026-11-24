@@ -14,18 +14,18 @@
       NCPA::interpolation::interpolator_1d_type_t::GSL_STEFFEN
 #else
 #  define NCPA_ATMOSPHERE_DEFAULT_1D_INTERPOLATOR \
-      NCPA::interpolation::interpolator_1d_type_t::LANL_CUBIC
+      NCPA::interpolation::interpolator_type_t::LANL_CUBIC
 #endif
 
 #ifndef NCPA_ATMOSPHERE_DEFAULT_2D_INTERPOLATOR
 #  define NCPA_ATMOSPHERE_DEFAULT_2D_INTERPOLATOR \
-      NCPA::interpolation::interpolator_2d_type_t::LANL_BICUBIC
+      NCPA::interpolation::interpolator_type_t::LANL_NATURAL_2D
 #endif
 
-#ifndef NCPA_ATMOSPHERE_DEFAULT_3D_INTERPOLATOR
-#  define NCPA_ATMOSPHERE_DEFAULT_3D_INTERPOLATOR \
-      NCPA::interpolation::interpolator_3d_type_t::LANL_HYBRID
-#endif
+// #ifndef NCPA_ATMOSPHERE_DEFAULT_3D_INTERPOLATOR
+// #  define NCPA_ATMOSPHERE_DEFAULT_3D_INTERPOLATOR \
+//       NCPA::interpolation::interpolator_3d_type_t::LANL_HYBRID
+// #endif
 
 #ifndef NCPA_ATMOSPHERE_DEFAULT_DISTANCE_UNITS
 #  define NCPA_ATMOSPHERE_DEFAULT_DISTANCE_UNITS NCPA::units::KILOMETERS
@@ -36,11 +36,14 @@ namespace NCPA {
         class constants {
             public:
                 constexpr static double GAMMA() { return 1.4; }
-
                 constexpr static double R() { return 287.0; }
         };
 
+        class AtmosphericProperty;
+        class InterpolatedAtmosphericProperty;
+
         enum class dimension_t { X, Y, Z, VERTICAL, RADIAL, AZIMUTHAL, POLAR };
+        enum class atmospheric_property_t { INTERPOLATED };
         enum class atmospheric_property_1d_t { TUPLE };
         enum class atmospheric_property_2d_t {
             STRATIFIED,
@@ -53,9 +56,10 @@ namespace NCPA {
         enum class atmosphere_3d_t { GRID, STRATIFIED };
 
         // Public API
-        class AtmosphericProperty1D;
-        class AtmosphericProperty2D;
-        class AtmosphericProperty3D;
+        // class AtmosphericProperty1D;
+        // class AtmosphericProperty2D;
+        // class AtmosphericProperty3D;
+        class AtmosphericProperty;
         // class AtmosphericProperty;
         class AtmosphericModel;
         class Atmosphere1D;
@@ -67,8 +71,8 @@ namespace NCPA {
         // internal declarations and convenience typedefs
         typedef NCPA::units::ScalarWithUnits<double> scalar_u_t;
         typedef NCPA::units::VectorWithUnits<double> vector_u_t;
-        typedef NCPA::units::Vector2DWithUnits<double> vector2d_u_t;
-        typedef NCPA::units::Vector3DWithUnits<double> vector3d_u_t;
+        typedef NCPA::units::WithUnits<NCPA::arrays::SmartVector<double>> vector2d_u_t;
+        typedef NCPA::units::WithUnits<NCPA::arrays::SmartVector<double>> vector3d_u_t;
         typedef NCPA::units::units_ptr_t units_ptr_t;
 
         // atmospheres

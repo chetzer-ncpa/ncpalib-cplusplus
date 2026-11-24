@@ -8,6 +8,7 @@
 #include "NCPA/atmosphere/abstract_atmospheric_property.hpp"
 #include "NCPA/atmosphere/AtmosphericProperty1D.hpp"
 #include "NCPA/atmosphere/declarations.hpp"
+#include "NCPA/cloneable.hpp"
 #include "NCPA/defines.hpp"
 #include "NCPA/exceptions.hpp"
 #include "NCPA/interpolation.hpp"
@@ -23,12 +24,11 @@ namespace NCPA {
          * @brief
          */
         class abstract_atmospheric_property_2d
-            : public abstract_atmospheric_property {
+            : public Cloneable<abstract_atmospheric_property_2d,abstract_atmospheric_property> {
+                using parent_t = Cloneable<abstract_atmospheric_property_2d,abstract_atmospheric_property>;
             public:
-                /**
-                 * @brief
-                 */
-                virtual ~abstract_atmospheric_property_2d() {}
+                abstract_atmospheric_property_2d() = default;
+                virtual ~abstract_atmospheric_property_2d() = default;
 
                 /**
                  * @brief
@@ -133,16 +133,7 @@ namespace NCPA {
                  * @return abstract_atmospheric_property_2d&
                  */
                 virtual abstract_atmospheric_property_2d& set_interpolator(
-                    NCPA::interpolation::interpolator_2d_type_t interp_type )
-                    = 0;
-
-                /**
-                 * @brief
-                 * @param interp_type
-                 * @return abstract_atmospheric_property_2d&
-                 */
-                virtual abstract_atmospheric_property_2d& set_interpolator(
-                    NCPA::interpolation::interpolator_1d_type_t interp_type )
+                    NCPA::interpolation::interpolator_type_t interp_type )
                     = 0;
 
                 /**

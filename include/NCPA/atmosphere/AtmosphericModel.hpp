@@ -2,7 +2,7 @@
 
 namespace NCPA {
     namespace atmos {
-        class AtmosphericModel {
+        class _atmospheric_model {
             public:
                 virtual ~AtmosphericModel() = default;
 
