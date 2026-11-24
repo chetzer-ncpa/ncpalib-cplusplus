@@ -1,14 +1,20 @@
 #pragma once
 
 #include "NCPA/arrays.hpp"
-#include "NCPA/units/declarations.hpp"
+#include "NCPA/math.hpp"
+#include "NCPA/types.hpp"
 #include "NCPA/units/unit.hpp"
 
 #include <type_traits>
 
+#ifndef NCPA_UNITS_WITHUNITS_STRICT_DEFAULT
+#  define NCPA_UNITS_WITHUNITS_STRICT_DEFAULT false
+#endif
+
 namespace NCPA {
     namespace units {
         using namespace NCPA::arrays;
+        using NCPA::types::is_iterable_v;
 
         template<typename BaseType>
         class WithUnits {
@@ -16,28 +22,59 @@ namespace NCPA {
                 WithUnits() : _value {}, _units { nullptr } {}
 
                 WithUnits( BaseType value ) :
-                    _value { std::move( value ) }, _units { nullptr } {}
+                    _value { std::move( value ) },
+                    _units { nullptr },
+                    _strict { NCPA_UNITS_WITHUNITS_STRICT_DEFAULT } {}
 
-                WithUnits( BaseType value, const Unit *u ) :
-                    _value { std::move( value ) }, _units { u } {}
+                WithUnits( BaseType value, const Unit *u,
+                           bool strict
+                           = NCPA_UNITS_WITHUNITS_STRICT_DEFAULT ) :
+                    _value { std::move( value ) },
+                    _units { u },
+                    _strict { strict } {}
 
-                WithUnits( BaseType value, const Unit& u ) :
-                    _value { std::move( value ) }, _units { &u } {}
+                WithUnits( BaseType value, const Unit& u,
+                           bool strict
+                           = NCPA_UNITS_WITHUNITS_STRICT_DEFAULT ) :
+                    _value { std::move( value ) },
+                    _units { &u },
+                    _strict { strict } {}
 
-                WithUnits( BaseType value, std::string u ) :
-                    _value { std::move( value ) }, _units { Units::from_string(u) } {}
+                WithUnits( BaseType value, const std::string& u,
+                           bool strict
+                           = NCPA_UNITS_WITHUNITS_STRICT_DEFAULT ) :
+                    _value { std::move( value ) },
+                    _units { Units::from_string( u ) },
+                    _strict { strict } {}
 
-                // template<typename... Args>
-                // WithUnits( Args... args, const Unit *u ) :
-                //     _value( args... ), _units { u } {}
-
-                // template<typename... Args>
-                // WithUnits( Args... args, const Unit& u ) :
-                //     _value( args... ), _units { &u } {}
+                // template<typename T>
+                // WithUnits( const WithUnits<T>& other ) :
+                //     _units { other.get_units() }, _strict { other.strict() }
+                //     { if constexpr (std::is_convertible_v<T, BaseType>) {
+                //         _value = other.get();
+                //     } else {
+                //         static_assert( "Can't convert value types!" );
+                //     }
+                // }
 
                 template<typename T>
                 WithUnits( const WithUnits<T>& other ) :
-                    _value { other.get() }, _units { other.get_units() } {}
+                    _units { other.get_units() }, _strict { other.strict() } {
+                    static_assert( std::is_convertible_v<T, BaseType>,
+                                   "Cannot convert WithUnits value type" );
+
+                    _value = other.get();
+                }
+
+                template<typename T                         = BaseType,
+                         typename std::enable_if<!std::is_arithmetic<T>::value,
+                                                 int>::type = 0>
+                WithUnits( const WithUnits<typename T::value_type>& other ) :
+                    _value {
+                        1, other.get()
+                    },  // creates one-element vector from scalar inputs
+                    _units { other.get_units() },
+                    _strict { other.strict() } {}
 
                 WithUnits( const WithUnits& ) = default;
 
@@ -64,37 +101,95 @@ namespace NCPA {
                     using std::swap;
                     swap( a._value, b._value );
                     swap( a._units, b._units );
+                    swap( a._strict, b._strict );
                 }
 
                 WithUnits<BaseType> as( const Unit& units ) const {
                     _check_units_pointer();
-                    WithUnits<BaseType> converted( *this );
-                    converted.convert_units( units );
-                    return converted;
+                    if (_units != nullptr) {
+                        WithUnits<BaseType> converted( *this );
+                        converted.convert_units( units );
+                        return converted;
+                    } else {
+                        return *this;
+                    }
                 }
 
-                WithUnits<BaseType> as( const Unit* units ) const {
+                WithUnits<BaseType> as( const Unit *units ) const {
                     if (units == nullptr) {
-                        throw UnitsNotSet("Can't convert to a null unit");
+                        throw UnitsNotSet( "Can't convert to a null unit" );
                     }
                     return this->as( *units );
                 }
 
-                WithUnits<BaseType> as( std::string units ) const {
-                    return this->as( Units::from_string(units) );
+                WithUnits<BaseType> as( const std::string& units ) const {
+                    return this->as( Units::from_string( units ) );
+                }
+
+                auto& at( size_t n ) {
+                    if constexpr (std::is_arithmetic_v<BaseType>) {
+                        if (n != 0) {
+                            throw std::out_of_range(
+                                "Requested non-zero index from scalar "
+                                "value!" );
+                        }
+                        return _value;
+                    } else if constexpr (is_iterable_v<BaseType>) {
+                        return _value.at( n );
+                    } else {
+                        static_assert( NCPA::types::always_false_v<BaseType>,
+                                       "at<T>() requires arithmetic "
+                                       "or iterable type" );
+                    }
+                }
+
+                const auto& at( size_t n ) const {
+                    if constexpr (std::is_arithmetic_v<BaseType>) {
+                        if (n != 0) {
+                            throw std::out_of_range(
+                                "Requested non-zero index from scalar "
+                                "value!" );
+                        }
+                        return _value;
+                    } else if constexpr (is_iterable_v<BaseType>) {
+                        return _value.at( n );
+                    } else {
+                        static_assert( NCPA::types::always_false_v<BaseType>,
+                                       "at<T>() requires arithmetic "
+                                       "or iterable type" );
+                    }
                 }
 
                 void convert_units( const Unit& new_units ) {
-                    // will throw invalid_conversion and leave original units
-                    // unchanged if there's an error.  If there's no change in
-                    // units, don't bother with the calculation
                     _check_units_pointer();
-                    const Unit *oldunits = this->get_units();
-                    if (!new_units.equals( *oldunits )) {
-                        BaseType buffer
-                            = _units->convert_to( _value, new_units );
-                        _value = buffer;
-                        _units = &new_units;
+                    if constexpr (std::is_arithmetic_v<BaseType>) {
+                        if (_units != nullptr) {
+                            const Unit *oldunits = this->get_units();
+                            if (!new_units.equals( *oldunits )) {
+                                _value
+                                    = _units->convert_to( _value, &new_units );
+                                _units = &new_units;
+                            }
+                        }
+                    } else if constexpr (is_iterable_v<BaseType>) {
+                        if (_units != nullptr) {
+                            const Unit *oldunits = this->get_units();
+                            if (!new_units.equals( *oldunits )) {
+                                std::transform( _value.begin(), _value.end(),
+                                                _value.begin(),
+                                                [ & ]( const auto& v ) {
+                                                    return _units->convert_to(
+                                                        v, new_units );
+                                                } );
+
+                                _units = &new_units;
+                            }
+                        }
+                    } else {
+                        static_assert(
+                            NCPA::types::always_false_v<BaseType>,
+                            "convert_units<T>() requires arithmetic "
+                            "or iterable base type" );
                     }
                 }
 
@@ -107,7 +202,7 @@ namespace NCPA {
                     this->convert_units( *new_units );
                 }
 
-                void convert_units( std::string new_units ) {
+                void convert_units( const std::string& new_units ) {
                     this->convert_units( *Units::from_string( new_units ) );
                 }
 
@@ -116,7 +211,7 @@ namespace NCPA {
                 const BaseType& get() const { return _value; }
 
                 BaseType get_as( const Unit *units ) const {
-                    _check_units_pointer();
+                    _check_units_pointer( true );
                     if (units == nullptr) {
                         throw UnitsNotSet( "Target units are null" );
                     }
@@ -127,7 +222,25 @@ namespace NCPA {
                     return this->get_as( &units );
                 }
 
+                template<typename T                         = BaseType,
+                         typename std::enable_if<std::is_arithmetic<T>::value,
+                                                 int>::type = 0>
+                WithUnits<T> get_scalar( size_t ind ) const {
+                    return *this;
+                }
+
+                template<typename T                         = BaseType,
+                         typename std::enable_if<!std::is_arithmetic<T>::value,
+                                                 int>::type = 0>
+                WithUnits<typename T::value_type> get_scalar(
+                    size_t ind ) const {
+                    return WithUnits<typename T::value_type>(
+                        _value.at( ind ), this->get_units(), this->strict() );
+                }
+
                 const Unit *get_units() const { return _units; }
+
+                bool has_units() const { return ( _units != nullptr ); }
 
                 WithUnits<BaseType>& set( const BaseType& val ) {
                     return this->set_value( val );
@@ -154,7 +267,7 @@ namespace NCPA {
                     return this->set_units( &u );
                 }
 
-                WithUnits<BaseType>& set_units( std::string u ) {
+                WithUnits<BaseType>& set_units( const std::string& u ) {
                     return this->set_units( Units::from_string( u ) );
                 }
 
@@ -162,6 +275,95 @@ namespace NCPA {
                     _value = val;
                     return *this;
                 }
+
+                size_t size() const {
+                    if constexpr (std::is_arithmetic_v<BaseType>) {
+                        return 1;
+                    } else if constexpr (is_iterable_v<BaseType>) {
+                        return _value.size();
+                    } else {
+                        static_assert( NCPA::types::always_false_v<BaseType>,
+                                       "size<T>() requires arithmetic "
+                                       "or iterable base type" );
+                    }
+                }
+
+                auto to_vector() const {
+                    if constexpr (std::is_arithmetic_v<BaseType>) {
+                        return std::vector<BaseType> { _value };
+                    } else if constexpr (is_iterable_v<BaseType>) {
+                        std::vector<typename BaseType::value_type> out;
+                        out.reserve( this->size() );
+                        std::copy( _value.begin(), _value.end(),
+                                   std::back_inserter( out ) );
+                        return out;
+                    } else {
+                        static_assert( NCPA::types::always_false_v<BaseType>,
+                                       "to_vector<T>() requires arithmetic "
+                                       "or iterable base type" );
+                    }
+                }
+
+                // template<typename T                         = BaseType,
+                //          typename
+                //          std::enable_if<!std::is_arithmetic<T>::value,
+                //                                  int>::type = 0>
+                // std::vector<typename T::value_type> to_vector() const {
+                //     std::vector<typename T::value_type> out;
+                //     out.reserve( this->size() );
+                //     std::copy( _value.begin(), _value.end(),
+                //                std::back_inserter( out ) );
+                //     return out;
+                // }
+
+
+                bool strict() const { return _strict; }
+
+                void strict( bool tf ) { _strict = tf; }
+
+                auto& operator[]( size_t n ) {
+                    return this->at( n );
+                    // if constexpr (std::is_arithmetic_v<BaseType>) {
+                    //     if (n != 0) {
+                    //         throw std::out_of_range(
+                    //             "Requested non-zero index from scalar "
+                    //             "value!" );
+                    //     }
+                    //     return _value;
+                    // } else {
+                    //     return _value.at( n );
+                    // }
+                }
+
+                const auto& operator[]( size_t n ) const {
+                    return this->at( n );
+                    // if constexpr (std::is_arithmetic_v<BaseType>) {
+                    //     if (n != 0) {
+                    //         throw std::out_of_range(
+                    //             "Requested non-zero index from scalar "
+                    //             "value!" );
+                    //     }
+                    //     return _value;
+                    // } else {
+                    //     return _value.at( n );
+                    // }
+                }
+
+                // template<typename T                         = BaseType,
+                //          typename
+                //          std::enable_if<!std::is_arithmetic<T>::value,
+                //                                  int>::type = 0>
+                // typename T::value_type& operator[]( size_t n ) {
+                //     return _value.at( n );
+                // }
+
+                // template<typename T                         = BaseType,
+                //          typename
+                //          std::enable_if<!std::is_arithmetic<T>::value,
+                //                                  int>::type = 0>
+                // const typename T::value_type& operator[]( size_t n ) const {
+                //     return _value.at( n );
+                // }
 
                 template<typename T                         = BaseType,
                          typename std::enable_if<std::is_arithmetic<T>::value,
@@ -184,10 +386,18 @@ namespace NCPA {
                 template<typename T                         = BaseType,
                          typename std::enable_if<std::is_arithmetic<T>::value,
                                                  int>::type = 0>
-                WithUnits<T> operator+=( const WithUnits<T>& second ) {
+                WithUnits<T>& operator+=( const WithUnits<T>& second ) {
                     _check_units_pointer();
-                    if (this->_units->is_convertible_to(
-                            *( second._units ) )) {
+                    if (!has_units()) {
+                        if (!( this->strict() || second.strict() )) {
+                            this->_value += second.get();
+                            return *this;
+                        } else {
+                            throw UnitsNotSet( "One or more units not set and "
+                                               "strict checking enabled" );
+                        }
+                    } else if (this->_units->is_convertible_to(
+                                   *( second._units ) )) {
                         this->_value += second.get_as( *( this->_units ) );
                         return *this;
                     }
@@ -197,7 +407,7 @@ namespace NCPA {
                 template<typename T                         = BaseType,
                          typename std::enable_if<std::is_arithmetic<T>::value,
                                                  int>::type = 0>
-                WithUnits<T> operator+=( T val ) {
+                WithUnits<T>& operator+=( T val ) {
                     this->_value += val;
                     return *this;
                 }
@@ -223,7 +433,7 @@ namespace NCPA {
                 template<typename T                         = BaseType,
                          typename std::enable_if<std::is_arithmetic<T>::value,
                                                  int>::type = 0>
-                WithUnits<T> operator-=( const WithUnits<T>& second ) {
+                WithUnits<T>& operator-=( const WithUnits<T>& second ) {
                     *this += -second;
                     return *this;
                 }
@@ -231,7 +441,7 @@ namespace NCPA {
                 template<typename T                         = BaseType,
                          typename std::enable_if<std::is_arithmetic<T>::value,
                                                  int>::type = 0>
-                WithUnits<T> operator-=( T second ) {
+                WithUnits<T>& operator-=( T second ) {
                     *this += -second;
                     return *this;
                 }
@@ -239,7 +449,7 @@ namespace NCPA {
                 template<typename T                         = BaseType,
                          typename std::enable_if<std::is_arithmetic<T>::value,
                                                  int>::type = 0>
-                WithUnits<T> operator*=( T factor ) {
+                WithUnits<T>& operator*=( T factor ) {
                     this->_value *= factor;
                     return *this;
                 }
@@ -247,9 +457,22 @@ namespace NCPA {
                 template<typename T                         = BaseType,
                          typename std::enable_if<std::is_arithmetic<T>::value,
                                                  int>::type = 0>
-                WithUnits<T> operator/=( T factor ) {
-                    this->_value /= factor;
-                    return *this;
+                WithUnits<T>& operator*=( const WithUnits<T>& second ) {
+                    _check_units_pointer();
+                    if (!has_units()) {
+                        if (!( this->strict() || second.strict() )) {
+                            this->_value *= second.get();
+                            return *this;
+                        } else {
+                            throw UnitsNotSet( "One or more units not set and "
+                                               "strict checking enabled" );
+                        }
+                    } else if (this->_units->is_convertible_to(
+                                   *( second._units ) )) {
+                        this->_value *= second.get_as( *( this->_units ) );
+                        return *this;
+                    }
+                    throw this->_units->invalid_conversion( *second._units );
                 }
 
                 template<typename T                         = BaseType,
@@ -259,6 +482,35 @@ namespace NCPA {
                     WithUnits<T> temp( *this );
                     temp *= factor;
                     return temp;
+                }
+
+                template<typename T                         = BaseType,
+                         typename std::enable_if<std::is_arithmetic<T>::value,
+                                                 int>::type = 0>
+                WithUnits<T>& operator/=( T factor ) {
+                    this->_value /= factor;
+                    return *this;
+                }
+
+                template<typename T                         = BaseType,
+                         typename std::enable_if<std::is_arithmetic<T>::value,
+                                                 int>::type = 0>
+                WithUnits<T>& operator/=( const WithUnits<T>& second ) {
+                    _check_units_pointer();
+                    if (!has_units()) {
+                        if (!( this->strict() || second.strict() )) {
+                            this->_value /= second.get();
+                            return *this;
+                        } else {
+                            throw UnitsNotSet( "One or more units not set and "
+                                               "strict checking enabled" );
+                        }
+                    } else if (this->_units->is_convertible_to(
+                                   *( second._units ) )) {
+                        this->_value /= second.get_as( *( this->_units ) );
+                        return *this;
+                    }
+                    throw this->_units->invalid_conversion( *second._units );
                 }
 
                 template<typename T                         = BaseType,
@@ -283,9 +535,14 @@ namespace NCPA {
             private:
                 BaseType _value;
                 const Unit *_units = nullptr;
+                bool _strict       = NCPA_UNITS_WITHUNITS_STRICT_DEFAULT;
 
                 void _check_units_pointer() const {
-                    if (_units == nullptr) {
+                    _check_units_pointer( _strict );
+                }
+
+                void _check_units_pointer( bool force_strict ) const {
+                    if (force_strict && _units == nullptr) {
                         throw UnitsNotSet();
                     }
                 }
@@ -301,7 +558,7 @@ namespace NCPA {
                            *( b.get_units() ) )) {
                 WithUnits<T> bb = b;
                 bb.convert_units( a.get_units() );
-                return ( a.get() == bb.get() );
+                return ( NCPA::math::equals( a.get(), bb.get() ) );
             } else {
                 return false;
             }
@@ -329,7 +586,8 @@ namespace NCPA {
         typename std::enable_if<std::is_arithmetic<T>::value, bool>::type
             operator>( const WithUnits<T>& a, const WithUnits<T>& b ) {
             if (a.get_units() == nullptr || b.get_units() == nullptr) {
-                throw InvalidConversion( "One or both units is null in comparison" );
+                throw InvalidConversion(
+                    "One or both units is null in comparison" );
             } else if (a.get_units()->is_convertible_to(
                            *( b.get_units() ) )) {
                 WithUnits<T> bb = b;
@@ -343,7 +601,8 @@ namespace NCPA {
         typename std::enable_if<std::is_arithmetic<T>::value, bool>::type
             operator<( const WithUnits<T>& a, const WithUnits<T>& b ) {
             if (a.get_units() == nullptr || b.get_units() == nullptr) {
-                throw InvalidConversion( "One or both units is null in comparison" );
+                throw InvalidConversion(
+                    "One or both units is null in comparison" );
             } else if (a.get_units()->is_convertible_to(
                            *( b.get_units() ) )) {
                 WithUnits<T> bb = b;
@@ -352,5 +611,15 @@ namespace NCPA {
             }
             throw a.get_units()->invalid_conversion( *b.get_units() );
         }
+
+        template<typename T = double>
+        using SmartVectorWithUnits = WithUnits<NCPA::arrays::SmartVector<T>>;
+
+        template<typename T = double>
+        using VectorWithUnits = WithUnits<std::vector<T>>;
+
+        template<typename T = double>
+        using ScalarWithUnits = WithUnits<T>;
+
     }  // namespace units
 }  // namespace NCPA

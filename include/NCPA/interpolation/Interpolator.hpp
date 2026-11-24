@@ -16,7 +16,7 @@ namespace NCPA {
         class Interpolator<
             FloatType, typename std::enable_if<
                            std::is_floating_point<FloatType>::value>::type> {
-            friend class Interpolator<std::complex<FloatType>>;
+                friend class Interpolator<std::complex<FloatType>>;
 
             public:
                 Interpolator() = default;
@@ -37,8 +37,7 @@ namespace NCPA {
                     _spline = spline->clone();
                 }
 
-                Interpolator(
-                    const abstract_spline<FloatType>& spline ) {
+                Interpolator( const abstract_spline<FloatType>& spline ) {
                     _spline = spline.clone();
                 }
 
@@ -75,44 +74,71 @@ namespace NCPA {
                     }
                 }
 
-                // FloatType eval_f( const std::vector<FloatType>& x ) {
+                template<typename... Coords>
+                FloatType eval_f( Coords... coords ) {
+                    _check_spline();
+                    return _spline->eval_f( coords... );
+                }
+
+                template<typename... Coords>
+                FloatType eval_df( Coords... coords ) {
+                    _check_spline();
+                    return _spline->eval_df( coords... );
+                }
+
+                template<typename... Coords>
+                FloatType eval_ddf( Coords... coords ) {
+                    _check_spline();
+                    return _spline->eval_ddf( coords... );
+                }
+
+                template<typename... Coords>
+                FloatType eval_dddf( Coords... coords ) {
+                    _check_spline();
+                    return _spline->eval_dddf( coords... );
+                }
+
+                // void fill( const std::vector<FloatType>& x,
+                //            const std::vector<FloatType>& f ) {
                 //     _check_spline();
-                //     return _spline->eval_f( x );
+                //     _spline->fill( x, f );
                 // }
 
-                // FloatType eval_df( const std::vector<FloatType>& x,
-                //                    size_t wrt ) {
+                // void fill( const NCPA::arrays::SmartVector<FloatType>& x,
+                //            const NCPA::arrays::SmartVector<FloatType>& f ) {
                 //     _check_spline();
-                //     return _spline->eval_df( x, wrt );
+                //     _spline->fill( x, f );
                 // }
 
-                // FloatType eval_ddf( const std::vector<FloatType>& x,
-                //                     size_t wrt1, size_t wrt2 ) {
-                //     _check_spline();
-                //     return _spline->eval_ddf( x, wrt1, wrt2 );
-                // }
-
-                // FloatType eval_dddf( const std::vector<FloatType>& x,
-                //                      size_t wrt1, size_t wrt2, size_t wrt3 ) {
-                //     _check_spline();
-                //     return _spline->eval_dddf( x, wrt1, wrt2, wrt3 );
-                // }
-
-                void fill( const std::vector<FloatType>& x,
-                           const std::vector<FloatType>& f ) {
+                template<typename Container1, typename Container2>
+                void fill( const Container1& x, const Container2& f ) {
                     _check_spline();
                     _spline->fill( x, f );
                 }
 
-                void fill( const NCPA::arrays::SmartVector<FloatType>& x,
-                           const NCPA::arrays::SmartVector<FloatType>& f ) {
+                template<typename Container1, typename Container2>
+                void fill( const Container1& x1, const Container1& x2,
+                           const Container2& f ) {
                     _check_spline();
-                    _spline->fill( x, f );
+                    _spline->fill( x1, x2, f );
+                }
+
+                template<typename Container1, typename Container2>
+                void fill( const Container1& x1, const Container1& x2,
+                           const Container1& x3, const Container2& f ) {
+                    _check_spline();
+                    _spline->fill( x1, x2, x3, f );
                 }
 
                 void init( std::vector<size_t> dims ) {
                     _check_spline();
-                    _spline->init(dims);
+                    _spline->init( dims );
+                }
+
+                template<typename... Dims>
+                void init( Dims... dims ) {
+                    this->init( std::vector<size_t> {
+                        static_cast<size_t>( dims )... } );
                 }
 
                 interpolator_type_t interptype() const {
@@ -127,39 +153,20 @@ namespace NCPA {
 
                 void ready() {
                     _check_spline();
+
                     _spline->ready();
                 }
 
-                template<typename... Coords>
-                FloatType eval_f( Coords... coords ) {
+                void set_extrapolator( extrapolator_type extype ) {
                     _check_spline();
-                    return _spline->eval_f( coords... );
+                    _spline->set_extrapolator( extype );
                 }
 
-                template<typename... Coords>
-                FloatType eval_df( Coords... coords ) {
+                void set_extrapolator( size_t axis,
+                                       extrapolator_type extype ) {
                     _check_spline();
-                    return _spline->eval_df( coords... );
+                    _spline->set_extrapolator( axis, extype );
                 }
-
-                template<typename... Coords>
-                FloatType eval_ddf( Coords... coords) {
-                    _check_spline();
-                    return _spline->eval_ddf( coords... );
-                }
-
-                template<typename... Coords>
-                FloatType eval_dddf( Coords... coords ) {
-                    _check_spline();
-                    return _spline->eval_dddf( coords... );
-                }
-
-                template<typename... Dims>
-                void init( Dims... dims ) {
-                    this->init( std::vector<size_t> {
-                        static_cast<size_t>( dims )... } );
-                }
-
 
             protected:
                 std::unique_ptr<abstract_spline<FloatType>> _spline;
@@ -213,7 +220,7 @@ namespace NCPA {
                 }
 
                 Interpolator( const Interpolator<FloatType>& other_r,
-                const Interpolator<FloatType>& other_i ) {
+                              const Interpolator<FloatType>& other_i ) {
                     _rspline = other_r._spline->clone();
                     _ispline = other_i._spline->clone();
                     // _ispline = other._ispline->clone();
@@ -252,44 +259,9 @@ namespace NCPA {
                     }
                 }
 
-                // ComplexType eval_f( const std::vector<FloatType>& x ) {
-                //     _check_rspline();
-                //     return ComplexType { _rspline->eval_f( x ),
-                //                          _ispline ? _ispline->eval_f( x ),
-                //                          0.0 };
-                // }
-
-                // ComplexType eval_df( const std::vector<FloatType>& x,
-                //                    size_t wrt ) {
-                //     _check_rspline();
-                //     return ComplexType { _rspline->eval_df( x, wrt ),
-                //                          _ispline
-                //                          ? _ispline->eval_df( x, wrt ),
-                //                          0.0 };
-                // }
-
-                // ComplexType eval_ddf( const std::vector<FloatType>& x,
-                //                     size_t wrt1, size_t wrt2 ) {
-                //     _check_rspline();
-                //     return ComplexType { _rspline->eval_ddf( x, wrt1, wrt2 ),
-                //                          _ispline
-                //                          ? _ispline->eval_ddf( x, wrt1, wrt2 ),
-                //                          0.0 };
-                // }
-
-                // ComplexType eval_dddf( const std::vector<FloatType>& x,
-                //                      size_t wrt1, size_t wrt2, size_t wrt3 ) {
-                //     _check_rspline();
-                //     return ComplexType {
-                //         _rspline->eval_dddf( x, wrt1, wrt2, wrt3 ),
-                //         _ispline ? _ispline->eval_dddf( x, wrt1, wrt2, wrt3 ),
-                //         0.0
-                //     };
-                // }
-
                 void fill( const std::vector<FloatType>& x,
                            const std::vector<FloatType>& fr,
-                        const std::vector<FloatType>& fi ) {
+                           const std::vector<FloatType>& fi ) {
                     _check_rspline();
                     _check_ispline();
                     _rspline->fill( x, fr );
@@ -301,8 +273,8 @@ namespace NCPA {
                     _check_rspline();
                     _check_ispline();
                     std::vector<FloatType> rvec, ivec;
-                    rvec.reserve(f.size());
-                    ivec.reserve(f.size());
+                    rvec.reserve( f.size() );
+                    ivec.reserve( f.size() );
                     for (auto& val : f) {
                         rvec.push_back( f.real() );
                         ivec.push_vack( f.imag() );
@@ -313,7 +285,7 @@ namespace NCPA {
 
                 void fill( const NCPA::arrays::SmartVector<FloatType>& x,
                            const NCPA::arrays::SmartVector<FloatType>& fr,
-                            const NCPA::arrays::SmartVector<FloatType>& fi ) {
+                           const NCPA::arrays::SmartVector<FloatType>& fi ) {
                     _check_rspline();
                     _check_ispline();
                     _rspline->fill( x, fr );
@@ -325,8 +297,8 @@ namespace NCPA {
                     _check_rspline();
                     _check_ispline();
                     std::vector<FloatType> rvec, ivec;
-                    rvec.reserve(f.size());
-                    ivec.reserve(f.size());
+                    rvec.reserve( f.size() );
+                    ivec.reserve( f.size() );
                     for (auto& val : f) {
                         rvec.push_back( f.real() );
                         ivec.push_vack( f.imag() );
@@ -337,9 +309,9 @@ namespace NCPA {
 
                 void init( std::vector<size_t> dims ) {
                     _check_rspline();
-                    _rspline->init(dims);
+                    _rspline->init( dims );
                     if (_ispline) {
-                        _ispline->init(dims);
+                        _ispline->init( dims );
                     }
                 }
 
@@ -364,37 +336,37 @@ namespace NCPA {
                 template<typename... Coords>
                 ComplexType eval_f( Coords... coords ) {
                     _check_rspline();
-                    return ComplexType{
-                        _rspline->eval_f( coords... ),
-                        _ispline ? _ispline->eval_f( coords... ) : 0.0
-                    };
+                    return ComplexType { _rspline->eval_f( coords... ),
+                                         _ispline
+                                             ? _ispline->eval_f( coords... )
+                                             : 0.0 };
                 }
 
                 template<typename... Coords>
                 ComplexType eval_df( Coords... coords ) {
                     _check_rspline();
-                    return ComplexType{
-                        _rspline->eval_df( coords... ),
-                        _ispline ? _ispline->eval_df( coords... ) : 0.0
-                    };
+                    return ComplexType { _rspline->eval_df( coords... ),
+                                         _ispline
+                                             ? _ispline->eval_df( coords... )
+                                             : 0.0 };
                 }
 
                 template<typename... Coords>
                 ComplexType eval_ddf( Coords... coords ) {
                     _check_rspline();
-                    return ComplexType{
-                        _rspline->eval_ddf( coords... ),
-                        _ispline ? _ispline->eval_ddf( coords... ) : 0.0
-                    };
+                    return ComplexType { _rspline->eval_ddf( coords... ),
+                                         _ispline
+                                             ? _ispline->eval_ddf( coords... )
+                                             : 0.0 };
                 }
 
                 template<typename... Coords>
                 ComplexType eval_dddf( Coords... coords ) {
                     _check_rspline();
-                    return ComplexType{
-                        _rspline->eval_dddf( coords... ),
-                        _ispline ? _ispline->eval_dddf( coords... ) : 0.0
-                    };
+                    return ComplexType { _rspline->eval_dddf( coords... ),
+                                         _ispline
+                                             ? _ispline->eval_dddf( coords... )
+                                             : 0.0 };
                 }
 
                 template<typename... Dims>
@@ -412,6 +384,7 @@ namespace NCPA {
                         throw InterpolatorNotReady();
                     }
                 }
+
                 void _check_ispline() const {
                     if (!_ispline) {
                         throw InterpolatorNotReady();

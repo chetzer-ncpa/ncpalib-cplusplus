@@ -27,13 +27,38 @@ namespace NCPA {
             GSL_AKIMA_PERIODIC
         };
 
-        enum class extrapolator_type_t {
+        enum class extrapolator_type {
             FORBIDDEN,
             CONSTANT,
-            ZERO,
-            LINEAR,
             PERIODIC
         };
+
+        size_t dimensions( interpolator_type_t inttype ) {
+            switch (inttype) {
+                case interpolator_type_t::NEAREST_NEIGHBOR:
+                case interpolator_type_t::LANL_LINEAR:
+                case interpolator_type_t::LANL_CUBIC:
+                case interpolator_type_t::GSL_LINEAR:
+                case interpolator_type_t::GSL_POLYNOMIAL:
+                case interpolator_type_t::GSL_CUBIC:
+                case interpolator_type_t::GSL_CUBIC_PERIODIC:
+                case interpolator_type_t::GSL_AKIMA:
+                case interpolator_type_t::GSL_AKIMA_PERIODIC:
+                case interpolator_type_t::GSL_STEFFEN:
+                    return 1;
+                case interpolator_type_t::NEAREST_NEIGHBOR_2D:
+                case interpolator_type_t::STRATIFIED_2D:
+                case interpolator_type_t::LANL_NATURAL_2D:
+                case interpolator_type_t::LANL_BICUBIC_2D:
+                    return 2;
+                default:
+                    throw UnsupportedInterpolator(
+                        "Requested interpolator type "
+                        "unrecognized; either it is undefined, not "
+                        "applicable, or you don't have the libraries "
+                        "available." );
+            }
+        }
 
         template<typename FloatType = double>
         class abstract_spline;

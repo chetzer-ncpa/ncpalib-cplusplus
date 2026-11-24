@@ -158,8 +158,10 @@ TEST_F( _TEST_TITLE_, NearestNeighborIsCorrect ) {
 }
 
 TEST_F( _TEST_TITLE_, NearestNeighborDerivativesAreCorrect ) {
-    EXPECT_DOUBLE_EQ( nearest_neighbor.eval_df( x_lin[ 0 ] - 0.5, 0 ), 0.0 );
-    EXPECT_DOUBLE_EQ( nearest_neighbor.eval_df( x_lin[ 5 ] + 0.5, 0 ), 0.0 );
+    EXPECT_DOUBLE_EQ( nearest_neighbor.eval_df( x_lin.front() - 0.5, 0 ),
+                      nearest_neighbor.eval_df( x_lin.front(), 0 ) );
+    EXPECT_DOUBLE_EQ( nearest_neighbor.eval_df( x_lin.back() + 0.5, 0 ),
+                      nearest_neighbor.eval_df( x_lin.back(), 0 ) );
 
     for (size_t i = 0; i < 5; ++i) {
         EXPECT_DOUBLE_EQ( nearest_neighbor.eval_df( x_lin[ i ] + 0.5, 0 ),
@@ -321,12 +323,10 @@ TEST_F( _TEST_TITLE_, LANLLinearInterpolationIsCorrect ) {
 }
 
 TEST_F( _TEST_TITLE_, LANLLinearDerivativesAreCorrect ) {
-    EXPECT_THROW(
-        { lanl_lin_spline_1d.eval_df( x_lin[ 0 ] - 0.5, 0 ); },
-        RequestedPointOutOfBounds );
-    EXPECT_THROW(
-        { lanl_lin_spline_1d.eval_df( x_lin[ 5 ] + 0.5, 0 ); },
-        RequestedPointOutOfBounds );
+    EXPECT_NO_THROW(
+        { lanl_lin_spline_1d.eval_df( x_lin[ 0 ] - 0.5, 0 ); } );
+    EXPECT_NO_THROW(
+        { lanl_lin_spline_1d.eval_df( x_lin[ 5 ] + 0.5, 0 ); } );
 
     auto limits = lanl_lin_spline_1d.limits().at( 0 );
     for (size_t i = 0; i < 5; ++i) {
@@ -341,17 +341,26 @@ TEST_F( _TEST_TITLE_, LANLLinearDerivativesAreCorrect ) {
                 lanl_lin_spline_1d.eval_dddf( x_lin[ i ] + 0.5, 0, 0, 0 ),
                 0.0 );
         } else {
-            EXPECT_THROW(
-                { lanl_lin_spline_1d.eval_df( x_lin[ i ] + 0.5, 0 ); },
-                RequestedPointOutOfBounds );
-            EXPECT_THROW(
-                { lanl_lin_spline_1d.eval_ddf( x_lin[ i ] + 0.5, 0, 0 ); },
-                RequestedPointOutOfBounds );
-            EXPECT_THROW(
-                { lanl_lin_spline_1d.eval_dddf( x_lin[ i ] + 0.5, 0, 0, 0 ); },
-                RequestedPointOutOfBounds );
+            EXPECT_NO_THROW(
+                { lanl_lin_spline_1d.eval_df( x_lin[ i ] + 0.5, 0 ); });
+            EXPECT_NO_THROW(
+                { lanl_lin_spline_1d.eval_ddf( x_lin[ i ] + 0.5, 0, 0 ); } );
+            EXPECT_NO_THROW(
+                { lanl_lin_spline_1d.eval_dddf( x_lin[ i ] + 0.5, 0, 0, 0 ); } );
         }
     }
+}
+
+TEST_F( _TEST_TITLE_, ForbiddenExtrapolatorThrows ) {
+    ASSERT_NO_THROW(
+        { lanl_lin_spline_1d.eval_df( x_lin[ 0 ] - 0.5, 0 ); } );
+    ASSERT_NO_THROW(
+        { lanl_lin_spline_1d.eval_df( x_lin[ 5 ] + 0.5, 0 ); } );
+    lanl_lin_spline_1d.set_extrapolator( extrapolator_type::FORBIDDEN );
+    EXPECT_THROW(
+        { lanl_lin_spline_1d.eval_df( x_lin[ 0 ] - 0.5, 0 ); }, ExtrapolationForbidden );
+    EXPECT_THROW(
+        { lanl_lin_spline_1d.eval_df( x_lin[ 5 ] + 0.5, 0 ); }, ExtrapolationForbidden );
 }
 
 TEST_F( _TEST_TITLE_, LANLLinearDerivativesAssumeWRTCorrectly ) {
@@ -403,6 +412,7 @@ TEST_F( _TEST_TITLE_, LANLLinearThrowsOnBadlyFormedDerivatives ) {
 TEST_F( _TEST_TITLE_, InterpolatorWrapperIsCorrectWithLANLLinear ) {
     Interpolator<double> wrapper( lanl_lin_spline_1d );
     auto limits = wrapper.limits().at( 0 );
+    wrapper.set_extrapolator( extrapolator_type::FORBIDDEN );
     for (size_t base = 0; base < 6; ++base) {
         for (double mod = -0.4; mod <= 0.4; mod += 0.1) {
             double val = x_lin[ base ] + mod;
@@ -421,13 +431,15 @@ TEST_F( _TEST_TITLE_, InterpolatorWrapperIsCorrectWithLANLLinear ) {
                     wrapper.eval_dddf( x_lin[ base ] + mod ) );
             } else {
                 EXPECT_THROW(
-                    { lanl_lin_spline_1d.eval_f( val ); },
-                    RequestedPointOutOfBounds );
+                    { wrapper.eval_f( val ); },
+                    ExtrapolationForbidden );
                 EXPECT_THROW(
-                    { lanl_lin_spline_1d.eval_df( val ); },
-                    RequestedPointOutOfBounds );
-                EXPECT_NO_THROW( { lanl_lin_spline_1d.eval_ddf( val ); } );
-                EXPECT_NO_THROW( { lanl_lin_spline_1d.eval_dddf( val ); } );
+                    { wrapper.eval_df( val ); },
+                    ExtrapolationForbidden );
+                EXPECT_THROW( { wrapper.eval_ddf( val ); },
+                    ExtrapolationForbidden );
+                EXPECT_THROW( { wrapper.eval_dddf( val ); },
+                    ExtrapolationForbidden );
             }
         }
     }
@@ -617,7 +629,6 @@ TEST_F( _TEST_TITLE_, LANLNaturalWorksForParaboloid ) {
     lanl_natural_2d.fill( xvals, yvals, f2d_y );
     lanl_natural_2d.ready();
 
-    
 
     for (size_t i = 0; i < xtest.size(); ++i) {
         for (size_t j = 0; j < ytest.size(); ++j) {

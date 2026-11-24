@@ -14,17 +14,16 @@ namespace NCPA {
             : public Cloneable<
                   NearestNeighborSpline<FloatType>,
                   spline1d<FloatType>> {
-                typedef Cloneable<
+                    using parent_type = Cloneable<
                   NearestNeighborSpline<FloatType>,
-                  spline1d<FloatType>>
-                    parent_t;
+                  spline1d<FloatType>>;
 
             public:
-                using parent_t::eval_dddf;
-                using parent_t::eval_ddf;
-                using parent_t::eval_df;
-                using parent_t::eval_f;
-                using parent_t::init;
+                using parent_type::eval_dddf;
+                using parent_type::eval_ddf;
+                using parent_type::eval_df;
+                using parent_type::eval_f;
+                using parent_type::init;
 
                 NearestNeighborSpline() = default;
                 NearestNeighborSpline(
@@ -40,7 +39,7 @@ namespace NCPA {
                     return *this;
                 }
 
-                void clear() override { parent_t::clear(); }
+                void clear() override { parent_type::clear(); }
 
                 FloatType eval_f( const std::vector<FloatType>& x ) override {
                     this->_check_dimensions( x );
@@ -86,54 +85,9 @@ namespace NCPA {
                     return 0.0;
                 }
 
-                // void fill(
-                //     const NCPA::arrays::SmartVector<FloatType>& x,
-                //     const NCPA::arrays::SmartVector<FloatType>& f ) override
-                //     { if (x.rank() != this->dimensions()
-                //         || f.rank() != this->dimensions()) {
-                //         throw DimensionsDoNotMatch(
-                //             "fill() expected vectors of rank 1" );
-                //     }
-                //     if (x.size() != f.size()) {
-                //         throw InputSizesDoNotMatch(
-                //             "fill() expects input vectors of equal size" );
-                //     }
-                //     _axes.at(0). = x;
-                //     _f = f;
-                // }
-
-                // void fill( const std::vector<FloatType>& x,
-                //            const std::vector<FloatType>& f ) override {
-                //     if (x.size() != f.size()) {
-                //         throw InputSizesDoNotMatch(
-                //             "fill() expects input vectors of equal size" );
-                //     }
-                //     _axes.at(0).resize( x.size() );
-                //     _f_vals.resize( f.size() );
-                //     _axes.at(0).set( x );
-                //     _f_vals.set( f );
-                // }
-
-                // void init( std::vector<size_t> dims ) override {
-                //     if (dims.size() != this->dimensions()) {
-                //         throw DimensionsDoNotMatch(
-                //             "init() expected one value for dimensions" );
-                //     }
-                //     this->clear();
-                //     _axes.at(0).resize( dims.front() );
-                //     _f_vals.resize( dims );
-                // }
-
                 interpolator_type_t interptype() const override {
                     return interpolator_type_t::NEAREST_NEIGHBOR;
                 }
-
-                // std::vector<std::pair<FloatType, FloatType>> limits()
-                //     const override {
-                //     return std::vector<std::pair<FloatType, FloatType>> {
-                //         { _axes.at(0).front(), _axes.at(0).back() }
-                //     };
-                // }
 
                 void ready() override {
                     if (this->axes(0).size() == 0 || this->f().size() == 0) {
@@ -141,16 +95,6 @@ namespace NCPA {
                             "Interpolator has not been set up" );
                     }
                 }
-
-                // virtual const NCPA::arrays::SmartVector<double>
-                // source_axes.at(0).()
-                //     const = 0;
-                // virtual const NCPA::arrays::SmartVector<double> source_f()
-                //     const = 0;
-
-            // protected:
-                // NCPA::arrays::SmartVector<FloatType> _axes.at(0).;
-                // NCPA::arrays::SmartVector<FloatType> _f;
         };
     }  // namespace interpolation
 }  // namespace NCPA

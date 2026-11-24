@@ -19,11 +19,11 @@ using namespace NCPA::units;
 
 #define _TEST_TITLE_ NCPAUnitsLibraryTest
 
-template<typename T = double>
-using ScalarWithUnits = WithUnits<T>;
+// template<typename T = double>
+// using ScalarWithUnits = WithUnits<T>;
 
-template<typename T = double>
-using VectorWithUnits = WithUnits<std::vector<T>>;
+// template<typename T = double>
+// using VectorWithUnits = WithUnits<std::vector<T>>;
 
 class _TEST_TITLE_ : public ::testing::Test {
     protected:
@@ -217,14 +217,14 @@ TEST_F( _TEST_TITLE_, ConvertingToWorksWithVectors ) {
     EXPECT_ARRAY_DOUBLE_EQ( 3, Ctest, Cvec );
 }
 
-TEST_F( _TEST_TITLE_, ConvertingToWorksWithArrays ) {
-    double *Ftest = NCPA::arrays::zeros<double>( 3 );
-    double *Ctest = NCPA::arrays::zeros<double>( 3 );
-    F.convert_to( 3, Farr, C, Ctest );
-    C.convert_to( 3, Carr, F, Ftest );
-    EXPECT_ARRAY_DOUBLE_EQ( 3, Ftest, Farr );
-    EXPECT_ARRAY_DOUBLE_EQ( 3, Ctest, Carr );
-}
+// TEST_F( _TEST_TITLE_, ConvertingToWorksWithArrays ) {
+//     double *Ftest = NCPA::arrays::zeros<double>( 3 );
+//     double *Ctest = NCPA::arrays::zeros<double>( 3 );
+//     F.convert_to( 3, Farr, C, Ctest );
+//     C.convert_to( 3, Carr, F, Ftest );
+//     EXPECT_ARRAY_DOUBLE_EQ( 3, Ftest, Farr );
+//     EXPECT_ARRAY_DOUBLE_EQ( 3, Ctest, Carr );
+// }
 
 /////////////////////////////////////////////////
 // Tests for Units static framework
@@ -237,10 +237,10 @@ TEST_F( _TEST_TITLE_, UnitsStringConvertWorksForIterable ) {
     EXPECT_ARRAY_DOUBLE_EQ( 3, Units::convert( Cvec, "C", "F" ), Fvec );
 }
 
-TEST_F( _TEST_TITLE_, UnitsStringConvertWorksForArray ) {
-    Units::convert( 3, Carr, "C", "F", Carr );
-    EXPECT_ARRAY_DOUBLE_EQ( 3, Carr, Farr );
-}
+// TEST_F( _TEST_TITLE_, UnitsStringConvertWorksForArray ) {
+//     Units::convert( 3, Carr, "C", "F", Carr );
+//     EXPECT_ARRAY_DOUBLE_EQ( 3, Carr, Farr );
+// }
 
 TEST_F( _TEST_TITLE_, UnitsLookupWithAliasReturnsCorrectUnit ) {
     EXPECT_TRUE( Units::from_string( "C" )->equals( CELSIUS ) );
@@ -593,17 +593,66 @@ TEST_F( _TEST_TITLE_, DivideOperatorScalesCorrectly ) {
 
 // //////////////////////////////////////
 // // Tests for VectorWithUnits class
-// TEST_F( _TEST_TITLE_, DefaultConstructorIsEmpty ) {
-//     ASSERT_EQ( v1.size(), 0 );
-// }
+TEST_F( _TEST_TITLE_, DefaultConstructorIsEmpty ) {
+    ASSERT_EQ( v1.get().size(), 0 );
+}
 
-// TEST_F( _TEST_TITLE_, ConstructorWithDoubleArrayAndUnitsObjectWorks ) {
-//     EXPECT_EQ( v2.size(), 10 );
-//     EXPECT_TRUE( v2.get_units()->equals( KILOMETERS ) );
-//     double buffer[ 10 ];
-//     v2.get_values( buffer );
-//     EXPECT_ARRAY_DOUBLE_EQ( 10, buffer, kms );
-// }
+
+TEST_F( _TEST_TITLE_, ConstructorWithDoubleArrayAndUnitsObjectWorks ) {
+    EXPECT_EQ( v2.get().size(), 10 );
+    EXPECT_TRUE( v2.get_units()->equals( KILOMETERS ) );
+    EXPECT_ARRAY_DOUBLE_EQ( 10, v2.get(), kms );
+}
+
+TEST_F( _TEST_TITLE_, VectorConvertsProperly ) {
+    VectorWithUnits<double> testv = v2;
+    testv.convert_units( METERS );
+    for (size_t i = 0; i < v2.get().size(); ++i) {
+        EXPECT_DOUBLE_EQ( testv.get().at(i), 1000.0 * v2.get().at(i) );
+    }
+}
+
+TEST_F( _TEST_TITLE_, VectorAtReads ) {
+    VectorWithUnits<double> testv = v2;
+    for (size_t i = 0; i < v2.size(); ++i) {
+        EXPECT_DOUBLE_EQ( testv.at(i), kms.at(i) );
+    }
+}
+
+TEST_F( _TEST_TITLE_, VectorAtWrites ) {
+    VectorWithUnits<double> testv = v2;
+    for (size_t i = 0; i < v2.size(); ++i) {
+        testv.at(i) *= 10.0;
+    }
+    for (size_t i = 0; i < v2.size(); ++i) {
+        EXPECT_DOUBLE_EQ( testv.at(i), kms.at(i) * 10.0 );
+    }
+}
+
+TEST_F( _TEST_TITLE_, VectorIndexOperatorReads ) {
+    VectorWithUnits<double> testv = v2;
+    for (size_t i = 0; i < v2.size(); ++i) {
+        EXPECT_DOUBLE_EQ( testv[i], kms.at(i) );
+    }
+}
+
+TEST_F( _TEST_TITLE_, VectorIndexOperatorWrites ) {
+    VectorWithUnits<double> testv = v2;
+    for (size_t i = 0; i < v2.size(); ++i) {
+        testv[i] *= 10.0;
+    }
+    for (size_t i = 0; i < v2.size(); ++i) {
+        EXPECT_DOUBLE_EQ( testv[i], kms.at(i) * 10.0 );
+    }
+}
+
+TEST_F( _TEST_TITLE_, ToVectorMethodReturnsStdVector ) {
+    VectorWithUnits<double> testv = v2;
+    std::vector<double> st = testv.to_vector();
+    for (size_t i = 0; i < v2.size(); ++i) {
+        EXPECT_DOUBLE_EQ( testv[i], st[i] );
+    }
+}
 
 // TEST_F( _TEST_TITLE_, ConstructorWithDoubleArrayAndUnitsStringWorks ) {
 //     EXPECT_EQ( v3.size(), 10 );

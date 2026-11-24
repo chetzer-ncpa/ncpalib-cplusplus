@@ -15,9 +15,10 @@
 namespace NCPA {
     namespace strings {
 
-        const std::string WHITESPACE           = " \t\n\r\f\v";
-        const std::string NEWLINE_REGEX_STRING = R"(\r?\n)";
-        const std::regex NEWLINE_REGEX = std::regex( NEWLINE_REGEX_STRING );
+        inline constexpr std::string_view WHITESPACE           = " \t\n\r\f\v";
+        inline constexpr std::string_view NEWLINE_REGEX_STRING = R"(\r?\n)";
+        inline const std::regex NEWLINE_REGEX { std::string {
+            NEWLINE_REGEX_STRING } };
 
         template<typename T>
         std::string to_string( const std::vector<T>& v,
@@ -38,7 +39,7 @@ namespace NCPA {
             for (size_t i = 0; i < v.size(); ++i) {
                 oss << i << ": " << v[ i ] << std::endl;
             }
-            oss << std::endl;
+
             return oss.str();
         }
 
@@ -52,8 +53,8 @@ namespace NCPA {
         @returns The original string with leading and trailing whitespace
         removed.
         */
-        static inline std::string deblank( const std::string& str,
-                                           const std::string& whitespace
+        inline std::string deblank( const std::string& str,
+                                           std::string_view whitespace
                                            = WHITESPACE ) {
             const size_t strBegin = str.find_first_not_of( whitespace );
             if (strBegin == std::string::npos) {
@@ -66,7 +67,7 @@ namespace NCPA {
             return str.substr( strBegin, strRange );
         }
 
-        static inline std::string escape_regex( const std::string& input ) {
+        inline std::string escape_regex( const std::string& input ) {
             // Matches all regular expression metacharacters
             // We use a C++11 Raw String Literal R"(...)" to make the pattern
             // readable
@@ -78,11 +79,11 @@ namespace NCPA {
             return std::regex_replace( input, special_chars, R"(\$&)" );
         }
 
-        static inline std::string join( const std::vector<std::string>& tokens,
+        inline std::string join( const std::vector<std::string>& tokens,
                                         const std::string& joinstr = "\n" ) {
             std::ostringstream oss;
             size_t counter = 0;
-            for (auto& token : tokens) {
+            for (const auto& token : tokens) {
                 if (counter++ > 0) {
                     oss << joinstr;
                 }
@@ -99,9 +100,9 @@ namespace NCPA {
         @param delimiters The delimiter characters.  Defaults to whitespace.
         @returns A vector of the string tokens.
          */
-        static inline std::vector<std::string> split( std::string input,
-                                                      std::string delimiters
-                                                      = " \t\n\r" ) {
+        inline std::vector<std::string> split(
+            const std::string& input,
+            const std::string& delimiters = " \t\n\r" ) {
             std::vector<std::string> tokens;
             tokens.clear();
             size_t firstind, lastind;
@@ -123,7 +124,7 @@ namespace NCPA {
         @param d The time to print, as an epoch time_t value.
         @returns The string representation of the time.
         */
-        static inline std::string time_as_string( double d ) {
+        inline std::string time_as_string( double d ) {
             time_t temptime = (time_t)d;
             tm *uttime      = std::gmtime( &temptime );
             double ipart, fpart;
@@ -131,44 +132,41 @@ namespace NCPA {
             char holder[ 25 ];
 
             std::snprintf( holder, 25, "%4d-%02d-%02dT%02d:%02d:%06.3fZ",
-                           (unsigned char)( uttime->tm_year ) + 1900,
-                           (unsigned char)( uttime->tm_mon + 1 ),
-                           (unsigned char)( uttime->tm_mday ),
-                           (unsigned char)( uttime->tm_hour ),
-                           (unsigned char)( uttime->tm_min ),
+                           uttime->tm_year + 1900, uttime->tm_mon + 1,
+                           uttime->tm_mday, uttime->tm_hour, uttime->tm_min,
                            (double)( uttime->tm_sec ) + fpart );
             std::string s = holder;
             return s;
         }
 
         // Taken from https://en.cppreference.com/w/cpp/string/byte/tolower
-        static inline std::string to_lower( std::string s ) {
+        inline std::string to_lower( std::string s ) {
             std::transform(
                 s.begin(), s.end(), s.begin(),
-                []( unsigned char c ) { return std::tolower( c ); } );
+                []( unsigned char c ) { return static_cast<char>(std::tolower( c )); } );
             return s;
         }
 
         // Taken from https://en.cppreference.com/w/cpp/string/byte/tolower
-        static inline std::string to_upper( std::string s ) {
+        inline std::string to_upper( std::string s ) {
             std::transform(
                 s.begin(), s.end(), s.begin(),
-                []( unsigned char c ) { return std::toupper( c ); } );
+                []( unsigned char c ) { return static_cast<char>(std::toupper( c )); } );
             return s;
         }
 
-        static inline bool equals_up_to( const std::string& s1,
+        inline bool equals_up_to( const std::string& s1,
                                          const std::string& s2, size_t n ) {
             if (s1.size() < n || s2.size() < n) {
                 return false;
             }
-            if (s1.substr( n ) == s2.substr( n )) {
+            if (s1.substr( 0, n ) == s2.substr( 0, n )) {
                 return true;
             }
             return false;
         }
 
-        static inline std::string smart_decimal( double d,
+        inline std::string smart_decimal( double d,
                                                  int maxdigits = 5 ) {
             if (d == 0.0) {
                 return "0";
@@ -176,7 +174,7 @@ namespace NCPA {
             std::ostringstream oss;
             int places
                 = std::min( maxdigits, NCPA::math::decimal_places( d, 15 ) );
-            double logd = std::log10( d );
+            double logd = std::log10( std::abs( d ) );
             int sig     = NCPA::math::sigfigs( d );
             int decplac = NCPA::math::decimal_places( d );
             // case 1: |d| >= 1
@@ -199,16 +197,17 @@ namespace NCPA {
             return oss.str();
         }
 
-        static inline bool starts_with( const std::string& s1,
+        inline bool starts_with( const std::string& s1,
                                         const std::string& s2 ) {
 #if __cplusplus >= 202002L
             return s1.starts_with( s2 );
 #else
-            return equals_up_to( s1, s2, s2.size() );
+            return s1.size() >= s2.size()
+                && s1.compare( 0, s2.size(), s2 ) == 0;
 #endif
         }
 
-        static inline bool ends_with( const std::string& s1,
+        inline bool ends_with( const std::string& s1,
                                       const std::string& s2 ) {
 #if __cplusplus >= 202002L
             return s1.ends_with( s2 );

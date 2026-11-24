@@ -14,14 +14,19 @@ namespace NCPA {
         template<size_t N, typename T>
         class SmartArray {
             public:
-                typedef typename std::vector<T>::iterator iterator;
-                typedef typename std::vector<T>::const_iterator const_iterator;
-                typedef
-                    typename std::vector<T>::reverse_iterator reverse_iterator;
-                typedef typename std::vector<T>::const_reverse_iterator
-                    const_reverse_iterator;
-                typedef std::array<size_t, N> shape_type;
-                typedef T element_t;
+                using size_type        = std::size_t;
+                using difference_type  = std::ptrdiff_t;
+                using reference        = T&;
+                using const_reference  = const T&;
+                using pointer          = T *;
+                using const_pointer    = const T *;
+                using shape_type       = std::array<size_t, N>;
+                using iterator         = typename std::vector<T>::iterator;
+                using const_iterator   = typename std::vector<T>::const_iterator;
+                using reverse_iterator = typename std::vector<T>::reverse_iterator;
+                using const_reverse_iterator
+                    = typename std::vector<T>::const_reverse_iterator;
+                using value_type = T;
 
                 template<typename... Dims>
                 explicit SmartArray( Dims... dims ) {
@@ -66,11 +71,11 @@ namespace NCPA {
                 SmartArray<N, T>& operator=( const std::vector<T>& other ) {
                     if (other.size() == this->size()) {
                         details::iterate_into( other.begin(), other.end(),
-                                                this->begin() );
+                                               this->begin() );
                     } else if (this->empty() && this->rank() == 1) {
                         this->resize( other.size() );
                         details::iterate_into( other.begin(), other.end(),
-                                                this->begin() );
+                                               this->begin() );
                     } else {
                         throw ShapesDoNotMatch(
                             "Dimensions of input vector not compatible with "
@@ -364,14 +369,19 @@ namespace NCPA {
         template<size_t N, typename T>
         class SmartArrayView {
             public:
-                using iterator = SmartViewIterator<T, std::array<size_t, N>>;
-                using const_iterator
-                    = SmartViewIterator<const T, std::array<size_t, N>>;
-                typedef std::reverse_iterator<iterator> reverse_iterator;
-                typedef std::reverse_iterator<const_iterator>
-                    const_reverse_iterator;
-                typedef std::array<size_t, N> shape_type;
-                typedef T element_t;
+                using size_type       = std::size_t;
+                using difference_type = std::ptrdiff_t;
+                using reference       = T&;
+                using const_reference = const T&;
+                using pointer         = T *;
+                using const_pointer   = const T *;
+                using shape_type      = std::array<size_t, N>;
+                using iterator        = SmartViewIterator<T, shape_type>;
+                using const_iterator  = SmartViewIterator<const T, shape_type>;
+                using reverse_iterator = std::reverse_iterator<iterator>;
+                using const_reverse_iterator
+                    = std::reverse_iterator<const_iterator>;
+                using value_type = T;
 
                 SmartArrayView(
                     std::shared_ptr<details::_ndstorage<T>> storage,
@@ -394,7 +404,7 @@ namespace NCPA {
                     const std::vector<T>& other ) {
                     if (other.size() == this->size()) {
                         details::iterate_into( other.begin(), other.end(),
-                                                this->begin() );
+                                               this->begin() );
                     } else {
                         throw ShapesDoNotMatch(
                             "Dimensions of input vector not compatible with "

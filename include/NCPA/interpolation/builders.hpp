@@ -7,6 +7,7 @@
 #include "NCPA/interpolation/gsl.hpp"
 #include "NCPA/interpolation/lanl.hpp"
 #include "NCPA/interpolation/NearestNeighborSpline.hpp"
+#include "NCPA/interpolation/NearestNeighborSpline2D.hpp"
 #include "NCPA/math.hpp"
 #include "NCPA/types.hpp"
 
@@ -27,7 +28,7 @@ namespace NCPA {
                         case interpolator_type_t::LANL_CUBIC:
                         case interpolator_type_t::LANL_NATURAL_2D:
                         case interpolator_type_t::LANL_BICUBIC_2D:
-                        // case interpolator_type_t::LANL_HYBRID_3D:
+                            // case interpolator_type_t::LANL_HYBRID_3D:
 #ifdef NCPA_INTERPOLATION_GSL_INTERPOLATION_AVAILABLE
                         case interpolator_type_t::GSL_LINEAR:
                         case interpolator_type_t::GSL_POLYNOMIAL:
@@ -86,7 +87,9 @@ namespace NCPA {
                         case interpolator_type_t::LANL_BICUBIC_2D:
                             return spline_ptr_t<FloatType>(
                                 new LANL::BicubicSpline2D<FloatType>() );
-
+                        case interpolator_type_t::NEAREST_NEIGHBOR_2D:
+                            return spline_ptr_t<FloatType>(
+                                new NearestNeighborSpline2D<FloatType>() );
 #if NCPA_USE_GSL_INTERPOLATION
                         case interpolator_type_t::GSL_LINEAR:
                         case interpolator_type_t::GSL_AKIMA:

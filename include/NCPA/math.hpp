@@ -2,18 +2,18 @@
 
 #include "NCPA/arrays.hpp"
 #include "NCPA/constants.hpp"
-#include "NCPA/defines.hpp"
+// #include "NCPA/defines.hpp"
 
 #include <cassert>
 #include <cfloat>
 #include <cmath>
 #include <complex>
 #include <cstddef>
-#include <cstring>
-#include <functional>
+// #include <cstring>
+// #include <functional>
 #include <limits>
 #include <random>
-#include <string>
+// #include <string>
 #include <type_traits>
 #include <unordered_map>
 #include <utility>
@@ -22,16 +22,17 @@
 namespace NCPA {
     namespace math {
 
-        using NCPA::constants::I;
+        using NCPA::constants::i_v;
         using NCPA::constants::is_zero;
         using NCPA::constants::one;
-        using NCPA::constants::PI;
+        using NCPA::constants::pi_v;
         using NCPA::constants::zero;
+        using NCPA::types::always_false_v;
 
         enum class axis_t { X, Y, Z, R, THETA, PHI };
 
-        static std::unordered_map<std::string, axis_t> _axis_map() {
-            return std::unordered_map<std::string, axis_t> {
+        inline const std::unordered_map<std::string, axis_t>& _axis_map() {
+            static const std::unordered_map<std::string, axis_t> map {
                 {     "x",     axis_t::X },
                 {     "y",     axis_t::Y },
                 {     "z",     axis_t::Z },
@@ -39,13 +40,17 @@ namespace NCPA {
                 { "theta", axis_t::THETA },
                 {   "phi",   axis_t::PHI }
             };
+
+            return map;
         }
 
         static axis_t axis( const std::string& ax ) {
-            std::string a;
-            std::transform(
-                ax.begin(), ax.end(), a.begin(),
-                []( unsigned char c ) { return std::tolower( c ); } );
+            std::string a( ax.size(), '\0' );
+
+            std::transform( ax.begin(), ax.end(), a.begin(),
+                            []( unsigned char c ) {
+                                return static_cast<char>( std::tolower( c ) );
+                            } );
             return _axis_map().at( a );
         }
 
@@ -59,16 +64,16 @@ namespace NCPA {
         //     return is_zero( val.real() ) && is_zero( val.imag() );
         // }
 
-        template<typename T>
-        constexpr T pi() {
-            return (T)( NCPA::constants::PI );
-        }
+        // template<typename T>
+        // constexpr T pi() {
+        //     return (T)( NCPA::constants::pi_v<T> );
+        // }
 
-        template<typename T>
-        constexpr std::complex<T> ii() {
-            return std::complex<T>( NCPA::constants::zero<T>(),
-                                    NCPA::constants::one<T>() );
-        }
+        // template<typename T>
+        // constexpr std::complex<T> ii() {
+        //     return std::complex<T>( NCPA::constants::zero<T>(),
+        //                             NCPA::constants::one<T>() );
+        // }
 
         static std::vector<double> sinewave( size_t N, double freq,
                                              double samprate,
@@ -77,8 +82,8 @@ namespace NCPA {
             std::vector<double> wave( N );
             for (size_t i = 0; i < N; ++i) {
                 wave[ i ] = amplitude
-                          * std::sin( 2.0 * pi<double>() * freq * (double)i
-                                          / samprate
+                          * std::sin( 2.0 * pi_v<double>
+                                          * freq * (double)i / samprate
                                       + phase );
             }
             return wave;
@@ -91,17 +96,17 @@ namespace NCPA {
             std::vector<double> wave( N );
             for (size_t i = 0; i < N; ++i) {
                 wave[ i ] = amplitude
-                          * std::cos( 2.0 * pi<double>() * freq * (double)i
-                                          / samprate
+                          * std::cos( 2.0 * pi_v<double>
+                                          * freq * (double)i / samprate
                                       + phase );
             }
             return wave;
         }
 
-        static long round( double d ) {
-            // return static_cast<int>( d + 0.50000000000001 );
-            return std::lround( d );
-        }
+        // static long round( double d ) {
+        //     // return static_cast<int>( d + 0.50000000000001 );
+        //     return std::lround( d );
+        // }
 
         static int decimal_places( double d, int maxplaces = 12 ) {
             if (maxplaces <= 0) {
@@ -207,32 +212,20 @@ namespace NCPA {
             return n * n;
         }
 
-        template<typename T, ENABLE_FUNCTION_IF_REAL( T )>
-        T inverse( T val ) {
-            return ( (T)1.0 ) / val;
-        }
-
-        template<typename T>
-        std::complex<T> inverse( std::complex<T> val ) {
-            T denominator = val.real() * val.real() + val.imag() * val.imag();
-            return std::complex<T>( val.real() / denominator,
-                                    -val.imag() / denominator );
-        }
-
-        template<typename T, ENABLE_FUNCTION_IF_REAL( T )>
-        bool within( const T& val1, const T& val2, const T& tol ) {
-            return ( std::abs( val1 - val2 ) <= std::abs( tol ) );
-        }
-
-        /**
-         * Returns whether two values are equal within a given tolerance
-         */
-        template<typename T>
-        bool within( const std::complex<T>& val1, const std::complex<T>& val2,
-                     const T& tol ) {
-            return ( std::abs( val1.real() - val2.real() ) <= std::abs( tol )
-                     && std::abs( val1.imag() - val2.imag() )
-                            <= std::abs( tol ) );
+        template<typename T, typename U>
+        bool within( const T& val1, const T& val2, const U& tol ) {
+            if constexpr (std::is_floating_point_v<T>) {
+                return ( std::abs( val1 - val2 ) <= std::abs( tol ) );
+            } else if constexpr (NCPA::types::is_complex_v<T>) {
+                return ( std::abs( val1.real() - val2.real() )
+                             <= std::abs( tol )
+                         && std::abs( val1.imag() - val2.imag() )
+                                <= std::abs( tol ) );
+            } else {
+                static_assert( always_false_v<T>,
+                               "within<T,U>() requires a floating-point or "
+                               "complex type" );
+            }
         }
 
         /**
@@ -333,7 +326,7 @@ namespace NCPA {
         value.
         */
         template<typename T>
-        size_t find_closest_index( std::vector<T> z, T zs ) {
+        size_t find_closest_index( const std::vector<T>& z, T zs ) {
             if (z.size() == 1) {
                 return 0;
             }
@@ -360,10 +353,10 @@ namespace NCPA {
         template<typename T>
         void cart2pol( T x, T y, T& r, T& theta_rad ) {
             r = std::sqrt( x * x + y * y );
-            try {
+            if (x == T { 0 } && y == T { 0 }) {
+                theta_rad = T { 0 };
+            } else {
                 theta_rad = std::atan2( y, x );
-            } catch (std::domain_error e) {
-                theta_rad = 0.0;
             }
         }
 
@@ -387,7 +380,8 @@ namespace NCPA {
         */
         template<typename T>
         T deg2rad( T deg_in ) {
-            return (T)( ( (double)deg_in ) * PI / 180.0 );
+            return deg_in * pi_v<T> / T { 180 };
+            // return (T)( ( (double)deg_in ) * pi_v<double> / 180.0 );
         }
 
         /**
@@ -397,7 +391,8 @@ namespace NCPA {
         */
         template<typename T>
         T rad2deg( T rad_in ) {
-            return (T)( ( (double)rad_in ) * 180.0 / PI );
+            return rad_in * T { 180 } / pi_v<T>;
+            // return (T)( ( (double)rad_in ) * 180.0 / pi_v<double> );
         }
 
         /**
@@ -434,12 +429,28 @@ namespace NCPA {
         @returns The maximum value found in the vector.
         */
         template<typename T>
-        T max( const std::vector<T>& vals ) {
-            T maxval = vals.front();
-            for (auto cit = vals.cbegin(); cit != vals.cend(); ++cit) {
-                maxval = std::max( *cit, maxval );
-            }
-            return maxval;
+        auto max( const T& vals ) {
+            return *std::max_element( vals.begin(), vals.end() );
+            // T maxval = vals.front();
+            // for (auto cit = vals.cbegin(); cit != vals.cend(); ++cit) {
+            //     maxval = std::max( *cit, maxval );
+            // }
+            // return maxval;
+        }
+
+        /**
+        @brief Returns the maximum value from a vector.
+        @param vals The vector holding the values to check.
+        @returns The maximum value found in the vector.
+        */
+        template<typename T>
+        auto min( const T& vals ) {
+            return *std::min_element( vals.begin(), vals.end() );
+            // T maxval = vals.front();
+            // for (auto cit = vals.cbegin(); cit != vals.cend(); ++cit) {
+            //     maxval = std::max( *cit, maxval );
+            // }
+            // return maxval;
         }
 
         /**
@@ -483,15 +494,12 @@ namespace NCPA {
         */
         template<typename T>
         size_t index_of_max_abs( const std::vector<T>& vals ) {
-            T maxval   = std::abs( vals[ 0 ] );
-            size_t ind = 0;
-            for (size_t i = 1; i < vals.size(); i++) {
-                if (std::abs( vals[ i ] ) > maxval) {
-                    maxval = std::abs( vals[ i ] );
-                    ind    = i;
-                }
-            }
-            return ind;
+            return std::distance(
+                vals.begin(),
+                std::max_element( vals.begin(), vals.end(),
+                                  []( auto const& a, auto const& b ) {
+                                      return std::abs( a ) < std::abs( b );
+                                  } ) );
         }
 
         /**
@@ -501,15 +509,17 @@ namespace NCPA {
         */
         template<typename T>
         size_t index_of_max( const std::vector<T>& vals ) {
-            T maxval   = vals[ 0 ];
-            size_t ind = 0;
-            for (size_t i = 1; i < vals.size(); i++) {
-                if (vals[ i ] > maxval) {
-                    maxval = vals[ i ];
-                    ind    = i;
-                }
-            }
-            return ind;
+            return std::distance(
+                vals.begin(), std::max_element( vals.begin(), vals.end() ) );
+            // T maxval   = vals[ 0 ];
+            // size_t ind = 0;
+            // for (size_t i = 1; i < vals.size(); i++) {
+            //     if (vals[ i ] > maxval) {
+            //         maxval = vals[ i ];
+            //         ind    = i;
+            //     }
+            // }
+            // return ind;
         }
 
         /**
@@ -546,19 +556,19 @@ namespace NCPA {
             return ind;
         }
 
-        /**
-        @brief Returns the minimum value from a vector.
-        @param vals The vector holding the values to check.
-        @returns The minimum value found in the vector.
-        */
-        template<typename T>
-        T min( const std::vector<T>& vals ) {
-            T minval = vals.front();
-            for (auto cit = vals.cbegin(); cit != vals.cend(); ++cit) {
-                minval = std::min( *cit, minval );
-            }
-            return minval;
-        }
+        // /**
+        // @brief Returns the minimum value from a vector.
+        // @param vals The vector holding the values to check.
+        // @returns The minimum value found in the vector.
+        // */
+        // template<typename T>
+        // T min( const std::vector<T>& vals ) {
+        //     T minval = vals.front();
+        //     for (auto cit = vals.cbegin(); cit != vals.cend(); ++cit) {
+        //         minval = std::min( *cit, minval );
+        //     }
+        //     return minval;
+        // }
 
         /**
         @brief Returns the index of the minimum absolute value from a vector.
@@ -567,15 +577,22 @@ namespace NCPA {
         */
         template<typename T>
         size_t index_of_min_abs( const std::vector<T>& vals ) {
-            T minval   = std::abs( vals.front() );
-            size_t ind = 0;
-            for (size_t i = 1; i < vals.size(); i++) {
-                if (std::abs( vals[ i ] ) < minval) {
-                    minval = std::abs( vals[ i ] );
-                    ind    = i;
-                }
-            }
-            return ind;
+            return std::distance(
+                vals.begin(),
+                std::min_element( vals.begin(), vals.end(),
+                                  []( auto const& a, auto const& b ) {
+                                      return std::abs( a ) < std::abs( b );
+                                  } ) );
+
+            // T minval   = std::abs( vals.front() );
+            // size_t ind = 0;
+            // for (size_t i = 1; i < vals.size(); i++) {
+            //     if (std::abs( vals[ i ] ) < minval) {
+            //         minval = std::abs( vals[ i ] );
+            //         ind    = i;
+            //     }
+            // }
+            // return ind;
         }
 
         /**
@@ -585,15 +602,17 @@ namespace NCPA {
         */
         template<typename T>
         size_t index_of_min( const std::vector<T>& vals ) {
-            T minval   = vals.front();
-            size_t ind = 0;
-            for (size_t i = 1; i < vals.size(); i++) {
-                if (vals[ i ] < minval) {
-                    minval = vals[ i ];
-                    ind    = i;
-                }
-            }
-            return ind;
+            return std::distance(
+                vals.begin(), std::min_element( vals.begin(), vals.end() ) );
+            // T minval   = vals.front();
+            // size_t ind = 0;
+            // for (size_t i = 1; i < vals.size(); i++) {
+            //     if (vals[ i ] < minval) {
+            //         minval = vals[ i ];
+            //         ind    = i;
+            //     }
+            // }
+            // return ind;
         }
 
         /**
@@ -607,9 +626,9 @@ namespace NCPA {
         @returns The coordinates of the closest grid point
         */
         template<typename T>
-        std::pair<size_t, size_t> find_closest_point( std::vector<T> _x1,
-                                                      std::vector<T> _x2, T x1,
-                                                      T x2 ) {
+        std::pair<size_t, size_t> find_closest_point(
+            const std::vector<T>& _x1, const std::vector<T>& _x2, T x1,
+            T x2 ) {
             size_t minind1, maxind1, minind2, maxind2, ind1, ind2;
             if (!NCPA::math::find_interval_inclusive( _x1, x1, minind1,
                                                       maxind1 )
@@ -778,46 +797,41 @@ namespace NCPA {
         @returns A vector of random numbers.
         */
         template<typename T>
-        std::vector<T> random_numbers( size_t N, T minrange, T maxrange,
-                                       ENABLE_FUNCTION_IF_INTEGRAL( T ) ) {
-            std::vector<T> randn;
-            randn.reserve( N );
-            std::random_device rd;
-            std::mt19937 generator( rd() );
-            std::uniform_int_distribution<T> distribution( minrange,
-                                                           maxrange );
-            for (size_t i = 0; i < N; i++) {
-                randn.push_back( distribution( generator ) );
-            }
-            return randn;
-        }
-
-        template<typename T>
-        std::vector<T> random_numbers( size_t N, T minrange, T maxrange,
-                                       ENABLE_FUNCTION_IF_REAL( T ) ) {
-            std::vector<T> randn;
-            randn.reserve( N );
-            std::random_device rd;
-            std::mt19937 generator( rd() );
-            std::uniform_real_distribution<T> distribution( minrange,
-                                                            maxrange );
-            for (size_t i = 0; i < N; i++) {
-                randn.push_back( distribution( generator ) );
-            }
-            return randn;
-        }
-
-        template<typename T>
-        std::vector<T> random_numbers( size_t N,
-                                       typename T::value_type minrange,
-                                       typename T::value_type maxrange,
-                                       ENABLE_FUNCTION_IF_COMPLEX( T ) ) {
-            std::vector<typename T::value_type> randr
-                = random_numbers<typename T::value_type>( N, minrange,
-                                                          maxrange ),
-                randi = random_numbers<typename T::value_type>( N, minrange,
+        std::vector<T> random_numbers( size_t N, T minrange, T maxrange ) {
+            if constexpr (std::is_integral_v<T>) {
+                std::vector<T> randn;
+                randn.reserve( N );
+                std::random_device rd;
+                std::mt19937 generator( rd() );
+                std::uniform_int_distribution<T> distribution( minrange,
+                                                               maxrange );
+                for (size_t i = 0; i < N; i++) {
+                    randn.push_back( distribution( generator ) );
+                }
+                return randn;
+            } else if constexpr (std::is_floating_point_v<T>) {
+                std::vector<T> randn;
+                randn.reserve( N );
+                std::random_device rd;
+                std::mt19937 generator( rd() );
+                std::uniform_real_distribution<T> distribution( minrange,
                                                                 maxrange );
-            return real2complex( randr, randi );
+                for (size_t i = 0; i < N; i++) {
+                    randn.push_back( distribution( generator ) );
+                }
+                return randn;
+            } else if constexpr (NCPA::types::is_complex_v<T>) {
+                std::vector<typename T::value_type> randr
+                    = random_numbers<typename T::value_type>(
+                        N, minrange.real(), maxrange.real() ),
+                    randi = random_numbers<typename T::value_type>(
+                        N, minrange.imag(), maxrange.imag() );
+                return real2complex( randr, randi );
+            } else {
+                static_assert( always_false_v<T>,
+                               "random_numbers<T>() requires an arithmetic or "
+                               "complex type" );
+            }
         }
 
         // /**
@@ -875,12 +889,23 @@ namespace NCPA {
         */
         template<typename T>
         T evalpoly( const std::vector<T>& coeffs, T x ) {
-            T val = 0.0;
-            for (size_t i = 0; i < coeffs.size(); i++) {
-                val += coeffs[ i ] * std::pow( x, (double)i );
+            T result { 0 };
+
+            for (auto it = coeffs.rbegin(); it != coeffs.rend(); ++it) {
+                result = result * x + *it;
             }
-            return val;
+
+            return result;
         }
+
+        // template<typename T>
+        // T evalpoly( const std::vector<T>& coeffs, T x ) {
+        //     T val = 0.0;
+        //     for (size_t i = 0; i < coeffs.size(); i++) {
+        //         val += coeffs[ i ] * std::pow( x, (double)i );
+        //     }
+        //     return val;
+        // }
 
         /**
         @brief Evaluate a polynomial from its coefficients.
@@ -923,6 +948,10 @@ namespace NCPA {
         */
         template<typename T>
         std::vector<T> linspace( T firstval, T lastval, size_t N ) {
+            if (N == 0) return {};
+
+            if (N == 1) return { firstval };
+
             T stepsize = ( lastval - firstval ) / ( (T)( N - 1 ) );
             std::vector<T> vec( N );
             for (size_t i = 0; i < N; i++) {
@@ -959,12 +988,13 @@ namespace NCPA {
         @param N The number of values to return.
         @returns The vector containing the values.
         */
-        template<typename T>
+        template<typename T = double>
         // requires std::floating_point<T>
-        std::vector<T> logspace( T firstval, T lastval, size_t N,
-                                 ENABLE_FUNCTION_IF_REAL( T ) ) {
-            // static_assert( std::floating_point<T>, "logspace() only supports
-            // floating-point types" );
+        std::vector<T> logspace( T firstval, T lastval, size_t N ) {
+            if (N == 0) return {};
+
+            if (N == 1) return { firstval };
+
             T la                = std::log10( firstval );
             T lb                = std::log10( lastval );
             std::vector<T> logs = NCPA::math::linspace( la, lb, N );
@@ -991,8 +1021,6 @@ namespace NCPA {
         // requires std::floating_point<T>
         void logspace( T a, T b, size_t N, T *& ls,
                        ENABLE_FUNCTION_IF_REAL( T ) ) {
-            // static_assert( std::floating_point<T>, "logspace() only supports
-            // floating-point types" );
             if (ls == nullptr) {
                 ls = NCPA::arrays::zeros<T>( N );
             }
@@ -1008,12 +1036,9 @@ namespace NCPA {
         */
         template<typename T>
         T mean( const std::vector<T>& d ) {
-            T m  = 0;
-            T Tn = (T)( d.size() );
-            for (T val : d) {
-                m += val / Tn;
-            }
-            return m;
+            auto sum = std::accumulate( d.begin(), d.end(), T { 0 } );
+
+            return sum / static_cast<T>( d.size() );
         }
 
         /**
@@ -1068,26 +1093,25 @@ namespace NCPA {
          */
         class ComplexRootFinder {
             public:
-                ComplexRootFinder() {}
+                ComplexRootFinder() = default;
 
-                virtual ~ComplexRootFinder() {}
+                virtual ~ComplexRootFinder() = default;
 
                 std::vector<std::complex<double>> find(
-                    const std::vector<std::complex<double>> coeffs,
+                    const std::vector<std::complex<double>>& coeffs,
                     bool leading_term_first = true ) {
                     std::vector<std::complex<double>> roots( coeffs.size() );
                     std::vector<std::complex<double>> c = coeffs;
                     if (!leading_term_first) {
                         std::reverse( c.begin(), c.end() );
                     }
-                    this->Newton( (int)coeffs.size() - 1, &c[ 0 ],
-                                  &roots[ 0 ] );
+                    this->Newton( (int)coeffs.size() - 1, c, roots );
                     roots.erase( roots.begin() );
                     return roots;
                 }
 
                 std::vector<std::complex<double>> find(
-                    const std::vector<double> coeffs,
+                    const std::vector<double>& coeffs,
                     bool leading_term_first = true ) {
                     std::vector<std::complex<double>> ccoeffs( coeffs.size() );
                     for (size_t i = 0; i < coeffs.size(); ++i) {
@@ -1104,7 +1128,8 @@ namespace NCPA {
                 // polynomial with complex coefficient a[] at a complex point
                 // z. ( Grant & Hitchins test )
                 //
-                double upperbound( const int n, const std::complex<double> a[],
+                double upperbound( const int n,
+                                   const std::vector<std::complex<double>>& a,
                                    std::complex<double> z ) {
                     int i;
                     double nc, oc, nd, od, ng, og, nh, oh, t, u, v, w, e;
@@ -1140,8 +1165,8 @@ namespace NCPA {
                 // calculation for a polynomial with complex coefficients a[]
                 // n is the degree of the Polynomial
                 // Notice that a[0] is an, a[1] is an-1 and a[n]=a0
-                double startpoint( const int n,
-                                   const std::complex<double> a[] ) {
+                double startpoint(
+                    const int n, const std::vector<std::complex<double>>& a ) {
                     double r, min, u;
                     r   = std::log( std::abs( a[ n ] ) );
                     min = std::exp( ( r - std::log( std::abs( a[ 0 ] ) ) )
@@ -1159,9 +1184,9 @@ namespace NCPA {
                 // Evaluate a polynomial with complex coefficients a[] at a
                 // complex point z and return the result fz Notice that a[0] is
                 // an, a[1] is an-1 and a[n]=a0
-                std::complex<double> horner( const int n,
-                                             const std::complex<double> a[],
-                                             const std::complex<double> z ) {
+                std::complex<double> horner(
+                    const int n, const std::vector<std::complex<double>>& a,
+                    std::complex<double> z ) {
                     std::complex<double> fval;
                     fval = a[ 0 ];
                     for (int i = 1; i <= n; i++) fval = fval * z + a[ i ];
@@ -1172,8 +1197,12 @@ namespace NCPA {
                 // The real or complex solutions is stored in res[1] and res[2]
                 // Notice that a[0] is a2, a[1] is a1 and a[2]=a0
                 //
-                void quadratic( const int n, const std::complex<double> a[],
-                                std::complex<double> res[] ) {
+                void quadratic( const int n,
+                                const std::vector<std::complex<double>>& a,
+                                // const std::complex<double> a[],
+                                std::vector<std::complex<double>>& res
+                                // std::complex<double> res[]
+                ) {
                     std::complex<double> v;
                     if (n == 1) {
                         res[ 1 ] = -a[ 1 ] / a[ 0 ];
@@ -1201,8 +1230,9 @@ namespace NCPA {
                     }
                 }
 
-                int zeroroots( const int n, const std::complex<double> a[],
-                               std::complex<double> res[] ) {
+                int zeroroots( const int n,
+                               const std::vector<std::complex<double>>& a,
+                               std::vector<std::complex<double>>& res ) {
                     int i;
                     for (i = n; a[ i ] == std::complex<double>( 0 ); --i) {
                         res[ i ] = std::complex<double>( 0.0 );
@@ -1212,8 +1242,9 @@ namespace NCPA {
 
                 // Notice that a[0] is an, a[1] is an-1 and a[n]=a0
                 //
-                int forwarddeflation( const int n, std::complex<double> a[],
-                                      const std::complex<double> z ) {
+                int forwarddeflation( const int n,
+                                      std::vector<std::complex<double>>& a,
+                                      std::complex<double> z ) {
                     std::complex<double> z0 = 0;
                     for (int j = 0; j < n; j++) a[ j ] = z0 = z0 * z + a[ j ];
                     return n - 1;
@@ -1225,20 +1256,23 @@ namespace NCPA {
                 // The roots is stored in res[1..n] where res[n] is the first
                 // root found and res[ 1 ] the last root.
                 //
-                void Newton( int n, const std::complex<double> coeff[],
-                             std::complex<double> res[] ) {
+                void Newton( int n,
+                             const std::vector<std::complex<double>>& coeff,
+                             std::vector<std::complex<double>>& res ) {
                     int stage1, i;
                     double r, r0, u, f, f0, eps, f1, ff;
                     std::complex<double> z0, f0z, z, dz, f1z, fz;
-                    std::complex<double> *a1, *a;
-                    a = new std::complex<
-                        double>[ n + 1 ];  // Copy the original coefficients
+                    std::vector<std::complex<double>> a( n + 1 );
+                    std::vector<std::complex<double>> a1( n );
+                    // std::complex<double> *a1, *a;
+                    // a = new std::complex<
+                    //     double>[ n + 1 ];  // Copy the original coefficients
                     for (i = 0; i <= n; i++) a[ i ] = coeff[ i ];
                     // Eliminate zero roots
-                    n  = zeroroots( n, a, res );
+                    n = zeroroots( n, a, res );
                     // Create a1 to hold the derivative of the Polynomial a for
                     // each iterations
-                    a1 = new std::complex<double>[ n ];
+                    // a1 = new std::complex<double>[ n ];
                     while (n > 2)  // Iterate for each root
                     {
                         // Calculate coefficients of f'(x)
@@ -1334,8 +1368,8 @@ namespace NCPA {
                         n        = forwarddeflation( n, a, z );
                     }
                     quadratic( n, a, res );
-                    delete[] a1;
-                    delete[] a;
+                    // delete[] a1;
+                    // delete[] a;
                 }
         };
     }  // namespace math

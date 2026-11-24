@@ -8,21 +8,28 @@
 
 #pragma once
 
-#include "defines.hpp"
+#include "NCPA/types.hpp"
 
 #include <cmath>
 #include <complex>
+#include <type_traits>
 
 namespace NCPA {
     namespace constants {
+        using NCPA::types::is_complex_v;
+        using NCPA::types::always_false_v;
+
         /**
          * @brief Pi to double precision.
          *
          * Useful for DOUBLE_EQ unit tests and other uses requiring double
          * precision
          */
-        constexpr double PI
-            = 3.1415926535897932384626433832795028841971693993751058209749445923078164062;
+        // inline constexpr double PI
+        //     = 3.1415926535897932384626433832795028841971693993751058209749445923078164062;
+        template<typename T = double>
+        inline constexpr T pi_v = static_cast<T>(
+            3.1415926535897932384626433832795028841971693993751058209749445923078164062L );
 
         /**
          * @brief Euler-Mascheroni constant to double precision.
@@ -30,13 +37,19 @@ namespace NCPA {
          * Useful for DOUBLE_EQ unit tests and other uses requiring double
          * precision
          */
-        constexpr double EGAMMA
-            = 0.57721566490153286060651209008240243104215933593992;
+        // inline constexpr double EGAMMA
+        //     = 0.57721566490153286060651209008240243104215933593992;
+        template<typename T = double>
+        inline constexpr T egamma_v = static_cast<T>(
+            0.57721566490153286060651209008240243104215933593992L );
 
         /**
          * @brief Convenience constant for I.
          */
-        constexpr std::complex<double> I = std::complex<double>( 0.0, 1.0 );
+        // inline constexpr std::complex<double> I
+        //     = std::complex<double>( 0.0, 1.0 );
+        template<typename T = double>
+        inline constexpr std::complex<T> i_v = { T { 0 }, T { 1 } };
 
         /**
          * @brief Returns zero as the specified type.
@@ -44,30 +57,36 @@ namespace NCPA {
          * @return The value 0, static_cast to the correct type (if arithmetic)
          * or constructed (if complex).
          */
-        template<typename T, ENABLE_FUNCTION_IF_ARITHMETIC( T )>
+        template<typename T>
         constexpr T zero() {
-            return static_cast<T>( 0 );
-        }
-
-        template<typename T, ENABLE_FUNCTION_IF_COMPLEX( T )>
-        constexpr T zero() {
-            return T( 0, 0 );
+            if constexpr (std::is_arithmetic_v<T>) {
+                return T { 0 };
+            } else if constexpr (is_complex_v<T>) {
+                return T { 0, 0 };
+            } else {
+                static_assert(
+                    always_false_v<T>,
+                    "zero<T>() requires an arithmetic or complex type" );
+            }
         }
 
         /**
-         * @brief Returns zero as the specified type.
+         * @brief Returns one as the specified type.
          * @tparam T The type to return.  Must be arithmetic or complex.
          * @return The value 1, static_cast to the correct type (if arithmetic)
          *      or constructed (if complex).
          */
-        template<typename T, ENABLE_FUNCTION_IF_ARITHMETIC( T )>
+        template<typename T>
         constexpr T one() {
-            return static_cast<T>( 1 );
-        }
-
-        template<typename T, ENABLE_FUNCTION_IF_COMPLEX( T )>
-        constexpr T one() {
-            return T( 1, 0 );
+            if constexpr (std::is_arithmetic_v<T>) {
+                return T { 1 };
+            } else if constexpr (is_complex_v<T>) {
+                return T { 1, 0 };
+            } else {
+                static_assert(
+                    always_false_v<T>,
+                    "one<T>() requires an arithmetic or complex type" );
+            }
         }
 
         /**
@@ -76,14 +95,20 @@ namespace NCPA {
          * @param val The value to evaluate against zero.
          * @return true if the value evaluates to zero, false otherwise.
          */
-        template<typename T, ENABLE_FUNCTION_IF_ARITHMETIC( T )>
+        template<typename T>
+        [[nodiscard]]
         bool is_zero( T val ) {
-            return ( std::fpclassify( val ) == FP_ZERO );
-        }
-
-        template<typename T, ENABLE_FUNCTION_IF_COMPLEX( T )>
-        bool is_zero( T val ) {
-            return is_zero( val.real() ) && is_zero( val.imag() );
+            if constexpr (std::is_floating_point_v<T>) {
+                return std::fpclassify( val ) == FP_ZERO;
+            } else if constexpr (std::is_integral_v<T>) {
+                return val == 0;
+            } else if constexpr (is_complex_v<T>) {
+                return is_zero( val.real() ) && is_zero( val.imag() );
+            } else {
+                static_assert(
+                    always_false_v<T>,
+                    "is_zero<T>() requires an arithmetic or complex type" );
+            }
         }
 
         /**
@@ -104,32 +129,32 @@ namespace NCPA {
          * @param tol The tolerance for the evaluation.
          * @return true if the value was zeroed out, false otherwise
          */
-        template<typename T, typename U = T,
-                 ENABLE_FUNCTION_IF_ARITHMETIC( T )>
+        template<typename T, typename U = T>
         bool zero_out( T& val, const U& tol ) {
-            if (std::abs( val ) < std::abs( tol )) {
-                val = zero<T>();
-                return true;
+            if constexpr (std::is_arithmetic_v<T>) {
+                if (std::abs( val ) < std::abs( tol )) {
+                    val = T { 0 };
+                    return true;
+                } else {
+                    return false;
+                }
+            } else if constexpr (is_complex_v<T>) {
+                using value_type = typename T::value_type;
+                bool changed     = false;
+                if (std::abs( val.real() ) < std::abs( tol )) {
+                    val.real( value_type { 0 } );
+                    changed = true;
+                }
+                if (std::abs( val.imag() ) < std::abs( tol )) {
+                    val.imag( value_type { 0 } );
+                    changed = true;
+                }
+                return changed;
             } else {
-                return false;
+                static_assert(
+                    always_false_v<T>,
+                    "zero_out<T>() requires an arithmetic or complex type" );
             }
-        }
-
-        template<typename T, typename U = double,
-                 ENABLE_FUNCTION_IF_COMPLEX( T )>
-        bool zero_out( T& val, const U& tol ) {
-            bool nonzero = false;
-            if (std::abs( val.real() ) < std::abs( tol )) {
-                val.real( zero<T>().real() );
-            } else {
-                nonzero = true;
-            }
-            if (std::abs( val.imag() ) < std::abs( tol )) {
-                val.imag( zero<T>().imag() );
-            } else {
-                nonzero = true;
-            }
-            return !nonzero;
         }
     }  // namespace constants
 }  // namespace NCPA

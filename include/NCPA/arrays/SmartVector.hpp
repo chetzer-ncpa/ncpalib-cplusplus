@@ -13,14 +13,20 @@ namespace NCPA {
         template<typename T>
         class SmartVectorView {
             public:
-                using iterator = SmartViewIterator<T, std::vector<size_t>>;
+                using size_type       = std::size_t;
+                using difference_type = std::ptrdiff_t;
+                using reference       = T&;
+                using const_reference = const T&;
+                using pointer         = T *;
+                using const_pointer   = const T *;
+                using shape_type      = std::vector<size_t>;
+                using iterator = SmartViewIterator<T, shape_type>;
                 using const_iterator
-                    = SmartViewIterator<const T, std::vector<size_t>>;
-                typedef std::reverse_iterator<iterator> reverse_iterator;
-                typedef std::reverse_iterator<const_iterator>
-                    const_reverse_iterator;
-                typedef T element_t;
-                typedef std::vector<size_t> shape_type;
+                    = SmartViewIterator<const T, shape_type>;
+                using reverse_iterator = std::reverse_iterator<iterator>;
+                using const_reverse_iterator
+                    = std::reverse_iterator<const_iterator>;
+                using value_type = T;
 
                 SmartVectorView(
                     std::shared_ptr<details::_ndstorage<T>> storage,
@@ -251,14 +257,20 @@ namespace NCPA {
         template<typename T>
         class SmartVector {
             public:
-                typedef typename std::vector<T>::iterator iterator;
-                typedef typename std::vector<T>::const_iterator const_iterator;
-                typedef
-                    typename std::vector<T>::reverse_iterator reverse_iterator;
-                typedef typename std::vector<T>::const_reverse_iterator
-                    const_reverse_iterator;
-                typedef T element_t;
-                typedef std::vector<size_t> shape_type;
+                using size_type       = std::size_t;
+                using difference_type = std::ptrdiff_t;
+                using reference       = T&;
+                using const_reference = const T&;
+                using pointer         = T *;
+                using const_pointer   = const T *;
+                using shape_type      = std::vector<size_t>;
+                using iterator = typename std::vector<T>::iterator;
+                using const_iterator
+                    = typename std::vector<T>::const_iterator;
+                using reverse_iterator = typename std::vector<T>::reverse_iterator;
+                using const_reverse_iterator
+                    = typename std::vector<T>::const_reverse_iterator;
+                using value_type = T;
 
                 template<typename... Dims>
                 explicit SmartVector( Dims... dims ) {
@@ -506,6 +518,19 @@ namespace NCPA {
                     return SmartVectorView<T>(
                         _storage, fixed_index * _strides[ dim ],
                         std::move( shape ), std::move( strides ) );
+                }
+
+                SmartVector<T> squeeze() const {
+                    shape_type new_shape;
+                    SmartVector<T> squeezed;
+                    for (auto dim : this->shape()) {
+                        if (dim > 1) {
+                            new_shape.push_back( dim );
+                        }
+                    }
+                    squeezed.resize( new_shape );
+                    details::iterate_into( this->begin(), this->end(), squeezed.begin() );
+                    return squeezed;
                 }
 
                 friend void swap( SmartVector<T> &a, SmartVector<T> &b ) noexcept {
