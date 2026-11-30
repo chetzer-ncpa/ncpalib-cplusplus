@@ -188,7 +188,9 @@ namespace NCPA {
     namespace types {
 
         // In C++11 we have to define void_t ourselves.
-
+#if __cplusplus >= 201703L
+        using std::void_t;
+#else
         // Helper class template to turn any type or types into void.
         template<typename... Ts>
         struct make_void {
@@ -198,7 +200,7 @@ namespace NCPA {
         // declares the templated type alias
         template<typename... Ts>
         using void_t = typename make_void<Ts...>::type;
-
+#endif
         // decltype( *std::declval<T>() ):
         // declval<T>.method() lets you get a dummy instance of t.method()
         // without having to actually create an object.  It can't be actually
@@ -216,12 +218,29 @@ namespace NCPA {
         struct is_dereferenceable<T, void_t<decltype( *std::declval<T>() )>>
             : std::true_type {};
 
+#if __cplusplus >= 201703L
+        template<typename T>
+        static constexpr bool is_dereferenceable_v
+            = is_dereferenceable<T>::value;
+#endif
+
         template<typename T>
         struct is_std_string : std::false_type {};
 
         template<typename CharT, typename Traits, typename Alloc>
         struct is_std_string<std::basic_string<CharT, Traits, Alloc>>
             : std::true_type {};
+
+        template<typename>
+        struct is_std_vector : std::false_type {};
+
+        template<typename T, typename Alloc>
+        struct is_std_vector<std::vector<T, Alloc>> : std::true_type {};
+
+#if __cplusplus >= 201703L
+        template<typename T>
+        static constexpr bool is_std_vector_v = is_std_vector<T>::value;
+#endif
 
         template<typename T, typename = void, typename = void>
         struct is_complex : std::false_type {};
@@ -230,6 +249,11 @@ namespace NCPA {
         struct is_complex<T, void_t<decltype( std::declval<T>().real() )>,
                           void_t<decltype( std::declval<T>().imag() )>>
             : std::true_type {};
+
+#if __cplusplus >= 201703L
+        template<typename T>
+        static constexpr bool is_complex_v = is_complex<T>::value;
+#endif
 
         template<typename T, typename = void>
         struct has_output_operator : std::false_type {};
@@ -240,8 +264,13 @@ namespace NCPA {
                    std::is_convertible<decltype( std::declval<std::ostream&>()
                                                  << std::declval<const T&>() ),
                                        std::ostream&>::value>::type>
-            : std::true_type {
-        };
+            : std::true_type {};
+
+#if __cplusplus >= 201703L
+        template<typename T>
+        static constexpr bool has_output_operator_v
+            = has_output_operator<T>::value;
+#endif
 
         // Tester for deleteable: destructible and not a fundamental type.
         // Good example of a simple compound trait.
@@ -298,11 +327,32 @@ namespace NCPA {
                     = std::is_arithmetic<T>::value || is_complex<T>::value;
         };
 
+#if __cplusplus >= 201703L
+        template<typename T>
+        static constexpr bool is_numeric_v = is_numeric<T>::value;
+#endif
+
         template<class T>
         struct is_iterable {
                 static constexpr bool value
                     = _hasIteratorFunctions<T>( std::is_class<T> {} );
         };
+
+#if __cplusplus >= 201703L
+        template<typename T>
+        static constexpr bool is_iterable_v = is_iterable<T>::value;
+#endif
+
+        template<typename>
+        struct is_std_vector : std::false_type {};
+
+        template<typename T, typename Alloc>
+        struct is_std_vector<std::vector<T, Alloc>> : std::true_type {};
+
+#if __cplusplus >= 201703L
+        template<typename T>
+        static constexpr bool is_std_vector_v = is_std_vector<T>::value;
+#endif
 
         template<typename T, typename U>
         struct is_iterable_of {

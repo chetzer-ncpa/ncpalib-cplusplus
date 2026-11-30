@@ -1,14 +1,32 @@
 #pragma once
 
-#include "NCPA/configuration/arguments.hpp"
-#include "NCPA/configuration/Configurable.hpp"
-#include "NCPA/configuration/ConfigurationMap.hpp"
-#include "NCPA/configuration/declarations.hpp"
-#include "NCPA/configuration/exceptions.hpp"
-#include "NCPA/configuration/help.hpp"
-// #include "NCPA/configuration/Mapping.hpp"
-#include "NCPA/configuration/parameters.hpp"
-#include "NCPA/configuration/validation.hpp"
+// Example:
+// #include <iostream>
+//
+// enum class SolverType { CG = 0, GMRES = 1, BiCGSTAB = 2 };
+//
+// class Solver : public Configurable<Solver> {};
+//
+// int main() {
+//     Solver solver;
+//     solver.config().set( "iterations", int64_t { 100 } );
+//     solver.config().set( "weights", std::vector<int64_t> { 1, 2, 3, 4 } );
+//     solver.config().set( "method", int64_t( SolverType::GMRES ) );
+//
+//     auto iterations = solver.config().get<double>( "iterations" );
+//     auto weights = solver.config().get<std::vector<double>>( "weights" );
+//     auto method = solver.config().get<SolverType>( "method" );
+//
+//     std::cout << iterations << '\n';
+//
+//     for (double x : weights) {
+//         std::cout << x << ' ';
+//     }
+//
+//     std::cout << '\n';
+// }
 
-// Make sure this is included last
-#include "NCPA/configuration/functions.hpp"
+#include "NCPA/configuration/Configurable.hpp"
+#include "NCPA/configuration/Configuration.hpp"
+#include "NCPA/configuration/declarations.hpp"
+#include "NCPA/configuration/Parameter.hpp"
