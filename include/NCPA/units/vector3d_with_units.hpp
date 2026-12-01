@@ -2,6 +2,7 @@
 #include "NCPA/arrays.hpp"
 #include "NCPA/defines.hpp"
 #include "NCPA/strings.hpp"
+#include "NCPA/units/declarations.hpp"
 #include "NCPA/units/scalar_with_units.hpp"
 #include "NCPA/units/unit.hpp"
 
@@ -30,7 +31,8 @@ namespace NCPA {
         /**
          * Vector3DWithUnits class
          */
-        template<typename T = double>
+        template<typename T,
+                std::enable_if_t<std::is_floating_point_v<T>, int> ENABLER>
         class Vector3DWithUnits : public NCPA::arrays::vector3d_t<T> {
             public:
                 using NCPA::arrays::vector3d_t<T>::dim;

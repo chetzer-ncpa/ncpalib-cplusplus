@@ -2,6 +2,7 @@
 #include "NCPA/arrays.hpp"
 #include "NCPA/defines.hpp"
 #include "NCPA/strings.hpp"
+#include "NCPA/units/declarations.hpp"
 #include "NCPA/units/scalar_with_units.hpp"
 #include "NCPA/units/unit.hpp"
 
@@ -12,17 +13,6 @@
 #include <unordered_map>
 #include <vector>
 
-// forward declarations
-namespace NCPA {
-    namespace units {
-        template<typename T, ENABLE_FUNCTION_IF_REAL( T )>
-        class VectorWithUnits;
-    }  // namespace units
-}  // namespace NCPA
-
-template<typename T>
-void swap( NCPA::units::VectorWithUnits<T>&,
-           NCPA::units::VectorWithUnits<T>& ) noexcept;
 
 namespace NCPA {
     namespace units {
@@ -30,9 +20,8 @@ namespace NCPA {
         /**
          * VectorWithUnits class
          */
-        template<typename T = double,
-                 typename std::enable_if<std::is_floating_point<T>::value,
-                                         int>::type ENABLER>
+        template<typename T,
+                std::enable_if_t<std::is_floating_point_v<T>, int> ENABLER>
         class VectorWithUnits : public std::vector<T> {
             public:
                 // constructors
@@ -143,18 +132,21 @@ namespace NCPA {
                 // move constructor
                 VectorWithUnits( VectorWithUnits<T>&& source ) noexcept :
                     std::vector<T>() {
-                    ::swap( *this, source );
+                    swap( *this, source );
                 }
 
                 // destructor
                 virtual ~VectorWithUnits() {}
 
                 // assignment and swapping
-                friend void ::swap<>( VectorWithUnits<T>& first,
-                                      VectorWithUnits<T>& second ) noexcept;
+                friend void swap( VectorWithUnits<T>& first,
+                                      VectorWithUnits<T>& second ) noexcept{using std::swap;
+    swap( static_cast<std::vector<T>&>( a ),
+          static_cast<std::vector<T>&>( b ) );
+    swap( a._units, b._units );}
 
                 VectorWithUnits& operator=( VectorWithUnits<T> other ) {
-                    ::swap( *this, other );
+                    swap( *this, other );
                     return *this;
                 }
 
@@ -446,15 +438,3 @@ namespace NCPA {
         };
     }  // namespace units
 }  // namespace NCPA
-
-/*
- * Friends
- */
-template<typename T>
-void swap( NCPA::units::VectorWithUnits<T>& a,
-           NCPA::units::VectorWithUnits<T>& b ) noexcept {
-    using std::swap;
-    swap( static_cast<std::vector<T>&>( a ),
-          static_cast<std::vector<T>&>( b ) );
-    swap( a._units, b._units );
-}

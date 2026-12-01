@@ -45,17 +45,10 @@ namespace NCPA {
     class CloneBase {
         public:
             using BaseType = BASE;
-
             CloneBase()                             = default;
             virtual ~CloneBase()                    = default;
-            CloneBase( const CloneBase<BASE>& )     = default;
-            CloneBase( CloneBase<BASE>&& ) noexcept = default;
-
             virtual std::unique_ptr<BASE> clone() const         = 0;
             virtual std::unique_ptr<BASE> default_clone() const = 0;
-
-            friend void swap( CloneBase<BASE>& a,
-                              CloneBase<BASE>& b ) noexcept {}
     };
 
     template<typename BASE>
@@ -72,7 +65,8 @@ namespace NCPA {
             }
 
             std::unique_ptr<BASE> default_clone() const override {
-                return std::unique_ptr<BASE>( new BASE() );
+                // return std::unique_ptr<BASE>( new BASE() );
+                return std::make_unique<BASE>();
             }
 
             friend void swap( ConcreteCloneBase<BASE>& a,
@@ -86,7 +80,9 @@ namespace NCPA {
     template<typename DERIVED, typename BASE_OR_INTERFACE>
     class Cloneable : public BASE_OR_INTERFACE {
         public:
-            using cloneable_t = Cloneable<DERIVED, BASE_OR_INTERFACE>;
+            using cloneable_type = Cloneable<DERIVED, BASE_OR_INTERFACE>;
+            using base_type      = typename BASE_OR_INTERFACE::BaseType;
+            using clone_ptr      = std::unique_ptr<base_type>;
 
             // Cloneable() {}
             template<typename... Args>
@@ -94,36 +90,25 @@ namespace NCPA {
                 BASE_OR_INTERFACE( std::forward<Args>( args )... ) {}
 
             virtual ~Cloneable() = default;
+            Cloneable( const cloneable_type& other ) = default;
+            Cloneable( cloneable_type&& other ) noexcept = default;
 
-            Cloneable( const Cloneable<DERIVED, BASE_OR_INTERFACE>& other ) :
-                BASE_OR_INTERFACE( other ) {}
-
-            Cloneable(
-                Cloneable<DERIVED, BASE_OR_INTERFACE>&& other ) noexcept {
-                swap( *this, other );
-            }
-
-            friend void swap(
-                Cloneable<DERIVED, BASE_OR_INTERFACE>& a,
-                Cloneable<DERIVED, BASE_OR_INTERFACE>& b ) noexcept {
+            friend void swap( cloneable_type& a, cloneable_type& b ) noexcept {
                 using std::swap;
                 swap( static_cast<BASE_OR_INTERFACE&>( a ),
                       static_cast<BASE_OR_INTERFACE&>( b ) );
             }
 
-            std::unique_ptr<typename BASE_OR_INTERFACE::BaseType> clone()
-                const override {
-                return std::unique_ptr<typename BASE_OR_INTERFACE::BaseType>(
-                    new DERIVED( *static_cast<const DERIVED *>( this ) ) );
+            clone_ptr clone() const override {
+                return std::make_unique<DERIVED>(
+                    *static_cast<const DERIVED *>( this ) );
             }
 
-            std::unique_ptr<typename BASE_OR_INTERFACE::BaseType>
-                default_clone() const override {
+            clone_ptr default_clone() const override {
                 static_assert(
                     std::is_default_constructible<DERIVED>::value,
                     "Cloneable classes must have a default constructor" );
-                return std::unique_ptr<typename BASE_OR_INTERFACE::BaseType>(
-                    new DERIVED() );
+                return std::make_unique<DERIVED>();
             }
     };
 
@@ -139,6 +124,7 @@ namespace NCPA {
             static std::false_type test( ... );
 
         public:
-            static const bool value = decltype( test<U>( 0 ) )::value;
+            inline static constexpr bool value
+                = decltype( test<U>( 0 ) )::value;
     };
 }  // namespace NCPA

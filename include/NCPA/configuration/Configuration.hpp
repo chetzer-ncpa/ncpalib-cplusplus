@@ -2,6 +2,7 @@
 
 #include "NCPA/configuration/declarations.hpp"
 #include "NCPA/configuration/Parameter.hpp"
+#include "NCPA/units.hpp"
 
 #include <map>
 #include <string>
@@ -28,6 +29,11 @@ namespace NCPA {
                 template<typename T>
                 T get( const std::string& name ) const {
                     return _parameters.at( name ).template as<T>();
+                }
+
+                template<typename T>
+                NCPA::units::WithUnits<T> get_with_units( const std::string& name ) const {
+                    return _parameters.at( name ).template as_with_units<T>();
                 }
 
                 bool contains( const std::string& name ) const {

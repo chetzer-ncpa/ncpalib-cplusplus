@@ -3,6 +3,7 @@
 #include "NCPA/defines.hpp"
 #include "NCPA/strings.hpp"
 #include "NCPA/units/unit.hpp"
+#include "NCPA/units/declarations.hpp"
 
 #include <iostream>
 #include <sstream>
@@ -11,60 +12,10 @@
 #include <unordered_map>
 #include <vector>
 
-// forward declarations
-// namespace NCPA {
-//     namespace units {
-//         template<typename T, ENABLE_FUNCTION_IF_REAL( T )>
-//         class ScalarWithUnits;
-//     }  // namespace units
-// }  // namespace NCPA
-
-// // template<typename T, ENABLE_FUNCTION_IF_REAL(T)>
-// template<typename T>
-// void swap( NCPA::units::ScalarWithUnits<T>&,
-//            NCPA::units::ScalarWithUnits<T>& ) noexcept;
-
-// template<typename T, ENABLE_FUNCTION_IF_REAL(T)>
-// template<typename T>
-// bool operator==( const NCPA::units::ScalarWithUnits<T>& a,
-//                  const NCPA::units::ScalarWithUnits<T>& b );
-
-// // template<typename T, ENABLE_FUNCTION_IF_REAL(T)>
-// template<typename T>
-// bool operator!=( const NCPA::units::ScalarWithUnits<T>& a,
-//                  const NCPA::units::ScalarWithUnits<T>& b );
-
-// // template<typename T, ENABLE_FUNCTION_IF_REAL(T)>
-// template<typename T>
-// bool operator>=( const NCPA::units::ScalarWithUnits<T>& a,
-//                  const NCPA::units::ScalarWithUnits<T>& b );
-
-// // template<typename T, ENABLE_FUNCTION_IF_REAL(T)>
-// template<typename T>
-// bool operator<=( const NCPA::units::ScalarWithUnits<T>& a,
-//                  const NCPA::units::ScalarWithUnits<T>& b );
-
-// // template<typename T, ENABLE_FUNCTION_IF_REAL(T)>
-// template<typename T>
-// bool operator>( const NCPA::units::ScalarWithUnits<T>& a,
-//                 const NCPA::units::ScalarWithUnits<T>& b );
-
-// // template<typename T, ENABLE_FUNCTION_IF_REAL(T)>
-// template<typename T>
-// bool operator<( const NCPA::units::ScalarWithUnits<T>& a,
-//                 const NCPA::units::ScalarWithUnits<T>& b );
-
-// template<typename T, ENABLE_FUNCTION_IF_REAL(T)>
-// template<typename T>
-// std::ostream& operator<<( std::ostream& output,
-//                           const NCPA::units::ScalarWithUnits<T>& D );
-
 namespace NCPA {
     namespace units {
-        template<typename T = double,
-                 typename std::enable_if<std::is_floating_point<T>::value,
-                                         int>::type ENABLER = 0>
-        // ENABLE_IF_REAL(T)>
+        template<typename T,
+                std::enable_if_t<std::is_floating_point_v<T>, int> ENABLER>
         class ScalarWithUnits {
             public:
                 ScalarWithUnits() : _value { 0.0 }, _units { nullptr } {}
@@ -429,99 +380,12 @@ namespace NCPA {
 
                     // throws invalid_conversion if conversion is undefined
                     units_buffer = fromUnits.convert_to( _value, toUnits );
-                    // units_buffer = NCPA::units::Units::convert(
-                    //     _value, fromUnits, toUnits );
 
                     // successful, so record the units change
                     _value = units_buffer;
                 }
         };
 
-        // template<typename T>
-        // std::ostream& operator<<( std::ostream& output,
-        //                           const ScalarWithUnits<T>& D ) {
-        //     const Unit *u = D.get_units();
-        //     output << D.get() << " "
-        //            << ( u == nullptr ? "<null>" : u->name() );
-        //     return output;
-        // }
 
     }  // namespace units
 }  // namespace NCPA
-
-// template<typename T>
-// std::ostream& operator<<( std::ostream& output,
-//                           const NCPA::units::ScalarWithUnits<T>& D ) {
-//     const NCPA::units::Unit *u = D.get_units();
-//     output << D.get() << " " << ( u == nullptr ? "<null>" : u->name() );
-//     return output;
-// }
-
-// template<typename T, NO_DEFAULT_ENABLE_FUNCTION_IF_REAL(T)>
-// template<typename T>
-// bool operator==( const NCPA::units::ScalarWithUnits<T>& a,
-//                  const NCPA::units::ScalarWithUnits<T>& b ) {
-//     if ( a.get_units() == nullptr || b.get_units() == nullptr ) {
-//         throw NCPA::units::invalid_conversion<>( "One or both units is null"
-//         );
-//     } else if ( a.get_units()->is_convertible_to( *( b.get_units() ) ) ) {
-//         NCPA::units::ScalarWithUnits<T> bb = b;
-//         bb.convert_units( a._units );
-//         return ( a._value == b._value );
-//     } else {
-//         return false;
-//     }
-// }
-
-// template<typename T, NO_DEFAULT_ENABLE_FUNCTION_IF_REAL(T)>
-// template<typename T>
-// bool operator!=( const NCPA::units::ScalarWithUnits<T>& a,
-//                  const NCPA::units::ScalarWithUnits<T>& b ) {
-//     return !( a == b );
-// }
-
-// template<typename T, NO_DEFAULT_ENABLE_FUNCTION_IF_REAL(T)>
-// template<typename T>
-// bool operator>( const NCPA::units::ScalarWithUnits<T>& a,
-//                 const NCPA::units::ScalarWithUnits<T>& b ) {
-//     if ( a.get_units() == nullptr || b.get_units() == nullptr ) {
-//         throw NCPA::units::invalid_conversion<>( "One or both units is null"
-//         );
-//     } else if ( a.get_units()->is_convertible_to( *( b.get_units() ) ) ) {
-//         NCPA::units::ScalarWithUnits<T> bb = b;
-//         bb.convert_units( a._units );
-//         return ( a._value > b._value );
-//     } else {
-//         throw NCPA::units::invalid_conversion<>( a._units, b._units );
-//     }
-// }
-
-// template<typename T, NO_DEFAULT_ENABLE_FUNCTION_IF_REAL(T)>
-// template<typename T>
-// bool operator<( const NCPA::units::ScalarWithUnits<T>& a,
-//                 const NCPA::units::ScalarWithUnits<T>& b ) {
-//     if ( a.get_units() == nullptr || b.get_units() == nullptr ) {
-//         throw NCPA::units::invalid_conversion<>( "One or both units is null"
-//         );
-//     } else if ( a.get_units()->is_convertible_to( *( b.get_units() ) ) ) {
-//         NCPA::units::ScalarWithUnits<T> bb = b;
-//         bb.convert_units( a._units );
-//         return ( a._value < b._value );
-//     } else {
-//         throw NCPA::units::invalid_conversion<>( a._units, b._units );
-//     }
-// }
-
-// template<typename T, NO_DEFAULT_ENABLE_FUNCTION_IF_REAL(T)>
-// template<typename T>
-// bool operator>=( const NCPA::units::ScalarWithUnits<T>& a,
-//                  const NCPA::units::ScalarWithUnits<T>& b ) {
-//     return !( a < b );
-// }
-
-// template<typename T, NO_DEFAULT_ENABLE_FUNCTION_IF_REAL(T)>
-// template<typename T>
-// bool operator<=( const NCPA::units::ScalarWithUnits<T>& a,
-//                  const NCPA::units::ScalarWithUnits<T>& b ) {
-//     return !( a > b );
-// }

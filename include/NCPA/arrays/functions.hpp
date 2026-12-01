@@ -5,13 +5,16 @@
 #include "NCPA/defines.hpp"
 #include "NCPA/types.hpp"
 
-#include <cstring>
 #include <iostream>
 #include <numeric>
+#include <type_traits>
 #include <vector>
 
 namespace NCPA {
     namespace arrays {
+        template<typename T>
+        inline constexpr bool is_pointer_element_v = std::is_pointer_v<T>;
+
         /**
          * @brief Returns a pointer to the underlying data of a std::vector.
          * @tparam T Element type.
@@ -95,27 +98,15 @@ namespace NCPA {
          * @brief Frees a dynamically allocated 1-D array.
          * @param v The array to free.
          * @param nr The dimension of the array.
-         * @param ENABLER SFINAE enabler for non-deletable types.
          */
         template<typename T>
-        void free_array( T *& v, size_t nr,
-                         ENABLE_FUNCTION_IF_NOT_DELETEABLE( T ) ) {
-            delete[] v;
-            v = nullptr;
-        }
-
-        /**
-         * @brief Frees a dynamically allocated 1-D array of pointers.
-         * @param v The array to free.
-         * @param nr The dimension of the array.
-         * @param ENABLER SFINAE enabler for deletable types.
-         */
-        template<typename T>
-        void free_array( T *& v, size_t nr,
-                         ENABLE_FUNCTION_IF_DELETEABLE( T ) ) {
-            for (size_t i = 0; i < nr; i++) {
-                delete v[ i ];
+        void free_array( T *& v, size_t nr ) {
+            if constexpr (std::is_pointer_v<T>) {
+                for (size_t i = 0; i < nr; ++i) {
+                    delete v[ i ];
+                }
             }
+
             delete[] v;
             v = nullptr;
         }
@@ -128,31 +119,17 @@ namespace NCPA {
          * @param ENABLER SFINAE enabler for non-deletable types.
          */
         template<typename T>
-        void free_array( T **& v, size_t nr, size_t nc,
-                         ENABLE_FUNCTION_IF_NOT_DELETEABLE( T ) ) {
-            for (size_t i = 0; i < nr; i++) {
-                delete[] v[ i ];
-            }
-            delete[] v;
-            v = nullptr;
-        }
-
-        /**
-         * @brief Frees a dynamically allocated 2-D array of pointers.
-         * @param v The array to free.
-         * @param nr The first dimension of the array.
-         * @param nc The second dimension of the array.
-         * @param ENABLER SFINAE enabler for deletable types.
-         */
-        template<typename T>
-        void free_array( T **& v, size_t nr, size_t nc,
-                         ENABLE_FUNCTION_IF_DELETEABLE( T ) ) {
-            for (size_t i = 0; i < nr; i++) {
-                for (size_t j = 0; j < nc; j++) {
-                    delete v[ i ][ j ];
+        void free_array( T **& v, size_t nr, size_t nc ) {
+            for (size_t i = 0; i < nr; ++i) {
+                if constexpr (std::is_pointer_v<T>) {
+                    for (size_t j = 0; j < nc; ++j) {
+                        delete v[ i ][ j ];
+                    }
                 }
+
                 delete[] v[ i ];
             }
+
             delete[] v;
             v = nullptr;
         }
@@ -168,45 +145,25 @@ namespace NCPA {
          * @param ENABLER SFINAE enabler for non-deletable types.
          */
         template<typename T>
-        void free_array( T ***& data, size_t nd1, size_t nd2, size_t nd3,
-                         ENABLE_FUNCTION_IF_NOT_DELETEABLE( T ) ) {
-            size_t i, j;
-            for (i = 0; i < nd1; ++i) {
-                if (data[ i ] != NULL) {
-                    for (j = 0; j < nd2; ++j) {
-                        delete[] data[ i ][ j ];
-                    }
-                    delete[] data[ i ];
+        void free_array( T ***& data, size_t nd1, size_t nd2, size_t nd3 ) {
+            for (size_t i = 0; i < nd1; ++i) {
+                if (data[ i ] == nullptr) {
+                    continue;
                 }
-            }
-            delete[] data;
-            data = nullptr;
-        }
 
-        /**
-         * @brief Frees a dynamically-allocated three-dimensional array of
-         * pointers.
-         * @param data The array to free.
-         * @param nd1 The first dimension of the array.
-         * @param nd2 The second dimension of the array.
-         * @param nd3 The third dimension of the array.
-         * @param ENABLER SFINAE enabler for deletable types.
-         */
-        template<typename T>
-        void free_array( T ***& data, size_t nd1, size_t nd2, size_t nd3,
-                         ENABLE_FUNCTION_IF_DELETEABLE( T ) ) {
-            size_t i, j, k;
-            for (i = 0; i < nd1; ++i) {
-                if (data[ i ] != NULL) {
-                    for (j = 0; j < nd2; ++j) {
-                        for (k = 0; k < nd3; k++) {
+                for (size_t j = 0; j < nd2; ++j) {
+                    if constexpr (std::is_pointer_v<T>) {
+                        for (size_t k = 0; k < nd3; ++k) {
                             delete data[ i ][ j ][ k ];
                         }
-                        delete[] data[ i ][ j ];
                     }
-                    delete[] data[ i ];
+
+                    delete[] data[ i ][ j ];
                 }
+
+                delete[] data[ i ];
             }
+
             delete[] data;
             data = nullptr;
         }
