@@ -152,7 +152,7 @@ namespace NCPA {
         }
 
         inline double deg2km( double angular ) {
-            return 2.0 * NCPA::constants::PI * earthradius() / 360.0 * angular;
+            return 2.0 * NCPA::constants::pi_v<double> * earthradius() / 360.0 * angular;
         }
 
         inline std::string dms_str( double coord ) {
@@ -254,18 +254,18 @@ namespace NCPA {
             double theta12, theta21;
             if (std::sin( lon2 - lon1 ) > 0) {
                 theta12 = phi1;
-                theta21 = 2 * NCPA::constants::PI - phi2;
+                theta21 = 2 * NCPA::constants::pi_v<double> - phi2;
             } else {
-                theta12 = 2 * NCPA::constants::PI - phi1;
+                theta12 = 2 * NCPA::constants::pi_v<double> - phi1;
                 theta21 = phi2;
             }
 
-            double alpha1 = std::fmod( theta1 - theta12 + NCPA::constants::PI,
-                                       2 * NCPA::constants::PI )
-                          - NCPA::constants::PI;
-            double alpha2 = std::fmod( theta21 - theta2 + NCPA::constants::PI,
-                                       2 * NCPA::constants::PI )
-                          - NCPA::constants::PI;
+            double alpha1 = std::fmod( theta1 - theta12 + NCPA::constants::pi_v<double>,
+                                       2 * NCPA::constants::pi_v<double> )
+                          - NCPA::constants::pi_v<double>;
+            double alpha2 = std::fmod( theta21 - theta2 + NCPA::constants::pi_v<double>,
+                                       2 * NCPA::constants::pi_v<double> )
+                          - NCPA::constants::pi_v<double>;
             double alpha3 = std::acos(
                 -std::cos( alpha1 ) * std::cos( alpha2 )
                 + std::sin( alpha1 ) * std::sin( alpha2 ) * std::cos( d12 ) );
@@ -280,14 +280,14 @@ namespace NCPA {
                 std::sin( theta1 ) * std::sin( d13 ) * std::cos( lat1 ),
                 std::cos( d13 ) - std::sin( lat1 ) * std::sin( lat3 ) );
             lon3_deg = NCPA::math::rad2deg(
-                std::fmod( lon1 + dlon13 + NCPA::constants::PI,
-                           2 * NCPA::constants::PI )
-                - NCPA::constants::PI );
+                std::fmod( lon1 + dlon13 + NCPA::constants::pi_v<double>,
+                           2 * NCPA::constants::pi_v<double> )
+                - NCPA::constants::pi_v<double> );
         }
 
         inline double km2deg( double linear ) {
             return linear * 360.0
-                 / ( 2.0 * NCPA::constants::PI * earthradius() );
+                 / ( 2.0 * NCPA::constants::pi_v<double> * earthradius() );
         }
 
         // convert a series of lat/lon points to absolute x/y points using an

@@ -626,6 +626,6 @@ namespace NCPA {
         struct has_units<NCPA::units::WithUnits<T>> : std::true_type {};
 
         template<typename T>
-        inline constexpr bool has_units_v = NCPA::units::has_units<T>::value;
+        inline constexpr bool has_units_v = has_units<T>::value;
     }
 }  // namespace NCPA

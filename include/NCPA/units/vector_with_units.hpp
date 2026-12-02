@@ -13,7 +13,6 @@
 #include <unordered_map>
 #include <vector>
 
-
 namespace NCPA {
     namespace units {
 
@@ -21,11 +20,12 @@ namespace NCPA {
          * VectorWithUnits class
          */
         template<typename T,
-                std::enable_if_t<std::is_floating_point_v<T>, int> ENABLER>
+                 std::enable_if_t<std::is_floating_point_v<T>, int> ENABLER>
         class VectorWithUnits : public std::vector<T> {
             public:
                 // constructors
-                VectorWithUnits( const Unit *units = nullptr) : std::vector<T>(), _units { units } {}
+                VectorWithUnits( const Unit *units = nullptr ) :
+                    std::vector<T>(), _units { units } {}
 
                 // VectorWithUnits( size_t n_points ) : VectorWithUnits<T>() {
                 //     this->resize( n_points );
@@ -139,11 +139,13 @@ namespace NCPA {
                 virtual ~VectorWithUnits() {}
 
                 // assignment and swapping
-                friend void swap( VectorWithUnits<T>& first,
-                                      VectorWithUnits<T>& second ) noexcept{using std::swap;
-    swap( static_cast<std::vector<T>&>( a ),
-          static_cast<std::vector<T>&>( b ) );
-    swap( a._units, b._units );}
+                friend void swap( VectorWithUnits<T>& a,
+                                  VectorWithUnits<T>& b ) noexcept {
+                    using std::swap;
+                    swap( static_cast<std::vector<T>&>( a ),
+                          static_cast<std::vector<T>&>( b ) );
+                    swap( a._units, b._units );
+                }
 
                 VectorWithUnits& operator=( VectorWithUnits<T> other ) {
                     swap( *this, other );
@@ -407,8 +409,8 @@ namespace NCPA {
                         }
                         return *this;
                     } else {
-                        throw invalid_conversion<>( this->_units,
-                                                    second._units );
+                        throw this->_units->invalid_conversion(
+                            *second._units );
                     }
                 }
 

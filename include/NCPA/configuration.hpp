@@ -29,4 +29,5 @@
 #include "NCPA/configuration/Configurable.hpp"
 #include "NCPA/configuration/Configuration.hpp"
 #include "NCPA/configuration/declarations.hpp"
+#include "NCPA/configuration/exceptions.hpp"
 #include "NCPA/configuration/Parameter.hpp"

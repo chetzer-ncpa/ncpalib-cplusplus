@@ -26,7 +26,7 @@ TEST( NCPADSPLibraryTest, HannWindowIsCorrect ) {
         EXPECT_DOUBLE_EQ( hann[ i ],
                           ( 0.5
                             - 0.5
-                                  * cos( 2.0 * NCPA::constants::PI * (double)i
+                                  * cos( 2.0 * NCPA::constants::pi_v<double> * (double)i
                                          / (double)( nwin - 1 ) ) ) );
     }
 }
@@ -38,7 +38,7 @@ TEST( NCPADSPLibraryTest, HammingWindowIsCorrect ) {
         EXPECT_DOUBLE_EQ( hamm[ i ],
                           ( 0.54
                             - 0.46
-                                  * cos( 2.0 * NCPA::constants::PI * (double)i
+                                  * cos( 2.0 * NCPA::constants::pi_v<double> * (double)i
                                          / (double)( nwin - 1 ) ) ) );
     }
 }
@@ -62,7 +62,7 @@ TEST( NCPADSPLibraryTest, FFTWGeneratesExpectedForwardTransform ) {
     size_t nfft    = 128;
     size_t ncycles = 8;
     double df
-        = ( 2 * NCPA::constants::PI / ( (double)nfft / (double)ncycles ) );
+        = ( 2 * NCPA::constants::pi_v<double> / ( (double)nfft / (double)ncycles ) );
     vector<complex<double>> input( nfft );
     for (size_t i = 0; i < nfft; ++i) {
         input[ i ].real( std::sin( df * i ) );
@@ -110,7 +110,7 @@ TEST( NCPADSPLibraryTest, FFTWGeneratesExpectedInverseTransform ) {
     size_t nfft    = 128;
     size_t ncycles = 8;
     double df
-        = ( 2 * NCPA::constants::PI / ( (double)nfft / (double)ncycles ) );
+        = ( 2 * NCPA::constants::pi_v<double> / ( (double)nfft / (double)ncycles ) );
     vector<complex<double>> input( nfft );
     for (size_t i = 0; i < nfft; ++i) {
         input[ i ].real( std::sin( df * i ) );
@@ -143,7 +143,7 @@ TEST( NCPADSPLibraryTest, FFTWGeneratesExpectedForwardRealTransform ) {
     size_t nfft    = 128;
     size_t ncycles = 8;
     double df
-        = ( 2 * NCPA::constants::PI / ( (double)nfft / (double)ncycles ) );
+        = ( 2 * NCPA::constants::pi_v<double> / ( (double)nfft / (double)ncycles ) );
     vector<double> input( nfft );
     for (size_t i = 0; i < nfft; ++i) {
         input[ i ] = std::sin( df * i );
@@ -179,7 +179,7 @@ TEST( NCPADSPLibraryTest, PocketFFTGeneratesExpectedForwardTransform ) {
     size_t nfft    = 128;
     size_t ncycles = 8;
     double df
-        = ( 2 * NCPA::constants::PI / ( (double)nfft / (double)ncycles ) );
+        = ( 2 * NCPA::constants::pi_v<double> / ( (double)nfft / (double)ncycles ) );
     vector<complex<double>> input( nfft );
     for (size_t i = 0; i < nfft; ++i) {
         input[ i ].real( std::sin( df * i ) );
@@ -227,7 +227,7 @@ TEST( NCPADSPLibraryTest, PocketFFTGeneratesExpectedInverseTransform ) {
     size_t nfft    = 128;
     size_t ncycles = 8;
     double df
-        = ( 2 * NCPA::constants::PI / ( (double)nfft / (double)ncycles ) );
+        = ( 2 * NCPA::constants::pi_v<double> / ( (double)nfft / (double)ncycles ) );
     vector<complex<double>> input( nfft );
     for (size_t i = 0; i < nfft; ++i) {
         input[ i ].real( std::sin( df * i ) );
@@ -260,7 +260,7 @@ TEST( NCPADSPLibraryTest, PocketFFTGeneratesExpectedForwardRealTransform ) {
     size_t nfft    = 128;
     size_t ncycles = 8;
     double df
-        = ( 2 * NCPA::constants::PI / ( (double)nfft / (double)ncycles ) );
+        = ( 2 * NCPA::constants::pi_v<double> / ( (double)nfft / (double)ncycles ) );
     vector<double> input( nfft );
     for (size_t i = 0; i < nfft; ++i) {
         input[ i ] = std::sin( df * i );

@@ -137,7 +137,8 @@ namespace NCPA {
             }
         }  // namespace details
 
-        std::complex<double> parse_complex( std::string& input ) {
+        template<typename T>
+        std::complex<T> parse_complex( std::string& input ) {
             std::string_view sv( input );
 
             details::skip_ws( sv );
@@ -158,7 +159,7 @@ namespace NCPA {
 
                 input.erase( 0, input.size() - sv.size() );
 
-                return { real, imag };
+                return { static_cast<T>(real), static_cast<T>(imag) };
             }
 
             bool first_is_imag = false;
@@ -180,8 +181,8 @@ namespace NCPA {
                 input.erase( 0, input.size() - sv.size() );
 
                 return first_is_imag
-                         ? std::complex<double>( 0.0, first_value )
-                         : std::complex<double>( first_value, 0.0 );
+                         ? std::complex<T>( 0.0, static_cast<T>(first_value) )
+                         : std::complex<T>( static_cast<T>(first_value), 0.0 );
             }
 
             char op = sv.front();
@@ -214,12 +215,13 @@ namespace NCPA {
 
             input.erase( 0, input.size() - sv.size() );
 
-            return { real, imag };
+            return { static_cast<T>(real), static_cast<T>(imag) };
         }
 
-        std::complex<double> parse_complex( const std::string& input ) {
+        template<typename T>
+        std::complex<T> parse_complex( const std::string& input ) {
             std::string in = input;
-            return parse_complex( in );
+            return parse_complex<T>( in );
         }
 
         static axis_t axis( const std::string& ax ) {

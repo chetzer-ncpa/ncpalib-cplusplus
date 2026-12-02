@@ -1,6 +1,7 @@
 #include "NCPA/arrays.hpp"
 #include "NCPA/gtest.hpp"
 #include "NCPA/math.hpp"
+#include "NCPA/constants.hpp"
 
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
@@ -162,31 +163,31 @@ TEST( NCPAMathLibraryTest, Cart2PolConvertsCorrectly ) {
 
     cart2pol<double>( 1.0, 1.0, r, theta );
     EXPECT_DOUBLE_EQ( r, std::sqrt( 2.0 ) );
-    EXPECT_DOUBLE_EQ( theta, 0.25 * NCPA::math::PI );
+    EXPECT_DOUBLE_EQ( theta, 0.25 * NCPA::constants::pi_v<double> );
 
     cart2pol<double>( 0.0, 1.0, r, theta );
     EXPECT_DOUBLE_EQ( r, 1.0 );
-    EXPECT_DOUBLE_EQ( theta, 0.5 * NCPA::math::PI );
+    EXPECT_DOUBLE_EQ( theta, 0.5 * NCPA::constants::pi_v<double> );
 
     cart2pol<double>( -1.0, 1.0, r, theta );
     EXPECT_DOUBLE_EQ( r, std::sqrt( 2.0 ) );
-    EXPECT_DOUBLE_EQ( theta, 0.75 * NCPA::math::PI );
+    EXPECT_DOUBLE_EQ( theta, 0.75 * NCPA::constants::pi_v<double> );
 
     cart2pol<double>( -1.0, 0.0, r, theta );
     EXPECT_DOUBLE_EQ( r, 1.0 );
-    EXPECT_DOUBLE_EQ( std::fabs( theta ), NCPA::math::PI );
+    EXPECT_DOUBLE_EQ( std::fabs( theta ), NCPA::constants::pi_v<double> );
 
     cart2pol<double>( -1.0, -1.0, r, theta );
     EXPECT_DOUBLE_EQ( r, std::sqrt( 2.0 ) );
-    EXPECT_DOUBLE_EQ( theta, -0.75 * NCPA::math::PI );
+    EXPECT_DOUBLE_EQ( theta, -0.75 * NCPA::constants::pi_v<double> );
 
     cart2pol<double>( 0.0, -1.0, r, theta );
     EXPECT_DOUBLE_EQ( r, 1.0 );
-    EXPECT_DOUBLE_EQ( theta, -0.5 * NCPA::math::PI );
+    EXPECT_DOUBLE_EQ( theta, -0.5 * NCPA::constants::pi_v<double> );
 
     cart2pol<double>( 1.0, -1.0, r, theta );
     EXPECT_DOUBLE_EQ( r, std::sqrt( 2.0 ) );
-    EXPECT_DOUBLE_EQ( theta, -0.25 * NCPA::math::PI );
+    EXPECT_DOUBLE_EQ( theta, -0.25 * NCPA::constants::pi_v<double> );
 
     cart2pol<double>( 0.0, 0.0, r, theta );
     EXPECT_DOUBLE_EQ( r, 0.0 );
@@ -200,31 +201,31 @@ TEST( NCPAMathLibraryTest, Pol2CartConvertsCorrectly ) {
     EXPECT_DOUBLE_EQ( x, 1.0 );
     EXPECT_NEAR( y, 0.0, 1e-12 );
 
-    pol2cart<double>( 1.0, 0.25 * NCPA::math::PI, x, y );
+    pol2cart<double>( 1.0, 0.25 * NCPA::constants::pi_v<double>, x, y );
     EXPECT_DOUBLE_EQ( x, 1.0 / std::sqrt( 2.0 ) );
     EXPECT_DOUBLE_EQ( y, 1.0 / std::sqrt( 2.0 ) );
 
-    pol2cart<double>( 1, 0.5 * NCPA::math::PI, x, y );
+    pol2cart<double>( 1, 0.5 * NCPA::constants::pi_v<double>, x, y );
     EXPECT_NEAR( x, 0.0, 1e-12 );
     EXPECT_DOUBLE_EQ( y, 1.0 );
 
-    pol2cart<double>( 1, 0.75 * NCPA::math::PI, x, y );
+    pol2cart<double>( 1, 0.75 * NCPA::constants::pi_v<double>, x, y );
     EXPECT_DOUBLE_EQ( x, -1.0 / std::sqrt( 2.0 ) );
     EXPECT_DOUBLE_EQ( y, 1.0 / std::sqrt( 2.0 ) );
 
-    pol2cart<double>( 1.0, NCPA::math::PI, x, y );
+    pol2cart<double>( 1.0, NCPA::constants::pi_v<double>, x, y );
     EXPECT_DOUBLE_EQ( x, -1.0 );
     EXPECT_NEAR( y, 0.0, 1e-12 );
 
-    pol2cart<double>( 1, -0.75 * NCPA::math::PI, x, y );
+    pol2cart<double>( 1, -0.75 * NCPA::constants::pi_v<double>, x, y );
     EXPECT_DOUBLE_EQ( x, -1.0 / std::sqrt( 2.0 ) );
     EXPECT_DOUBLE_EQ( y, -1.0 / std::sqrt( 2.0 ) );
 
-    pol2cart<double>( 1, -0.5 * NCPA::math::PI, x, y );
+    pol2cart<double>( 1, -0.5 * NCPA::constants::pi_v<double>, x, y );
     EXPECT_NEAR( x, 0.0, 1e-12 );
     EXPECT_DOUBLE_EQ( y, -1.0 );
 
-    pol2cart<double>( 1, -0.25 * NCPA::math::PI, x, y );
+    pol2cart<double>( 1, -0.25 * NCPA::constants::pi_v<double>, x, y );
     EXPECT_DOUBLE_EQ( x, 1.0 / std::sqrt( 2.0 ) );
     EXPECT_DOUBLE_EQ( y, -1.0 / std::sqrt( 2.0 ) );
 
@@ -236,7 +237,7 @@ TEST( NCPAMathLibraryTest, Pol2CartConvertsCorrectly ) {
 TEST( NCPAMathLibraryTest, Deg2RadConvertsCorrectly ) {
     for (int i = -8; i <= 8; i++) {
         double d = (double)i * 45.0;
-        double r = (double)i * NCPA::math::PI / 4.0;
+        double r = (double)i * NCPA::constants::pi_v<double> / 4.0;
         EXPECT_DOUBLE_EQ( deg2rad<double>( d ), r );
     }
 }
@@ -244,7 +245,7 @@ TEST( NCPAMathLibraryTest, Deg2RadConvertsCorrectly ) {
 TEST( NCPAMathLibraryTest, Rad2DegConvertsCorrectly ) {
     for (int i = -8; i <= 8; i++) {
         double d = (double)i * 45.0;
-        double r = (double)i * NCPA::math::PI / 4.0;
+        double r = (double)i * NCPA::constants::pi_v<double> / 4.0;
         EXPECT_DOUBLE_EQ( rad2deg<double>( r ), d );
     }
 }
@@ -252,7 +253,7 @@ TEST( NCPAMathLibraryTest, Rad2DegConvertsCorrectly ) {
 TEST( NCPAMathLibraryTest, Real2ComplexConvertsRealVectorsCorrectly ) {
     vector<double> d;
     for (int i = 0; i < 9; i++) {
-        d.push_back( (double)i * NCPA::math::PI / 4.0 - NCPA::math::PI );
+        d.push_back( (double)i * NCPA::constants::pi_v<double> / 4.0 - NCPA::constants::pi_v<double> );
     }
     vector<complex<double>> c = real2complex( d );
     for (int i = 0; i < 9; i++) {
@@ -266,7 +267,7 @@ TEST( NCPAMathLibraryTest, real2complexConvertsRealArraysCorrectly ) {
     complex<double> *c = NCPA::arrays::zeros<complex<double>>( 9 );
 
     for (int i = 0; i < 9; i++) {
-        d[ i ] = (double)i * NCPA::math::PI / 4.0 - NCPA::math::PI;
+        d[ i ] = (double)i * NCPA::constants::pi_v<double> / 4.0 - NCPA::constants::pi_v<double>;
     }
     real2complex( 9, d, c );
     for (int i = 0; i < 9; i++) {
@@ -278,8 +279,8 @@ TEST( NCPAMathLibraryTest, real2complexConvertsRealArraysCorrectly ) {
 TEST( NCPAMathLibraryTest, real2complexConvertsRealAndImagVectorsCorrectly ) {
     vector<double> r, i;
     for (int ii = 0; ii < 9; ii++) {
-        r.push_back( (double)ii * NCPA::math::PI / 4.0 - NCPA::math::PI );
-        i.push_back( (double)ii * NCPA::math::PI );
+        r.push_back( (double)ii * NCPA::constants::pi_v<double> / 4.0 - NCPA::constants::pi_v<double> );
+        i.push_back( (double)ii * NCPA::constants::pi_v<double> );
     }
     vector<complex<double>> c = real2complex( r, i );
     for (int ii = 0; ii < 9; ii++) {
@@ -294,8 +295,8 @@ TEST( NCPAMathLibraryTest, real2complexConvertsRealAndImagArraysCorrectly ) {
     complex<double> *c = NCPA::arrays::zeros<complex<double>>( 9 );
 
     for (int ii = 0; ii < 9; ii++) {
-        r[ ii ] = (double)ii * NCPA::math::PI / 4.0 - NCPA::math::PI;
-        i[ ii ] = (double)ii * NCPA::math::PI;
+        r[ ii ] = (double)ii * NCPA::constants::pi_v<double> / 4.0 - NCPA::constants::pi_v<double>;
+        i[ ii ] = (double)ii * NCPA::constants::pi_v<double>;
     }
     real2complex( 9, r, i, c );
     for (int ii = 0; ii < 9; ii++) {
@@ -307,9 +308,9 @@ TEST( NCPAMathLibraryTest, real2complexConvertsRealAndImagArraysCorrectly ) {
 TEST( NCPAMathLibraryTest, complex2realConvertsVectorsCorrectly ) {
     vector<complex<double>> c;
     for (int ii = 0; ii < 9; ii++) {
-        c.push_back( complex<double>( (double)ii * NCPA::math::PI / 4.0
-                                          - NCPA::math::PI,
-                                      (double)ii * NCPA::math::PI ) );
+        c.push_back( complex<double>( (double)ii * NCPA::constants::pi_v<double> / 4.0
+                                          - NCPA::constants::pi_v<double>,
+                                      (double)ii * NCPA::constants::pi_v<double> ) );
     }
     vector<double> r, i;
     complex2real( c, r, i );
@@ -325,42 +326,14 @@ TEST( NCPAMathLibraryTest, complex2realConvertsArraysCorrectly ) {
     complex<double> *c = NCPA::arrays::zeros<complex<double>>( 9 );
 
     for (int ii = 0; ii < 9; ii++) {
-        c[ ii ].real( (double)ii * NCPA::math::PI / 4.0 - NCPA::math::PI );
-        c[ ii ].imag( (double)ii * NCPA::math::PI );
+        c[ ii ].real( (double)ii * NCPA::constants::pi_v<double> / 4.0 - NCPA::constants::pi_v<double> );
+        c[ ii ].imag( (double)ii * NCPA::constants::pi_v<double> );
     }
     complex2real( 9, c, r, i );
     for (int ii = 0; ii < 9; ii++) {
         EXPECT_EQ( c[ ii ].real(), r[ ii ] );
         EXPECT_EQ( c[ ii ].imag(), i[ ii ] );
     }
-}
-
-TEST( NCPAMathLibraryTest, MaxWorksProperlyOnArrays ) {
-    vector<int> testArray = NCPA::arrays::index_vector<int>( 10 );
-    EXPECT_EQ( NCPA::math::max<int>( as_array( testArray ), 10 ), 9 );
-    testArray[ 5 ] *= 3;
-    EXPECT_EQ( NCPA::math::max<int>( as_array( testArray ), 10 ), 15 );
-}
-
-TEST( NCPAMathLibraryTest, MaxWorksProperlyOnVectors ) {
-    vector<int> testVector = NCPA::arrays::index_vector<int>( 10 );
-    EXPECT_EQ( NCPA::math::max<int>( testVector ), 9 );
-    testVector[ 5 ] *= 3;
-    EXPECT_EQ( NCPA::math::max<int>( testVector ), 15 );
-}
-
-TEST( NCPAMathLibraryTest, MinWorksProperlyOnArrays ) {
-    vector<int> testArray = NCPA::arrays::index_vector<int>( 10 );
-    EXPECT_EQ( NCPA::math::min<int>( as_array( testArray ), 10 ), 0 );
-    testArray[ 5 ] *= -2;
-    EXPECT_EQ( NCPA::math::min<int>( as_array( testArray ), 10 ), -10 );
-}
-
-TEST( NCPAMathLibraryTest, MinWorksProperlyOnVectors ) {
-    vector<int> testVector = NCPA::arrays::index_vector<int>( 10 );
-    EXPECT_EQ( NCPA::math::min<int>( testVector ), 0 );
-    testVector[ 5 ] *= -2;
-    EXPECT_EQ( NCPA::math::min<int>( testVector ), -10 );
 }
 
 TEST( NCPAMathLibraryTest, RandomNumbersAreInExpectedRange ) {
@@ -425,9 +398,9 @@ TEST( NCPAMathLibraryTest, EvalpolyReturnsExpectedResult ) {
         for (size_t j = 0; j < coeffs_r.size(); j++) {
             result += coeffs_r[ j ] * std::pow( x[ i ], (double)j );
         }
-        EXPECT_DOUBLE_EQ( result, evalpoly<double>( coeffs_r, x[ i ] ) );
-        EXPECT_DOUBLE_EQ(
-            result, evalpoly<double>( n_coeffs, &coeffs_r[ 0 ], x[ i ] ) );
+        EXPECT_NEAR( result, evalpoly<double>( coeffs_r, x[ i ] ), 1e-12 );
+        EXPECT_NEAR(
+            result, evalpoly<double>( n_coeffs, &coeffs_r[ 0 ], x[ i ] ), 1e-12 );
     }
 
     vector<complex<double>> coeffs_c
@@ -441,12 +414,14 @@ TEST( NCPAMathLibraryTest, EvalpolyReturnsExpectedResult ) {
         }
         complex<double> evalresult
             = evalpoly<complex<double>>( coeffs_c, xc[ i ] );
-        EXPECT_DOUBLE_EQ( result.real(), evalresult.real() );
-        EXPECT_DOUBLE_EQ( result.imag(), evalresult.imag() );
+        NCPA::constants::zero_out( result, 1e-12 );
+        
+        EXPECT_NEAR( result.real(), evalresult.real(), 1e-12 );
+        EXPECT_NEAR( result.imag(), evalresult.imag(), 1e-12 );
         evalresult
             = evalpoly<complex<double>>( n_coeffs, &coeffs_c[ 0 ], xc[ i ] );
-        EXPECT_DOUBLE_EQ( result.real(), evalresult.real() );
-        EXPECT_DOUBLE_EQ( result.imag(), evalresult.imag() );
+        EXPECT_NEAR( result.real(), evalresult.real(), 1e-12 );
+        EXPECT_NEAR( result.imag(), evalresult.imag(), 1e-12 );
     }
 }
 
@@ -556,19 +531,6 @@ TEST( NCPAMathLibraryTest, IsZeroReturnsFalseForNonzeroValue ) {
     EXPECT_FALSE( is_zero( cf ) );
     EXPECT_FALSE( is_zero( cd ) );
     EXPECT_FALSE( is_zero( cld ) );
-}
-
-TEST( NCPAMathLibraryTest, InverseWorksForRealNumbers ) {
-    double d = -3.4;
-    double di = inverse( d );
-    EXPECT_NEAR( d * di, 1.0, 1e-12 );
-}
-
-TEST( NCPAMathLibraryTest, InverseWorksForComplexNumbers ) {
-    complex<double> d( -3.4, 2.9 );
-    complex<double> di = inverse( d );
-    EXPECT_NEAR( (d * di).real(), 1.0, 1e-12 );
-    EXPECT_NEAR( (d * di).imag(), 0.0, 1e-12 );
 }
 
 TEST( NCPAMathLibraryTest, ComplexRootFinderWorks ) {

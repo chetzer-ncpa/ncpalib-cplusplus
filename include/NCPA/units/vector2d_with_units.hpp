@@ -21,7 +21,7 @@ namespace NCPA {
          * Vector2DWithUnits class
          */
         template<typename T,
-                std::enable_if_t<std::is_floating_point_v<T>, int> ENABLER>
+                 std::enable_if_t<std::is_floating_point_v<T>, int> ENABLER>
         class Vector2DWithUnits : public NCPA::arrays::vector2d_t<T> {
             public:
                 using NCPA::arrays::vector2d_t<T>::dim;
@@ -392,8 +392,8 @@ namespace NCPA {
                         }
                         return *this;
                     } else {
-                        throw invalid_conversion<>( this->_units,
-                                                    second._units );
+                        throw this->_units->invalid_conversion(
+                            *second._units );
                     }
                 }
 

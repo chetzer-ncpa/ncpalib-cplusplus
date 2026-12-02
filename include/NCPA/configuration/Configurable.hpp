@@ -12,6 +12,11 @@ namespace NCPA {
 
                 const Configuration& config() const { return _config; }
 
+                Derived& set_config( Configuration config ) {
+                    _config = std::move(config);
+                    return static_cast<Derived&>( *this );
+                }
+
             private:
                 Configuration _config;
         };

@@ -91,6 +91,10 @@ namespace NCPA {
         template<typename T>
         inline constexpr bool is_iterable_v = is_iterable<T>::value;
 
+        // template<typename T>
+        // using iterable_value_t
+        //     = std::decay_t<decltype( *std::begin( std::declval<T&>() ) )>;
+
         template<typename T, typename U>
         struct is_iterable_of
             : std::bool_constant<

@@ -927,3 +927,22 @@ TEST_F( _TEST_TITLE_, SmartVectorCanRerank ) {
         EXPECT_EQ( val, 0 );
     }
 }
+
+TEST_F( _TEST_TITLE_, SmartVectorCanSqueeze ) {
+    SmartVector<int> large( 3, 1, 3 );
+    int val = 1;
+    for (auto& lval : large) {
+        lval = val++;
+    }
+    ASSERT_EQ( large.size(), 9 );
+    ASSERT_EQ( large.rank(), 3 );
+    SmartVector<int> small = large.squeeze();
+    EXPECT_EQ( small.rank(), 2 );
+    EXPECT_EQ( small.size(), large.size() );
+
+    auto lit = large.begin();
+    auto sit = small.begin();
+    while (lit != large.end() && sit != small.end()) {
+        EXPECT_EQ( *(lit++), *(sit++) );
+    }
+}

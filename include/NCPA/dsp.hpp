@@ -765,7 +765,7 @@ namespace NCPA {
                     T kfactor = 1.0;
                     for (size_t k = 0; k < _a.size(); ++k) {
                         w += kfactor * _a[ k ]
-                           * std::cos( 2.0 * NCPA::constants::PI * k
+                           * std::cos( 2.0 * NCPA::constants::pi_v<double> * k
                                        * static_cast<T>( n )
                                        / static_cast<T>( this->size() - 1 ) );
                         kfactor = -kfactor;

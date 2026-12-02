@@ -2,8 +2,8 @@
 
 #include "NCPA/defines.hpp"
 #include "NCPA/strings.hpp"
-#include "NCPA/units/unit.hpp"
 #include "NCPA/units/declarations.hpp"
+#include "NCPA/units/unit.hpp"
 
 #include <iostream>
 #include <sstream>
@@ -15,7 +15,7 @@
 namespace NCPA {
     namespace units {
         template<typename T,
-                std::enable_if_t<std::is_floating_point_v<T>, int> ENABLER>
+                 std::enable_if_t<std::is_floating_point_v<T>, int> ENABLER>
         class ScalarWithUnits {
             public:
                 ScalarWithUnits() : _value { 0.0 }, _units { nullptr } {}
@@ -226,8 +226,7 @@ namespace NCPA {
                         this->_value += second.get_as( *( this->_units ) );
                         return *this;
                     } else {
-                        throw invalid_conversion<>( this->_units,
-                                                    second._units );
+                        throw this->_units->invalid_conversion( *second._units );
                     }
                 }
 
@@ -295,7 +294,7 @@ namespace NCPA {
                 friend bool operator==( const ScalarWithUnits<T>& a,
                                         const ScalarWithUnits<T>& b ) {
                     if (a.get_units() == nullptr || b.get_units() == nullptr) {
-                        throw NCPA::units::invalid_conversion<>(
+                        throw NCPA::units::UnitsNotSet(
                             "One or both units is null" );
                     } else if (a.get_units()->is_convertible_to(
                                    *( b.get_units() ) )) {
@@ -325,7 +324,7 @@ namespace NCPA {
                 friend bool operator>( const ScalarWithUnits<T>& a,
                                        const ScalarWithUnits<T>& b ) {
                     if (a.get_units() == nullptr || b.get_units() == nullptr) {
-                        throw NCPA::units::invalid_conversion<>(
+                        throw NCPA::units::UnitsNotSet(
                             "One or both units is null" );
                     } else if (a.get_units()->is_convertible_to(
                                    *( b.get_units() ) )) {
@@ -333,15 +332,14 @@ namespace NCPA {
                         bb.convert_units( a._units );
                         return ( a._value > b._value );
                     } else {
-                        throw NCPA::units::invalid_conversion<>( a._units,
-                                                                 b._units );
+                        throw a._units->invalid_conversion( *b._units );
                     }
                 }
 
                 friend bool operator<( const ScalarWithUnits<T>& a,
                                        const ScalarWithUnits<T>& b ) {
                     if (a.get_units() == nullptr || b.get_units() == nullptr) {
-                        throw NCPA::units::invalid_conversion<>(
+                        throw NCPA::units::UnitsNotSet(
                             "One or both units is null" );
                     } else if (a.get_units()->is_convertible_to(
                                    *( b.get_units() ) )) {
@@ -349,8 +347,7 @@ namespace NCPA {
                         bb.convert_units( a._units );
                         return ( a._value < b._value );
                     } else {
-                        throw NCPA::units::invalid_conversion<>( a._units,
-                                                                 b._units );
+                        throw a._units->invalid_conversion( *b._units );
                     }
                 }
 

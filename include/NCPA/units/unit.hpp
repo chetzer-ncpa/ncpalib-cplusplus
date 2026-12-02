@@ -1,19 +1,27 @@
 #pragma once
-// #include "NCPA/defines.hpp"
+#include "NCPA/arrays.hpp"
 #include "NCPA/math.hpp"
 #include "NCPA/strings.hpp"
 #include "NCPA/units/declarations.hpp"
 #include "NCPA/units/exceptions.hpp"
 
+#include <array>
 #include <iostream>
 #include <sstream>
 #include <stdexcept>
-#include <type_traits>
 #include <unordered_map>
 #include <vector>
 
 namespace NCPA {
+    
+
     namespace units {
+        using NCPA::types::is_unit_convertible;
+        using NCPA::types::is_unit_convertible_container;
+        using NCPA::types::is_unit_convertible_container_v;
+        using NCPA::types::is_unit_convertible_v;
+        using NCPA::types::supports_units_v;
+
         class Unit {
             public:
                 Unit() = default;
@@ -93,78 +101,63 @@ namespace NCPA {
                 }
 
                 template<typename T>
-                auto convert_to( const T& value, const Unit* target ) const {
+                T convert_to( const T& value,
+                              const std::string& target ) const {
+                    return convert_to<T>(
+                        value, details::_units_from_string( target ) );
+                }
+
+                template<typename T>
+                T convert_to( const T& value, const Unit *target ) const {
                     if (target == nullptr) {
-                        throw UnitsNotSet("Null units passed to convert_to()");
+                        throw UnitsNotSet(
+                            "Null units passed to convert_to()" );
                     } else {
                         return convert_to<T>( value, *target );
                     }
                 }
 
                 template<typename T>
-                auto convert_to( const T& value, const Unit& target ) const {
-                    if constexpr (NCPA::types::is_iterable_v<T>) {
-                        T converted;
+                T convert_to( const T& value, const Unit& target ) const {
+                    static_assert( supports_units_v<T>,
+                                   "Type does not support units" );
 
+                    if (!this->is_convertible_to( target )) {
+                        throw this->invalid_conversion( target );
+                    }
+                    if (target.equals( this )) {
+                        return value;
+                    }
+
+                    if constexpr (NCPA::types::is_complex_v<T>) {
+                        if (target.equals( reference() )) {
+                            return T { this->to_reference( value.real() ),
+                                       this->to_reference( value.imag() ) };
+                        } else {
+                            return T {
+                                target.from_base_reference(
+                                    this->to_base_reference( value.real() ) ),
+                                target.from_base_reference(
+                                    this->to_base_reference( value.imag() ) )
+                            };
+                        }
+                    } else if constexpr (is_unit_convertible_container_v<T>) {
+                        T converted;
                         std::transform( value.begin(), value.end(),
                                         std::back_inserter( converted ),
                                         [ & ]( const auto& v ) {
                                             return convert_to( v, target );
                                         } );
-
                         return converted;
-
-                    } else if constexpr (std::is_arithmetic_v<T>) {
-                        if (!this->is_convertible_to( target )) {
-                            throw this->invalid_conversion( target );
-                        }
-                        if (target.equals( this )) {
-                            return value;
-                        } else if (target.equals( reference() )) {
+                    } else {
+                        if (target.equals( reference() )) {
                             return this->to_reference( value );
                         } else {
                             return target.from_base_reference(
                                 this->to_base_reference( value ) );
                         }
-                    } else {
-                        static_assert( NCPA::types::always_false_v<T>,
-                                       "convert_to<T>() requires arithmetic "
-                                       "or iterable type" );
                     }
                 }
-
-                // template<typename T>
-                // T convert_to( T value, const Unit& target ) const {
-                //     if constexpr (NCPA::types::is_iterable_v<T>) {
-                //         T converted;
-                //         this->convert_to( value.begin(), value.end(),
-                //                           std::back_inserter( converted ),
-                //                           target );
-                //         return converted;
-                //     } else if constexpr (std::is_arithmetic_v<T>) {
-                //         if (!this->is_convertible_to( target )) {
-                //             throw this->invalid_conversion( target );
-                //         }
-                //         if (target.equals( this )) {
-                //             return value;
-                //         } else if (target.equals( reference() )) {
-                //             return this->to_reference( value );
-                //         } else {
-                //             return target.from_base_reference(
-                //                 this->to_base_reference( value ) );
-                //         }
-                //     } else {
-                //         static_assert(
-                //             NCPA::types::always_false_v<T>,
-                //             "convert_to<T>() requires an arithmetic or "
-                //             "iterable type" );
-                //     }
-                // }
-
-                // double convert_to( double value, const Unit *target ) const
-                // {
-                //     return this->convert_to( value, *target );
-                // }
 
                 template<typename InputIterator, typename OutputIterator>
                 void convert_to( InputIterator ibegin, InputIterator iend,
@@ -175,33 +168,6 @@ namespace NCPA {
                             return this->convert_to( value, target );
                         } );
                 }
-
-                // template<typename T, typename UnitType,
-                //          ENABLE_FUNCTION_IF_ITERABLE( T )>
-                // T convert_to( const T& values, UnitType target ) const {
-                //     T converted;
-                //     this->convert_to( values.begin(), values.end(),
-                //                       std::back_inserter( converted ),
-                //                       target );
-                //     return converted;
-                // }
-
-                // template<typename T = double, ENABLE_FUNCTION_IF_REAL( T )>
-                // void convert_to( size_t N, double *values, const Unit&
-                // target,
-                //                  double *& converted ) const {
-                //     for (size_t i = 0; i < N; i++) {
-                //         converted[ i ]
-                //             = this->convert_to( values[ i ], target );
-                //     }
-                // }
-
-                // template<typename T = double, ENABLE_FUNCTION_IF_REAL( T )>
-                // void convert_to( size_t N, double *values, const Unit
-                // *target,
-                //                  double *& converted ) const {
-                //     this->convert_to( N, values, *target, converted );
-                // }
 
                 // template<typename T = double, ENABLE_FUNCTION_IF_REAL( T )>
                 double to_reference( double value ) const {
@@ -392,6 +358,11 @@ namespace NCPA {
 
             // static std::unordered_map<std::string, const Unit *> _units_map;
             inline units_map_t _units_map;
+
+            static const Unit *_units_from_string( const std::string& key ) {
+                return _units_map.at( NCPA::strings::to_upper( key ) );
+            }
+
         }  // namespace details
 
         class Units {
@@ -436,9 +407,9 @@ namespace NCPA {
                 }
 
                 static const Unit *from_string( const std::string& key ) {
-                    // init_map();
-                    return NCPA::units::details::_units_map.at(
-                        NCPA::strings::to_upper( key ) );
+                    // return NCPA::units::details::_units_map.at(
+                    //     NCPA::strings::to_upper( key ) );
+                    return details::_units_from_string( key );
                 }
 
                 static bool can_convert( const std::string& u1,
