@@ -29,7 +29,9 @@
 
 namespace NCPA {
     namespace atmos {
-        class AtmosphereFactory {
+        class [[deprecated(
+            "Use NCPA::atmos::Atmosphere, AtmosphericProperty, and "
+            "AtmosphereReaderFactory" )]] AtmosphereFactory {
             public:
                 static bool can_build( atmospheric_property_1d_t proptype ) {
                     switch (proptype) {

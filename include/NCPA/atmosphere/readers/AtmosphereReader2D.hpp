@@ -21,7 +21,9 @@
 #endif
 namespace NCPA {
     namespace atmos {
-        class AtmosphereReader2D {
+        class [[deprecated(
+            "Use NCPA::atmos::AtmosphereReader or NCPAPropReader2D" )]]
+        AtmosphereReader2D {
             public:
                 AtmosphereReader2D() {}
 
