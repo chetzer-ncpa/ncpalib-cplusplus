@@ -1,7 +1,7 @@
 #pragma once
 
 #include "NCPA/interpolation/defines.hpp"
-#include "NCPA/interpolation/types.hpp"
+#include "NCPA/interpolation/declarations.hpp"
 
 namespace NCPA {
     namespace interpolation {

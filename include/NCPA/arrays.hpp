@@ -17,6 +17,7 @@
 #include "NCPA/arrays/exceptions.hpp"
 #include "NCPA/arrays/functions.hpp"
 #include "NCPA/arrays/ndvector.hpp"
+#include "NCPA/arrays/Odometer.hpp"
 #include "NCPA/arrays/operators.hpp"
 #include "NCPA/arrays/SmartArray.hpp"
 #include "NCPA/arrays/SmartVector.hpp"
@@ -80,7 +81,8 @@
 
 //         // /**
 //         //  * @typedef local_registry_t
-//         //  * @brief Mapping of dimension/index pairs to specific local array
+//         //  * @brief Mapping of dimension/index pairs to specific local
+//         array
 //         //  * views.
 //         //  */
 //         // template<typename T, size_t N>
@@ -89,7 +91,8 @@
 
 //         // /**
 //         //  * @typedef global_registry_entry_t
-//         //  * @brief Map type for storing view entries within a global registry.
+//         //  * @brief Map type for storing view entries within a global
+//         registry.
 //         //  */
 //         // template<typename T, size_t N>
 //         // using global_registry_entry_t
@@ -102,7 +105,8 @@
 //         //  */
 //         // template<typename T, size_t N>
 //         // using global_registry_t
-//         //     = std::map<const ArrayLike<T, N> *, global_registry_entry_t<T, N>>;
+//         //     = std::map<const ArrayLike<T, N> *,
+//         global_registry_entry_t<T, N>>;
 //     }  // namespace arrays
 // }  // namespace NCPA
 
@@ -214,7 +218,8 @@
 //                 vector2d_t() : ndvector<2, T>() {}
 
 //                 /**
-//                  * @brief Constructor that initializes dimensions and optional
+//                  * @brief Constructor that initializes dimensions and
+//                  optional
 //                  * default value.
 //                  * @param nx1 Size of the first dimension.
 //                  * @param nx2 Size of the second dimension.
@@ -290,7 +295,8 @@
 //                 vector3d_t() : ndvector<3, T>() {}
 
 //                 /**
-//                  * @brief Constructor that initializes dimensions and optional
+//                  * @brief Constructor that initializes dimensions and
+//                  optional
 //                  * default value.
 //                  * @param nx1 Size of the first dimension.
 //                  * @param nx2 Size of the second dimension.
@@ -348,7 +354,8 @@
 //                 }
 
 //                 /**
-//                  * @brief Retrieves the current sizes of the three dimensions.
+//                  * @brief Retrieves the current sizes of the three
+//                  dimensions.
 //                  * @param nx1 Reference to hold dimension 1 size.
 //                  * @param nx2 Reference to hold dimension 2 size.
 //                  * @param nx3 Reference to hold dimension 3 size.
@@ -513,7 +520,8 @@
 
 //         /**
 //          * Frees a dynamically-allocated three-dimensional array.
-//          * @brief Frees a dynamically-allocated three-dimensional array and its
+//          * @brief Frees a dynamically-allocated three-dimensional array and
+//          its
 //          * contents.
 //          * @param data The array to free.
 //          * @param nd1 The first dimension of the array.
@@ -566,7 +574,8 @@
 //         }
 
 //         /**
-//          * Circularly shifts the elements in an array X by K positions. If K is
+//          * Circularly shifts the elements in an array X by K positions. If K
+//          is
 //          * positive, then the values of X are circularly shifted from the
 //          * beginning to the end. If K is negative, they are shifted from the
 //          * end to the beginning.
@@ -636,7 +645,8 @@
 //         }
 
 //         /**
-//          * @brief Sets each element of a three-dimensional array to a constant
+//          * @brief Sets each element of a three-dimensional array to a
+//          constant
 //          * value.
 //          * @param v The array to fill.
 //          * @param nr The first dimension of the array.
@@ -709,7 +719,8 @@
 //          * (a, a+1, a+2, ..., a+n-1).
 //          * @brief Returns a new array of index values.
 //          * @param n The size of the array.
-//          * @param a The offset from zero to use for each value. Defaults to 0.
+//          * @param a The offset from zero to use for each value. Defaults to
+//          0.
 //          * @return A vector containing the index values.
 //          */
 //         template<typename T>
@@ -747,7 +758,8 @@
 //          * @return Vector of indices representing the sorted order.
 //          */
 //         template<typename T, typename Compare>
-//         std::vector<std::size_t> sort_permutation( const std::vector<T>& vec,
+//         std::vector<std::size_t> sort_permutation( const std::vector<T>&
+//         vec,
 //                                                    Compare compare ) {
 //             std::vector<std::size_t> p( vec.size() );
 //             std::iota( p.begin(), p.end(), 0 );
@@ -769,9 +781,10 @@
 //          * @return Vector of indices representing the sorted order.
 //          */
 //         template<typename T, typename Compare>
-//         std::vector<std::size_t> sort_permutation( const std::vector<T>& vec1,
-//                                                    const std::vector<T>& vec2,
-//                                                    Compare compare ) {
+//         std::vector<std::size_t> sort_permutation( const std::vector<T>&
+//         vec1,
+//                                                    const std::vector<T>&
+//                                                    vec2, Compare compare ) {
 //             if (vec1.size() != vec2.size()) {
 //                 throw std::invalid_argument(
 //                     "Vectors must be the same size!" );
@@ -800,7 +813,8 @@
 //         }
 
 //         /**
-//          * @brief Returns permutation indices for increasing sort on two keys.
+//          * @brief Returns permutation indices for increasing sort on two
+//          keys.
 //          * @param vec1 Primary vector.
 //          * @param vec2 Secondary vector.
 //          * @return Permutation vector.
@@ -809,7 +823,8 @@
 //         std::vector<std::size_t> sort_permutation_increasing(
 //             const std::vector<T>& vec1, const std::vector<T>& vec2 ) {
 //             return sort_permutation<T>(
-//                 vec1, vec2, []( T const& a, T const& b ) { return a < b; } );
+//                 vec1, vec2, []( T const& a, T const& b ) { return a < b; }
+//                 );
 //         }
 
 //         /**
@@ -825,7 +840,8 @@
 //         }
 
 //         /**
-//          * @brief Returns permutation indices for decreasing sort on two keys.
+//          * @brief Returns permutation indices for decreasing sort on two
+//          keys.
 //          * @param vec1 Primary vector.
 //          * @param vec2 Secondary vector.
 //          * @return Permutation vector.
@@ -834,7 +850,8 @@
 //         std::vector<std::size_t> sort_permutation_decreasing(
 //             const std::vector<T>& vec1, const std::vector<T>& vec2 ) {
 //             return sort_permutation<T>(
-//                 vec1, vec2, []( T const& a, T const& b ) { return a > b; } );
+//                 vec1, vec2, []( T const& a, T const& b ) { return a > b; }
+//                 );
 //         }
 
 //         /**
@@ -845,7 +862,8 @@
 //          */
 //         template<typename T>
 //         std::vector<T> apply_permutation( const std::vector<T>& vec,
-//                                           const std::vector<std::size_t>& p ) {
+//                                           const std::vector<std::size_t>& p
+//                                           ) {
 //             std::vector<T> sorted_vec( vec.size() );
 //             std::transform( p.begin(), p.end(), sorted_vec.begin(),
 //                             [ & ]( std::size_t i ) { return vec[ i ]; } );
@@ -859,7 +877,8 @@
 //          */
 //         template<typename T>
 //         void apply_permutation_in_place( std::vector<T>& vec,
-//                                          const std::vector<std::size_t>& p ) {
+//                                          const std::vector<std::size_t>& p )
+//                                          {
 //             std::vector<bool> done( vec.size() );
 //             for (std::size_t i = 0; i < vec.size(); ++i) {
 //                 if (done[ i ]) {
@@ -895,7 +914,8 @@
 //         }
 
 //         /**
-//          * @brief Writes a base vector and associated item vectors in columns.
+//          * @brief Writes a base vector and associated item vectors in
+//          columns.
 //          * @param os Output stream.
 //          * @param basevec Primary vector.
 //          * @param items Collection of dependent vectors.
@@ -915,7 +935,8 @@
 //         }
 
 //         /**
-//          * @brief Writes two vectors as coordinate pairs for arithmetic types.
+//          * @brief Writes two vectors as coordinate pairs for arithmetic
+//          types.
 //          * @param os Output stream.
 //          * @param basevec X-axis vector.
 //          * @param depvec Y-axis vector.
@@ -964,7 +985,8 @@
 //             size_t N = std::min<size_t>( v1.size(), v2.size() );
 //             T v3     = v1.size() >= v2.size() ? v1 : v2;
 //             std::transform( v1.cbegin(), v1.cbegin() + N, v2.cbegin(),
-//                             v3.begin(), std::plus<typename T::value_type> {} );
+//                             v3.begin(), std::plus<typename T::value_type> {}
+//                             );
 //             return v3;
 //         }
 
@@ -988,7 +1010,8 @@
 
 //         /**
 //          * Performs element-wise array division. If arrays are different
-//          * lengths, all values beyond the length of the shorter vector will be
+//          * lengths, all values beyond the length of the shorter vector will
+//          be
 //          * zero.
 //          * @brief Performs element-wise array division.
 //          * @param v1 The array to divide.
@@ -1014,7 +1037,8 @@
 //          * @param N The number of points in the array.
 //          * @param v1 The array to divide.
 //          * @param v2 The array to divide by.
-//          * @param v12 The array to hold the quotient. Can be the same as input.
+//          * @param v12 The array to hold the quotient. Can be the same as
+//          input.
 //          */
 //         template<typename T>
 //         void divide_arrays( size_t N, const T *v1, const T *v2, T *& v12 ) {
@@ -1054,7 +1078,8 @@
 //          * @param v12 The array to hold the product.
 //          */
 //         template<typename T>
-//         void multiply_arrays( size_t N, const T *v1, const T *v2, T *& v12 ) {
+//         void multiply_arrays( size_t N, const T *v1, const T *v2, T *& v12 )
+//         {
 //             T *tempvec = NCPA::arrays::zeros<T>( N );
 //             for (size_t i = 0; i < N; i++) {
 //                 tempvec[ i ] = v1[ i ] * v2[ i ];
@@ -1092,7 +1117,8 @@
 //         template<typename T, typename U>
 //         T scale_vector(
 //             const T& v1, U scalar,
-//             typename std::enable_if<NCPA::types::is_iterable_of<T, U>::value,
+//             typename std::enable_if<NCPA::types::is_iterable_of<T,
+//             U>::value,
 //                                     int>::type ENABLER = 0 ) {
 //             if (scalar == NCPA::constants::one<U>()) {
 //                 return v1;
@@ -1129,7 +1155,8 @@
 //         template<typename T, typename U>
 //         T offset_vector(
 //             const T& v1, U scalar,
-//             typename std::enable_if<NCPA::types::is_iterable_of<T, U>::value,
+//             typename std::enable_if<NCPA::types::is_iterable_of<T,
+//             U>::value,
 //                                     int>::type ENABLER = 0 ) {
 //             if (NCPA::constants::is_zero<U>( scalar )) {
 //                 return v1;
@@ -1181,7 +1208,8 @@
 //          * @param v12 The array to hold the difference.
 //          */
 //         template<typename T>
-//         void subtract_arrays( size_t N, const T *v1, const T *v2, T *& v12 ) {
+//         void subtract_arrays( size_t N, const T *v1, const T *v2, T *& v12 )
+//         {
 //             T *tempvec = NCPA::arrays::zeros<T>( N );
 //             for (size_t i = 0; i < N; i++) {
 //                 tempvec[ i ] = v1[ i ] - v2[ i ];
@@ -1198,7 +1226,8 @@
 //          * @return New vector with casted elements.
 //          */
 //         template<typename TOTYPE, typename FROMTYPE>
-//         std::vector<TOTYPE> cast_vector( const std::vector<FROMTYPE>& vec ) {
+//         std::vector<TOTYPE> cast_vector( const std::vector<FROMTYPE>& vec )
+//         {
 //             std::vector<TOTYPE> newvec( vec.size() );
 //             for (size_t i = 0; i < vec.size(); ++i) {
 //                 newvec[ i ] = static_cast<TOTYPE>( vec.at( i ) );
@@ -1207,7 +1236,9 @@
 //         }
 
 //         template<typename ELEMENTTYPE,typename INDEXTYPE=size_t>
-//         std::vector<ELEMENTTYPE> extract_indices( const std::vector<ELEMENTTYPE>& source, const std::vector<INDEXTYPE>& indices ) {
+//         std::vector<ELEMENTTYPE> extract_indices( const
+//         std::vector<ELEMENTTYPE>& source, const std::vector<INDEXTYPE>&
+//         indices ) {
 //             std::vector<ELEMENTTYPE> result( indices.size() );
 //             for (size_t i = 0; i < indices.size(); ++i) {
 //                 result[ i ] = source.at( indices.at(i) );
@@ -1216,7 +1247,8 @@
 //         }
 
 //         template<typename ELEMENTTYPE>
-//         std::vector<ELEMENTTYPE> vectorize( const ELEMENTTYPE& val, size_t n = 1 ) {
+//         std::vector<ELEMENTTYPE> vectorize( const ELEMENTTYPE& val, size_t n
+//         = 1 ) {
 //             return std::vector<ELEMENTTYPE>( n, val );
 //         }
 //     }  // namespace arrays
@@ -1226,7 +1258,8 @@
 //  * @brief Operator overload for vector-vector addition.
 //  */
 // template<typename T>
-// std::vector<T> operator+( const std::vector<T>& a, const std::vector<T>& b ) {
+// std::vector<T> operator+( const std::vector<T>& a, const std::vector<T>& b )
+// {
 //     return NCPA::arrays::add_vectors<std::vector<T>>( a, b );
 // }
 
@@ -1242,7 +1275,8 @@
 //  * @brief Operator overload for vector-vector subtraction.
 //  */
 // template<typename T>
-// std::vector<T> operator-( const std::vector<T>& a, const std::vector<T>& b ) {
+// std::vector<T> operator-( const std::vector<T>& a, const std::vector<T>& b )
+// {
 //     return NCPA::arrays::subtract_vectors<std::vector<T>>( a, b );
 // }
 
@@ -1258,7 +1292,8 @@
 //  * @brief Operator overload for element-wise vector-vector multiplication.
 //  */
 // template<typename T>
-// std::vector<T> operator*( const std::vector<T>& a, const std::vector<T>& b ) {
+// std::vector<T> operator*( const std::vector<T>& a, const std::vector<T>& b )
+// {
 //     return NCPA::arrays::multiply_vectors<std::vector<T>>( a, b );
 // }
 
@@ -1276,7 +1311,8 @@
 // template<typename T>
 // std::vector<T> operator/( const std::vector<T>& a, const T& b ) {
 //     return NCPA::arrays::scale_vector<std::vector<T>>( a,
-//                                                        std::pow( b, -1.0 ) );
+//                                                        std::pow( b, -1.0 )
+//                                                        );
 // }
 
 // /**
@@ -1319,29 +1355,37 @@
 // //                 virtual ~_abstract_arraylike() {}
 
 // //                 friend void ::swap<>( _abstract_arraylike<T, N>& a,
-// //                                       _abstract_arraylike<T, N>& b ) noexcept;
+// //                                       _abstract_arraylike<T, N>& b )
+// noexcept;
 
 // //                 virtual size_t buffer( T *b ) const            = 0;
 // //                 virtual size_t debuffer( const T *b )          = 0;
 // //                 virtual size_t dimension( size_t d ) const     = 0;
 // //                 virtual std::istream& read( std::istream& is ) = 0;
-// //                 virtual void redimension( const std::array<size_t, N>& dims )
+// //                 virtual void redimension( const std::array<size_t, N>&
+// dims )
 // //                     = 0;
-// //                 virtual size_t size() const                             = 0;
-// //                 virtual view_t<T, N>& view( size_t dim, size_t dimind ) = 0;
+// //                 virtual size_t size() const                             =
+// 0;
+// //                 virtual view_t<T, N>& view( size_t dim, size_t dimind ) =
+// 0;
 // //                 virtual const view_t<T, N>& view( size_t dim,
-// //                                                   size_t dimind ) const = 0;
-// //                 virtual std::ostream& write( std::ostream& os ) const   = 0;
+// //                                                   size_t dimind ) const =
+// 0;
+// //                 virtual std::ostream& write( std::ostream& os ) const   =
+// 0;
 
 // //                 virtual std::array<size_t, N>& dimensions() = 0;
 
-// //                 virtual const std::array<size_t, N>& dimensions() const = 0;
+// //                 virtual const std::array<size_t, N>& dimensions() const =
+// 0;
 
 // //                 virtual view_t<T, N>& operator[]( size_t ind ) {
 // //                     return this->view( 0, ind );
 // //                 }
 
-// //                 virtual const view_t<T, N>& operator[]( size_t ind ) const {
+// //                 virtual const view_t<T, N>& operator[]( size_t ind )
+// const {
 // //                     return this->view( 0, ind );
 // //                 }
 
@@ -1355,23 +1399,27 @@
 // //                     if (dim >= N) {
 // //                         std::ostringstream oss;
 // //                         oss << "ArrayLike: Requested dimension " << dim
-// //                             << " too large for " << N << "-dimensional array";
+// //                             << " too large for " << N << "-dimensional
+// array";
 // //                         throw std::range_error( oss.str() );
 // //                     }
 // //                 }
 
 // //                 /**
-// //                  * @brief Verifies if the element index is within the dimension
+// //                  * @brief Verifies if the element index is within the
+// dimension
 // //                  * size.
 // //                  * @param dim Dimension index.
 // //                  * @param dimind Element index.
 // //                  */
 // //                 virtual void check_dimension_size( size_t dim,
-// //                                                    size_t dimind ) const {
+// //                                                    size_t dimind ) const
+// {
 // //                     if (dimind >= this->dimensions().at( dim )) {
 // //                         std::ostringstream oss;
 // //                         oss << "ArrayLike: Requested element " << dimind
-// //                             << " too large for " << dim << "th dimension of "
+// //                             << " too large for " << dim << "th dimension
+// of "
 // //                             << this->dimensions_string() << " array";
 // //                         throw std::range_error( oss.str() );
 // //                     }
@@ -1393,7 +1441,8 @@
 // //         };
 
 // //         /**
-// //          * Generalized interface for an N-D array that can be pointed back to a
+// //          * Generalized interface for an N-D array that can be pointed
+// back to a
 // //          * 1-D array or vector.
 // //          * @class ArrayLike
 // //          * @tparam T Data type.
@@ -1411,7 +1460,8 @@
 
 // //                 virtual ~ArrayLike() { deregister_parent( this ); }
 
-// //                 ArrayLike( const ArrayLike<T, N>& other ) : ArrayLike<T, N>() {
+// //                 ArrayLike( const ArrayLike<T, N>& other ) : ArrayLike<T,
+// N>() {
 // //                     _dimensions  = other._dimensions;
 // //                     _local_views = other._local_views;
 // //                 }
@@ -1439,8 +1489,10 @@
 // //                             "Null pointer passed to buffer()" );
 // //                     }
 // //                     size_t counter = 0;
-// //                     for (size_t i = 0; i < this->_dimensions.at( 0 ); ++i) {
-// //                         counter += this->view( 0, i ).buffer( b + counter );
+// //                     for (size_t i = 0; i < this->_dimensions.at( 0 );
+// ++i) {
+// //                         counter += this->view( 0, i ).buffer( b + counter
+// );
 // //                     }
 // //                     return counter;
 // //                 }
@@ -1452,8 +1504,10 @@
 // //                             "Null pointer passed to buffer()" );
 // //                     }
 // //                     size_t counter = 0;
-// //                     for (size_t i = 0; i < this->_dimensions.at( 0 ); ++i) {
-// //                         counter += this->view( 0, i ).buffer_as( b + counter );
+// //                     for (size_t i = 0; i < this->_dimensions.at( 0 );
+// ++i) {
+// //                         counter += this->view( 0, i ).buffer_as( b +
+// counter );
 // //                     }
 // //                     return counter;
 // //                 }
@@ -1464,8 +1518,10 @@
 // //                             "Null pointer passed to debuffer()" );
 // //                     }
 // //                     size_t counter = 0;
-// //                     for (size_t i = 0; i < this->_dimensions.at( 0 ); ++i) {
-// //                         counter += this->view( 0, i ).debuffer( b + counter );
+// //                     for (size_t i = 0; i < this->_dimensions.at( 0 );
+// ++i) {
+// //                         counter += this->view( 0, i ).debuffer( b +
+// counter );
 // //                     }
 // //                     return counter;
 // //                 }
@@ -1477,9 +1533,11 @@
 // //                             "Null pointer passed to debuffer()" );
 // //                     }
 // //                     size_t counter = 0;
-// //                     for (size_t i = 0; i < this->_dimensions.at( 0 ); ++i) {
+// //                     for (size_t i = 0; i < this->_dimensions.at( 0 );
+// ++i) {
 // //                         counter
-// //                             += this->view( 0, i ).debuffer_as( b + counter );
+// //                             += this->view( 0, i ).debuffer_as( b +
+// counter );
 // //                     }
 // //                     return counter;
 // //                 }
@@ -1494,14 +1552,17 @@
 // //                     is.read( reinterpret_cast<char *>( b ),
 // //                              this->size() * sizeof( T ) );
 // //                     if (is.gcount()
-// //                         != (std::streamsize)( this->size() * sizeof( T ) )) {
+// //                         != (std::streamsize)( this->size() * sizeof( T )
+// )) {
 // //                         throw std::runtime_error(
-// //                             "ArrayLike.read(): Not enough samples read!" );
+// //                             "ArrayLike.read(): Not enough samples read!"
+// );
 // //                     }
 // //                     size_t elements = this->debuffer( b );
 // //                     if (elements != this->size()) {
 // //                         throw std::runtime_error(
-// //                             "ArrayLike.read(): Mismatch between internal size "
+// //                             "ArrayLike.read(): Mismatch between internal
+// size "
 // //                             "and buffer" );
 // //                     }
 // //                     delete[] b;
@@ -1514,14 +1575,17 @@
 // //                     is.read( reinterpret_cast<char *>( b ),
 // //                              this->size() * sizeof( BUFFERTYPE ) );
 // //                     if (is.gcount()
-// //                         != (std::streamsize)( this->size() * sizeof( T ) )) {
+// //                         != (std::streamsize)( this->size() * sizeof( T )
+// )) {
 // //                         throw std::runtime_error(
-// //                             "ArrayLike.read(): Not enough samples read!" );
+// //                             "ArrayLike.read(): Not enough samples read!"
+// );
 // //                     }
 // //                     size_t elements = this->debuffer_as<BUFFERTYPE>( b );
 // //                     if (elements != this->size()) {
 // //                         throw std::runtime_error(
-// //                             "ArrayLike.read(): Mismatch between internal size "
+// //                             "ArrayLike.read(): Mismatch between internal
+// size "
 // //                             "and buffer" );
 // //                     }
 // //                     delete[] b;
@@ -1567,7 +1631,8 @@
 // //                         global_registry
 // //                             = _global_views
 // //                                   .emplace( this,
-// //                                             global_registry_entry_t<T, N> {} )
+// //                                             global_registry_entry_t<T, N>
+// {} )
 // //                                   .first;
 // //                     }
 // //                     global_registry_entry_t<T, N>& entry
@@ -1582,7 +1647,8 @@
 // //                     size_t elements = this->buffer( b );
 // //                     if (elements != this->size()) {
 // //                         throw std::runtime_error(
-// //                             "ArrayLike.write(): Mismatch between size and "
+// //                             "ArrayLike.write(): Mismatch between size and
+// "
 // //                             "buffer" );
 // //                     }
 // //                     os.write( reinterpret_cast<const char *>( b ),
@@ -1597,7 +1663,8 @@
 // //                     size_t elements = this->buffer_as<OUTTYPE>( b );
 // //                     if (elements != this->size()) {
 // //                         throw std::runtime_error(
-// //                             "ArrayLike.write_as(): Mismatch between size and "
+// //                             "ArrayLike.write_as(): Mismatch between size
+// and "
 // //                             "buffer" );
 // //                     }
 // //                     os.write( reinterpret_cast<const char *>( b ),
@@ -1606,7 +1673,8 @@
 // //                     return os;
 // //                 }
 
-// //                 static bool global_registry_contains( ArrayLike<T, N> *key );
+// //                 static bool global_registry_contains( ArrayLike<T, N>
+// *key );
 
 // //                 static global_registry_entry_t<T, N>& register_parent(
 // //                     ArrayLike<T, N> *key );
@@ -1614,7 +1682,8 @@
 // //                 static void deregister_parent( ArrayLike<T, N> *key );
 
 // //                 static void register_view( ArrayLike<T, N> *key,
-// //                                            const ArrayView<T, N - 1>& v );
+// //                                            const ArrayView<T, N - 1>& v
+// );
 
 // //                 virtual std::array<size_t, N>& dimensions() override {
 // //                     return _dimensions;
@@ -1645,7 +1714,8 @@
 
 // //         template<typename T, size_t N>
 // //         void ArrayLike<T, N>::register_view( ArrayLike<T, N> *key,
-// //                                              const ArrayView<T, N - 1>& v ) {
+// //                                              const ArrayView<T, N - 1>& v
+// ) {
 // //             ArrayLike<T, N>::register_parent( key );
 // //             ArrayLike<T, N>::_global_views[ key ].emplace( v.key(), v );
 // //         }
@@ -1658,7 +1728,8 @@
 // //                     .emplace( { key, global_registry_entry_t<T, N> {} } )
 // //                     .first->second;
 // //             } else {
-// //                 return ArrayLike<T, N>::_global_views.find( key )->second;
+// //                 return ArrayLike<T, N>::_global_views.find( key
+// )->second;
 // //             }
 // //         }
 
@@ -1681,7 +1752,8 @@
 // //                 ArrayLike( const std::array<size_t, 1>& dims ) :
 // //                     _dimensions { dims } {}
 
-// //                 ArrayLike( size_t newdim ) : _dimensions { { newdim } } {}
+// //                 ArrayLike( size_t newdim ) : _dimensions { { newdim } }
+// {}
 
 // //                 virtual ~ArrayLike() {}
 
@@ -1721,7 +1793,8 @@
 // //                         throw std::invalid_argument(
 // //                             "Null pointer passed to buffer()" );
 // //                     }
-// //                     for (size_t i = 0; i < this->_dimensions.at( 0 ); ++i) {
+// //                     for (size_t i = 0; i < this->_dimensions.at( 0 );
+// ++i) {
 // //                         b[ i ] = this->at( i );
 // //                     }
 // //                     return this->_dimensions.at( 0 );
@@ -1733,7 +1806,8 @@
 // //                         throw std::invalid_argument(
 // //                             "Null pointer passed to buffer()" );
 // //                     }
-// //                     for (size_t i = 0; i < this->_dimensions.at( 0 ); ++i) {
+// //                     for (size_t i = 0; i < this->_dimensions.at( 0 );
+// ++i) {
 // //                         b[ i ] = (BUFFERTYPE)( this->at( i ) );
 // //                     }
 // //                     return this->_dimensions.at( 0 );
@@ -1781,14 +1855,18 @@
 // //                     is.read( reinterpret_cast<char *>( b ),
 // //                              this->size() * sizeof( T ) );
 // //                     if (is.gcount()
-// //                         != (std::streamsize)( this->size() * sizeof( T ) )) {
+// //                         != (std::streamsize)( this->size() * sizeof( T )
+// )) {
 // //                         throw std::runtime_error(
-// //                             "ArrayLike.read(): Not enough samples read!" );
+// //                             "ArrayLike.read(): Not enough samples read!"
+// );
 // //                     }
 // //                     size_t elements = this->debuffer( b );
 // //                     if (elements != this->size()) {
-// //                         throw std::runtime_error( "ArrayLike.read(): Mismatch "
-// //                                                   "between size and buffer" );
+// //                         throw std::runtime_error( "ArrayLike.read():
+// Mismatch "
+// //                                                   "between size and
+// buffer" );
 // //                     }
 // //                     delete[] b;
 // //                     return is;
@@ -1800,14 +1878,18 @@
 // //                     is.read( reinterpret_cast<char *>( b ),
 // //                              this->size() * sizeof( BUFFERTYPE ) );
 // //                     if (is.gcount()
-// //                         != (std::streamsize)( this->size() * sizeof( T ) )) {
+// //                         != (std::streamsize)( this->size() * sizeof( T )
+// )) {
 // //                         throw std::runtime_error(
-// //                             "ArrayLike.read(): Not enough samples read!" );
+// //                             "ArrayLike.read(): Not enough samples read!"
+// );
 // //                     }
 // //                     size_t elements = this->debuffer_as<BUFFERTYPE>( b );
 // //                     if (elements != this->size()) {
-// //                         throw std::runtime_error( "ArrayLike.read(): Mismatch "
-// //                                                   "between size and buffer" );
+// //                         throw std::runtime_error( "ArrayLike.read():
+// Mismatch "
+// //                                                   "between size and
+// buffer" );
 // //                     }
 // //                     delete[] b;
 // //                     return is;
@@ -1851,15 +1933,18 @@
 // //                         global_registry
 // //                             = _global_views
 // //                                   .emplace( this,
-// //                                             global_registry_entry_t<T, 1>() )
+// //                                             global_registry_entry_t<T,
+// 1>() )
 // //                                   .first;
 // //                     }
 
 // //                     auto view_it = global_registry->second.find( key );
 // //                     if (view_it == global_registry->second.end()) {
 // //                         view_it = global_registry->second
-// //                                       .emplace( key, view_t<T, 1>( this, dim,
-// //                                                                    dimind ) )
+// //                                       .emplace( key, view_t<T, 1>( this,
+// dim,
+// //                                                                    dimind
+// ) )
 // //                                       .first;
 // //                     }
 // //                     return view_it->second;
@@ -1871,7 +1956,8 @@
 // //                     size_t elements = this->buffer( b );
 // //                     if (elements != this->size()) {
 // //                         throw std::runtime_error(
-// //                             "ArrayLike.write(): Mismatch between internal "
+// //                             "ArrayLike.write(): Mismatch between internal
+// "
 // //                             "size and buffer" );
 // //                     }
 // //                     os.write( reinterpret_cast<const char *>( b ),
@@ -1886,7 +1972,8 @@
 // //                     size_t elements = this->buffer_as<OUTTYPE>( b );
 // //                     if (elements != this->size()) {
 // //                         throw std::runtime_error(
-// //                             "ArrayLike.write_as(): Mismatch between size and "
+// //                             "ArrayLike.write_as(): Mismatch between size
+// and "
 // //                             "buffer" );
 // //                     }
 // //                     os.write( reinterpret_cast<const char *>( b ),
@@ -1902,7 +1989,8 @@
 // //                 static global_registry_entry_t<T, 1>& register_parent(
 // //                     const ArrayLike<T, 1> *key );
 
-// //                 static void deregister_parent( const ArrayLike<T, 1> *key );
+// //                 static void deregister_parent( const ArrayLike<T, 1> *key
+// );
 
 
 // //                 static void register_view( const ArrayLike<T, 1> *key,
@@ -1945,7 +2033,8 @@
 // //                     for (size_t i = 0; i <= N; ++i) {
 // //                         if (i != const_dim) {
 // //                             _var_dims[ counter ] = i;
-// //                             newdims[ counter ]   = parent->dimension( i );
+// //                             newdims[ counter ]   = parent->dimension( i
+// );
 // //                             counter++;
 // //                         }
 // //                     }
@@ -1955,7 +2044,8 @@
 // //                     this->_dimensions = newdims;
 // //                 }
 
-// //                 ArrayView( const ArrayLike<T, N + 1> *parent, size_t const_dim,
+// //                 ArrayView( const ArrayLike<T, N + 1> *parent, size_t
+// const_dim,
 // //                            size_t const_dim_ind ) :
 // //                     ArrayLike<T, N>(),
 // //                     _parent { nullptr },
@@ -1967,7 +2057,8 @@
 // //                     for (size_t i = 0; i <= N; ++i) {
 // //                         if (i != const_dim) {
 // //                             _var_dims[ counter ] = i;
-// //                             newdims[ counter ]   = parent->dimension( i );
+// //                             newdims[ counter ]   = parent->dimension( i
+// );
 // //                             counter++;
 // //                         }
 // //                     }
@@ -2000,7 +2091,8 @@
 // //                 friend void ::swap<>( ArrayView<T, N>& a,
 // //                                       ArrayView<T, N>& b ) noexcept;
 
-// //                 virtual T& at( const std::array<size_t, N>& coords ) override {
+// //                 virtual T& at( const std::array<size_t, N>& coords )
+// override {
 // //                     if (_parent == nullptr) {
 // //                         throw std::logic_error(
 // //                             "Attempted non-const access to const view" );
@@ -2012,7 +2104,8 @@
 // //                 }
 
 // //                 virtual const T& at(
-// //                     const std::array<size_t, N>& coords ) const override {
+// //                     const std::array<size_t, N>& coords ) const override
+// {
 // //                     std::array<size_t, N + 1> mapped = _mapped_indices;
 // //                     for (size_t i = 0; i < N; ++i) {
 // //                         mapped[ _var_dims[ i ] ] = coords[ i ];
@@ -2029,7 +2122,8 @@
 // //                     return _dimensions;
 // //                 }
 
-// //                 virtual std::pair<size_t, size_t> key() const { return _key; }
+// //                 virtual std::pair<size_t, size_t> key() const { return
+// _key; }
 
 // //                 virtual ArrayLike<T, N + 1>& parent() const {
 // //                     return *_parent;
@@ -2075,7 +2169,8 @@
 // //                     for (size_t i = 0; i <= 1; ++i) {
 // //                         if (i != const_dim) {
 // //                             _var_dims[ counter ] = i;
-// //                             newdims[ counter ]   = parent->dimension( i );
+// //                             newdims[ counter ]   = parent->dimension( i
+// );
 // //                             counter++;
 // //                         }
 // //                     }
@@ -2084,7 +2179,8 @@
 // //                     this->_dimensions = newdims;
 // //                 }
 
-// //                 ArrayView( const ArrayLike<T, 2> *parent, size_t const_dim,
+// //                 ArrayView( const ArrayLike<T, 2> *parent, size_t
+// const_dim,
 // //                            size_t const_dim_ind ) :
 // //                     ArrayLike<T, 1>(),
 // //                     _parent { nullptr },
@@ -2096,7 +2192,8 @@
 // //                     for (size_t i = 0; i <= 1; ++i) {
 // //                         if (i != const_dim) {
 // //                             _var_dims[ counter ] = i;
-// //                             newdims[ counter ]   = parent->dimension( i );
+// //                             newdims[ counter ]   = parent->dimension( i
+// );
 // //                             counter++;
 // //                         }
 // //                     }
@@ -2129,7 +2226,8 @@
 // //                 friend void ::swap<>( ArrayView<T, 1>& a,
 // //                                       ArrayView<T, 1>& b ) noexcept;
 
-// //                 virtual T& at( const std::array<size_t, 1>& coords ) override {
+// //                 virtual T& at( const std::array<size_t, 1>& coords )
+// override {
 // //                     if (_parent == nullptr) {
 // //                         throw std::logic_error(
 // //                             "Attempted non-const access to const view" );
@@ -2139,7 +2237,8 @@
 // //                 }
 
 // //                 virtual const T& at(
-// //                     const std::array<size_t, 1>& coords ) const override {
+// //                     const std::array<size_t, 1>& coords ) const override
+// {
 // //                     std::array<size_t, 2> mapped = _mapped_indices;
 // //                     mapped[ _var_dims[ 0 ] ]     = coords[ 0 ];
 // //                     return _cparent->at( mapped );
@@ -2154,9 +2253,11 @@
 // //                     return _dimensions;
 // //                 }
 
-// //                 virtual std::pair<size_t, size_t> key() const { return _key; }
+// //                 virtual std::pair<size_t, size_t> key() const { return
+// _key; }
 
-// //                 virtual ArrayLike<T, 2>& parent() const { return *_parent; }
+// //                 virtual ArrayLike<T, 2>& parent() const { return
+// *_parent; }
 
 // //                 virtual void redimension(
 // //                     const std::array<size_t, 1>& dims ) override {
@@ -2175,7 +2276,8 @@
 // //         };
 
 // //         /**
-// //          * @brief Specialization of ArrayView for 0-dimensional results (scalar
+// //          * @brief Specialization of ArrayView for 0-dimensional results
+// (scalar
 // //          * view).
 // //          */
 // //         template<typename T>
@@ -2195,7 +2297,8 @@
 // //                     }
 // //                 }
 
-// //                 ArrayView( const ArrayLike<T, 1> *parent, size_t const_dim,
+// //                 ArrayView( const ArrayLike<T, 1> *parent, size_t
+// const_dim,
 // //                            size_t const_dim_ind ) :
 // //                     _parent { nullptr },
 // //                     _cparent { parent },
@@ -2237,7 +2340,8 @@
 // //                         return _parent->at( { _parent_ind } );
 // //                     } else {
 // //                         throw std::logic_error(
-// //                             "Requested non-const reference from const view!" );
+// //                             "Requested non-const reference from const
+// view!" );
 // //                     }
 // //                 }
 
@@ -2245,7 +2349,8 @@
 // //                     return _cparent->at( { _parent_ind } );
 // //                 }
 
-// //                 virtual T& at( const std::array<T, 0>& ) { return this->at(); }
+// //                 virtual T& at( const std::array<T, 0>& ) { return
+// this->at(); }
 
 // //                 virtual const T& at( const std::array<T, 0>& ) const {
 // //                     return this->at();
@@ -2293,9 +2398,11 @@
 // //                     return _empty_dim_array;
 // //                 }
 
-// //                 virtual std::pair<size_t, size_t> key() const { return _key; }
+// //                 virtual std::pair<size_t, size_t> key() const { return
+// _key; }
 
-// //                 virtual ArrayLike<T, 1>& parent() const { return *_parent; }
+// //                 virtual ArrayLike<T, 1>& parent() const { return
+// *_parent; }
 
 // //                 virtual std::istream& read( std::istream& is ) {
 // //                     is >> this->at();
@@ -2335,7 +2442,8 @@
 
 // //                 virtual ~NDimensionalArray() {}
 
-// //                 NDimensionalArray( NDimensionalArray<T, N>&& other ) noexcept {
+// //                 NDimensionalArray( NDimensionalArray<T, N>&& other )
+// noexcept {
 // //                     ::swap( *this, other );
 // //                 }
 
@@ -2346,24 +2454,32 @@
 // //                 }
 
 // //                 friend void ::swap<>( NDimensionalArray<T, N>& a,
-// //                                       NDimensionalArray<T, N>& b ) noexcept;
+// //                                       NDimensionalArray<T, N>& b )
+// noexcept;
 
-// //                 NDimensionalArray( const NDimensionalArray<T, N>& other ) :
-// //                     ArrayLike<T, N>( other ), _internal { other._internal } {}
+// //                 NDimensionalArray( const NDimensionalArray<T, N>& other )
+// :
+// //                     ArrayLike<T, N>( other ), _internal { other._internal
+// } {}
 
-// //                 virtual T& at( const std::array<size_t, N>& coords ) override {
-// //                     return this->internal().at( this->coords2index( coords ) );
+// //                 virtual T& at( const std::array<size_t, N>& coords )
+// override {
+// //                     return this->internal().at( this->coords2index(
+// coords ) );
 // //                 }
 
 // //                 virtual const T& at(
-// //                     const std::array<size_t, N>& coords ) const override {
-// //                     return this->internal().at( this->coords2index( coords ) );
+// //                     const std::array<size_t, N>& coords ) const override
+// {
+// //                     return this->internal().at( this->coords2index(
+// coords ) );
 // //                 }
 
 // //                 virtual void redimension(
 // //                     const std::array<size_t, N>& dims ) override {
 // //                     size_t intsize = 1;
-// //                     for (auto it = dims.begin(); it != dims.end(); ++it) {
+// //                     for (auto it = dims.begin(); it != dims.end(); ++it)
+// {
 // //                         intsize *= ( *it );
 // //                     }
 // //                     _internal.clear();
@@ -2376,7 +2492,8 @@
 
 // //                 virtual std::ostream& write( std::ostream& os ) const {
 // //                     os.write(
-// //                         reinterpret_cast<const char *>( _internal.data() ),
+// //                         reinterpret_cast<const char *>( _internal.data()
+// ),
 // //                         _internal.size() * sizeof( T ) );
 // //                     return os;
 // //                 }
@@ -2405,7 +2522,8 @@
 
 // //             protected:
 // //                 /**
-// //                  * @brief Maps multidimensional coordinates to a 1D internal
+// //                  * @brief Maps multidimensional coordinates to a 1D
+// internal
 // //                  * index.
 // //                  * @param coords The N-D coordinates.
 // //                  * @return The 1D index.
@@ -2427,7 +2545,8 @@
 
 // //                 std::vector<T>& internal() { return _internal; }
 
-// //                 const std::vector<T>& internal() const { return _internal; }
+// //                 const std::vector<T>& internal() const { return
+// _internal; }
 
 // //             private:
 // //                 std::vector<T> _internal;
@@ -2441,14 +2560,16 @@
 // //         template<typename T>
 // //         class TwoDimensionalArray : public NDimensionalArray<T, 2> {
 // //             public:
-// //                 TwoDimensionalArray( const std::array<size_t, 2>& dims ) :
+// //                 TwoDimensionalArray( const std::array<size_t, 2>& dims )
+// :
 // //                     NDimensionalArray<T, 2>( dims ) {}
 
 // //                 TwoDimensionalArray( size_t N1, size_t N2 ) :
 // //                     TwoDimensionalArray<T>(
 // //                         std::array<size_t, 2> { N1, N2 } ) {}
 
-// //                 TwoDimensionalArray( const TwoDimensionalArray<T>& other ) :
+// //                 TwoDimensionalArray( const TwoDimensionalArray<T>& other
+// ) :
 // //                     NDimensionalArray<T, 2>( other ) {}
 
 // //                 TwoDimensionalArray(
@@ -2473,10 +2594,12 @@
 // //         template<typename T>
 // //         class ThreeDimensionalArray : public NDimensionalArray<T, 3> {
 // //             public:
-// //                 ThreeDimensionalArray( const std::array<size_t, 3>& dims ) :
+// //                 ThreeDimensionalArray( const std::array<size_t, 3>& dims
+// ) :
 // //                     NDimensionalArray<T, 3>( dims ) {}
 
-// //                 ThreeDimensionalArray( size_t N1, size_t N2, size_t N3 ) :
+// //                 ThreeDimensionalArray( size_t N1, size_t N2, size_t N3 )
+// :
 // //                     ThreeDimensionalArray<T>(
 // //                         std::array<size_t, 3> { N1, N2, N3 } ) {}
 
