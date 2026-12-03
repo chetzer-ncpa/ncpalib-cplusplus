@@ -1,3 +1,23 @@
+/**
+ * @file NearestNeighborSpline.hpp
+ * @brief 1-D nearest-neighbor interpolator implementing `spline1d<FloatType>`.
+ *
+ * Evaluates `f(x)` at the grid point closest to `x`, estimates `df/dx` via the
+ * local secant slope between bracketing grid points, and returns `0` for
+ * higher derivatives.
+ *
+ * @code{.cpp}
+ * #include "NCPA/interpolation.hpp"
+ *
+ * using namespace NCPA::interpolation;
+ *
+ * Interpolator<double> nn( interpolator_type_t::NEAREST_NEIGHBOR );
+ * nn.fill( std::vector<double>{ 0.0, 1.0, 2.0 },
+ *          std::vector<double>{ 10.0, 20.0, 30.0 } );
+ * nn.ready();
+ * double v = nn.eval_f( 1.2 );  // 20.0
+ * @endcode
+ */
 #pragma once
 
 #include "NCPA/arrays.hpp"
@@ -7,22 +27,22 @@
 #include "NCPA/interpolation/exceptions.hpp"
 #include "NCPA/math.hpp"
 
+#include <algorithm>
+#include <cstddef>
+#include <iterator>
+#include <utility>
+
 namespace NCPA {
     namespace interpolation {
         template<typename FloatType>
         class NearestNeighborSpline
-            : public Cloneable<
-                  NearestNeighborSpline<FloatType>,
-                  spline1d<FloatType>> {
-                    using parent_type = Cloneable<
-                  NearestNeighborSpline<FloatType>,
-                  spline1d<FloatType>>;
+            : public NCPA::Cloneable<NearestNeighborSpline<FloatType>,
+                                     spline1d<FloatType>> {
+                using parent_type
+                    = NCPA::Cloneable<NearestNeighborSpline<FloatType>,
+                                      spline1d<FloatType>>;
 
             public:
-                using parent_type::eval_dddf;
-                using parent_type::eval_ddf;
-                using parent_type::eval_df;
-                using parent_type::eval_f;
                 using parent_type::init;
 
                 NearestNeighborSpline() = default;
@@ -31,7 +51,7 @@ namespace NCPA {
                 NearestNeighborSpline(
                     NearestNeighborSpline<FloatType>&& other ) noexcept
                     = default;
-                virtual ~NearestNeighborSpline() = default;
+                ~NearestNeighborSpline() override = default;
 
                 NearestNeighborSpline<FloatType>& operator=(
                     NearestNeighborSpline<FloatType> other ) {
@@ -39,50 +59,12 @@ namespace NCPA {
                     return *this;
                 }
 
-                void clear() override { parent_type::clear(); }
-
-                FloatType eval_f( const std::vector<FloatType>& x ) override {
-                    this->_check_dimensions( x );
-                    return this->f().at( NCPA::math::find_closest_index(
-                        this->axes(0).begin(), this->axes(0).end(),
-                        x.front() ) );
-                }
-
-                FloatType eval_df( const std::vector<FloatType>& x,
-                                   size_t wrt ) override {
-                    this->_check_dimensions( x );
-                    this->_check_wrt( wrt );
-                    auto upper
-                        = std::lower_bound( this->axes(0).begin(),
-                                            this->axes(0).end(), x.front() );
-                    if (upper == this->axes(0).begin()
-                        || upper == this->axes(0).end()) {
-                        return 0.0;
-                    }
-                    auto lower = std::prev( upper );
-                    size_t ind1
-                        = std::distance( this->axes(0).begin(), upper );
-                    size_t ind0 = ind1 - 1;
-                    return ( this->f().at( ind1 ) - this->f().at( ind0 ) )
-                         / ( *upper - *lower );
-                }
-
-                FloatType eval_ddf( const std::vector<FloatType>& x,
-                                    size_t wrt1, size_t wrt2 ) override {
-                    this->_check_dimensions( x );
-                    this->_check_wrt( wrt1 );
-                    this->_check_wrt( wrt2 );
-                    return 0.0;
-                }
-
-                FloatType eval_dddf( const std::vector<FloatType>& x,
-                                     size_t wrt1, size_t wrt2,
-                                     size_t wrt3 ) override {
-                    this->_check_dimensions( x );
-                    this->_check_wrt( wrt1 );
-                    this->_check_wrt( wrt2 );
-                    this->_check_wrt( wrt3 );
-                    return 0.0;
+                friend void swap(
+                    NearestNeighborSpline<FloatType>& a,
+                    NearestNeighborSpline<FloatType>& b ) noexcept {
+                    using std::swap;
+                    swap( static_cast<spline1d<FloatType>&>( a ),
+                          static_cast<spline1d<FloatType>&>( b ) );
                 }
 
                 interpolator_type_t interptype() const override {
@@ -90,10 +72,46 @@ namespace NCPA {
                 }
 
                 void ready() override {
-                    if (this->axes(0).size() == 0 || this->f().size() == 0) {
+                    if (this->axes( 0 ).empty() || this->f().empty()) {
                         throw InterpolatorNotReady(
                             "Interpolator has not been set up" );
                     }
+                }
+
+            protected:
+                FloatType _eval_f( const FloatType *x ) override {
+                    this->ready();
+                    return this->f().at( NCPA::math::find_closest_index(
+                        this->axes( 0 ).begin(), this->axes( 0 ).end(),
+                        x[ 0 ] ) );
+                }
+
+                FloatType _eval_df( const FloatType *x, size_t ) override {
+                    this->ready();
+                    const auto& ax = this->axes( 0 );
+                    auto upper
+                        = std::lower_bound( ax.begin(), ax.end(), x[ 0 ] );
+                    if (upper == ax.begin() || upper == ax.end()) {
+                        return FloatType { 0 };
+                    }
+                    auto lower  = std::prev( upper );
+                    size_t ind1 = static_cast<size_t>(
+                        std::distance( ax.begin(), upper ) );
+                    size_t ind0 = ind1 - 1;
+                    return ( this->f().at( ind1 ) - this->f().at( ind0 ) )
+                         / ( *upper - *lower );
+                }
+
+                FloatType _eval_ddf( const FloatType *, size_t,
+                                     size_t ) override {
+                    this->ready();
+                    return FloatType { 0 };
+                }
+
+                FloatType _eval_dddf( const FloatType *, size_t, size_t,
+                                      size_t ) override {
+                    this->ready();
+                    return FloatType { 0 };
                 }
         };
     }  // namespace interpolation

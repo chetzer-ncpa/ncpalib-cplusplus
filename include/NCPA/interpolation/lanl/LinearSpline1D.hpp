@@ -39,41 +39,43 @@ Modified for use in libncpa by Claus Hetzer, NCPA University of Mississippi,
 claus@olemiss.edu
 */
 
-
+/**
+ * @file LinearSpline1D.hpp
+ * @brief 1-D piecewise linear spline engine (LANL InfraGA algorithm).
+ */
 #pragma once
 
-#include "NCPA/arrays.hpp"
+#include "NCPA/extern.hpp"
+
+#if NCPA_ENABLE_LANL
+#  include "NCPA/arrays.hpp"
 #include "NCPA/cloneable.hpp"
-#include "NCPA/defines.hpp"
 #include "NCPA/interpolation/abstract_spline.hpp"
 #include "NCPA/interpolation/declarations.hpp"
 #include "NCPA/interpolation/lanl/Common.hpp"
 #include "NCPA/interpolation/lanl/Spline1D.hpp"
-// #include "NCPA/interpolation/types.hpp"
 #include "NCPA/math.hpp"
 #include "NCPA/types.hpp"
+
+#include <cstddef>
+#include <utility>
 
 namespace NCPA {
     namespace interpolation {
         namespace LANL {
             template<typename FloatType>
             class LinearSpline1D
-                : public Cloneable<LinearSpline1D<FloatType>,
-                                   LANLSpline1D<FloatType>> {
-                    typedef Cloneable<LinearSpline1D<FloatType>,
-                                      LANLSpline1D<FloatType>>
-                        parent_t;
+                : public NCPA::Cloneable<LinearSpline1D<FloatType>,
+                                         LANLSpline1D<FloatType>> {
+                    using parent_t
+                        = NCPA::Cloneable<LinearSpline1D<FloatType>,
+                                          LANLSpline1D<FloatType>>;
 
                 public:
-                    using parent_t::eval_dddf;
-                    using parent_t::eval_ddf;
-                    using parent_t::eval_df;
-                    using parent_t::eval_f;
                     using parent_t::init;
 
-                    LinearSpline1D() : parent_t() {}
-
-                    virtual ~LinearSpline1D() {}
+                    LinearSpline1D() = default;
+                    ~LinearSpline1D() override = default;
 
                     LinearSpline1D(
                         const LinearSpline1D<FloatType>& other ) = default;
@@ -85,8 +87,9 @@ namespace NCPA {
                     friend void swap(
                         LinearSpline1D<FloatType>& a,
                         LinearSpline1D<FloatType>& b ) noexcept {
-                        swap( dynamic_cast<parent_t&>( a ),
-                              dynamic_cast<parent_t&>( b ) );
+                        using std::swap;
+                        swap( static_cast<LANLSpline1D<FloatType>&>( a ),
+                              static_cast<LANLSpline1D<FloatType>&>( b ) );
                     }
 
                     LinearSpline1D<FloatType>& operator=(
@@ -96,83 +99,62 @@ namespace NCPA {
                     }
 
                     void ready() override {
+                        if (this->_get_length() < 2) {
+                            throw InterpolatorNotReady(
+                                "LinearSpline1D requires at least 2 points" );
+                        }
                         FloatType *slopes = this->_get_slopes();
                         FloatType *x_vals = this->_get_x_vals();
                         FloatType *f_vals = this->_get_f_vals();
-                        for (int i = 0; i < this->_get_length() - 1; i++) {
+                        for (size_t i = 0; i < this->_get_length() - 1; i++) {
                             slopes[ i ] = ( f_vals[ i + 1 ] - f_vals[ i ] )
                                         / ( x_vals[ i + 1 ] - x_vals[ i ] );
                         }
                         slopes[ this->_get_length() - 1 ]
                             = slopes[ this->_get_length() - 2 ];
-                        _ready = true;
+                        this->_ready = true;
                     }
 
-                    FloatType eval_f(
-                        const std::vector<FloatType>& x ) override {
-                        this->_check_dimensions( x );
-                        _make_ready();
+                    interpolator_type_t interptype() const override {
+                        return interpolator_type_t::LANL_LINEAR;
+                    }
+
+                protected:
+                    FloatType _eval_f( const FloatType *x ) override {
+                        this->_make_ready();
                         FloatType *f_vals = this->_get_f_vals();
                         FloatType *x_vals = this->_get_x_vals();
                         FloatType *slopes = this->_get_slopes();
-                        size_t k          = find_segment( x.front(), x_vals,
+                        size_t k          = find_segment( x[ 0 ], x_vals,
                                                           this->_get_length(),
                                                           this->_get_accel() );
                         return f_vals[ k ]
-                             + ( x.front() - x_vals[ k ] ) * slopes[ k ];
+                             + ( x[ 0 ] - x_vals[ k ] ) * slopes[ k ];
                     }
 
-                    FloatType eval_df( const std::vector<FloatType>& x,
-                                       size_t wrt ) override {
-                        this->_check_dimensions( x );
-                        this->_check_wrt( wrt );
-                        _make_ready();
-                        FloatType *f_vals = this->_get_f_vals();
+                    FloatType _eval_df( const FloatType *x, size_t ) override {
+                        this->_make_ready();
                         FloatType *x_vals = this->_get_x_vals();
                         FloatType *slopes = this->_get_slopes();
-                        size_t k          = find_segment( x.front(), x_vals,
+                        size_t k          = find_segment( x[ 0 ], x_vals,
                                                           this->_get_length(),
                                                           this->_get_accel() );
                         return slopes[ k ];
                     }
 
-                    FloatType eval_ddf( const std::vector<FloatType>& x,
-                                        size_t wrt1, size_t wrt2 ) override {
-                        return 0.0;
+                    FloatType _eval_ddf( const FloatType *, size_t,
+                                         size_t ) override {
+                        this->_make_ready();
+                        return FloatType { 0 };
                     }
 
-                    FloatType eval_dddf( const std::vector<FloatType>& x,
-                                         size_t wrt1, size_t wrt2,
-                                         size_t wrt3 ) override {
-                        return 0.0;
-                    }
-
-                    virtual interpolator_type_t interptype() const override {
-                        return interpolator_type_t::LANL_LINEAR;
-                    }
-
-                protected:
-                    bool _ready = false;
-
-                    void _make_ready() {
-                        if (!_ready) {
-                            this->ready();
-                        }
+                    FloatType _eval_dddf( const FloatType *, size_t, size_t,
+                                          size_t ) override {
+                        this->_make_ready();
+                        return FloatType { 0 };
                     }
             };
-
-            // DEFINE_COMPLEX_VERSION_OF_INTERPOLATOR( LinearSpline1D,
-            //                                         LANLSpline1D );
         }  // namespace LANL
     }  // namespace interpolation
 }  // namespace NCPA
-
-// template<typename T, typename U>
-// static void swap(
-//     NCPA::interpolation::LANL::LinearSpline1D<T, U>& a,
-//     NCPA::interpolation::LANL::LinearSpline1D<T, U>& b ) noexcept {
-//     ::swap(
-//         dynamic_cast<NCPA::interpolation::LANL::LANLSpline1D<T, U>&>( a
-//         ), dynamic_cast<NCPA::interpolation::LANL::LANLSpline1D<T, U>&>(
-//         b ) );
-// }
+#endif

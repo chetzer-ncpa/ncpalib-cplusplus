@@ -19,7 +19,8 @@ namespace NCPA {
     namespace interpolation {
 
         template<typename INDEPTYPE, typename DEPTYPE>
-        class Interpolator3D {
+        class [[deprecated(
+            "Use NCPA::interpolation::Interpolator<T>" )]] Interpolator3D {
             public:
                 Interpolator3D() {}
 

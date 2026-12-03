@@ -27,26 +27,36 @@
 #include "NCPA/interpolation/lanl.hpp"
 
 #ifndef NCPA_INTERPOLATION_DEFAULT_1D
-#  ifdef NCPA_INTERPOLATION_GSL_INTERPOLATION_AVAILABLE
-#    ifdef NCPA_INTERPOLATION_GSL_STEFFEN_SPLINE_AVAILABLE
+#  if NCPA_ENABLE_GSL
+#    if NCPA_ENABLE_GSL_STEFFEN
 #      define NCPA_INTERPOLATION_DEFAULT_1D \
           NCPA::interpolation::interpolator_1d_type_t::GSL_STEFFEN
 #    else
 #      define NCPA_INTERPOLATION_DEFAULT_1D \
           NCPA::interpolation::interpolator_1d_type_t::GSL_CUBIC
 #    endif
-#  else
+#  elif NCPA_ENABLE_LANL
 #    define NCPA_INTERPOLATION_DEFAULT_1D \
         NCPA::interpolation::interpolator_1d_type_t::LANL_CUBIC
+#  else
+#    define NCPA_INTERPOLATION_DEFAULT_1D \
+        NCPA::interpolation::interpolator_1d_type_t::NEAREST_NEIGHBOR
 #  endif
 #endif
 
 #ifndef NCPA_INTERPOLATION_DEFAULT_2D
-#  define NCPA_INTERPOLATION_DEFAULT_2D \
-      NCPA::interpolation::interpolator_2d_type_t::LANL_BICUBIC
+#  if NCPA_ENABLE_LANL
+#    define NCPA_INTERPOLATION_DEFAULT_2D \
+        NCPA::interpolation::interpolator_2d_type_t::LANL_BICUBIC
+#  else
+#    define NCPA_INTERPOLATION_DEFAULT_2D \
+        NCPA::interpolation::interpolator_2d_type_t::NEAREST_NEIGHBOR
+#  endif
 #endif
 
 #ifndef NCPA_INTERPOLATION_DEFAULT_3D
-#  define NCPA_INTERPOLATION_DEFAULT_3D \
-      NCPA::interpolation::interpolator_3d_type_t::LANL_HYBRID
+#  if NCPA_ENABLE_LANL
+#    define NCPA_INTERPOLATION_DEFAULT_3D \
+        NCPA::interpolation::interpolator_3d_type_t::LANL_HYBRID
+#  endif
 #endif

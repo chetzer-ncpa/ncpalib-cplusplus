@@ -1,17 +1,23 @@
 #pragma once
 
-
+#include "NCPA/extern.hpp"
 #include "NCPA/interpolation/declarations.hpp"
 #include "NCPA/interpolation/gsl/declarations.hpp"
 
-#if NCPA_USE_GSL_INTERPOLATION
+#if NCPA_ENABLE_GSL
 #  include "gsl/gsl_spline.h"
+
+#  include <string>
 
 namespace NCPA {
     namespace interpolation {
         namespace GSL {
-            static interpolator_type_t interpolator_type(
+            inline interpolator_type_t interpolator_type(
                 const gsl_interp_type *gsl_type ) {
+                if (gsl_type == nullptr) {
+                    throw UnsupportedInterpolator(
+                        "Null GSL interpolator type" );
+                }
                 std::string gslname = gsl_type->name;
                 if (gslname == "linear") {
                     return interpolator_type_t::GSL_LINEAR;
@@ -25,10 +31,9 @@ namespace NCPA {
                     return interpolator_type_t::GSL_POLYNOMIAL;
                 } else if (gslname == "cspline-periodic") {
                     return interpolator_type_t::GSL_CUBIC_PERIODIC;
-#  if NCPA_INTERPOLATION_HAVE_GSL_STEFFEN_SPLINE
+#  if NCPA_ENABLE_GSL_STEFFEN
                 } else if (gslname == "steffen") {
-                    return NCPA_INTERPOLATION_HAVE_GSL_STEFFEN_SPLINE::
-                        GSL_STEFFEN;
+                    return interpolator_type_t::GSL_STEFFEN;
 #  endif
                 } else {
                     throw UnsupportedInterpolator(
@@ -36,7 +41,7 @@ namespace NCPA {
                 }
             }
 
-            static const gsl_interp_type *gsl_interpolator_type(
+            inline const gsl_interp_type *gsl_interpolator_type(
                 interpolator_type_t inttype ) {
                 switch (inttype) {
                     case interpolator_type_t::GSL_LINEAR:
@@ -51,7 +56,7 @@ namespace NCPA {
                         return gsl_interp_polynomial;
                     case interpolator_type_t::GSL_CUBIC_PERIODIC:
                         return gsl_interp_cspline_periodic;
-#  if NCPA_INTERPOLATION_HAVE_GSL_STEFFEN_SPLINE
+#  if NCPA_ENABLE_GSL_STEFFEN
                     case interpolator_type_t::GSL_STEFFEN:
                         return gsl_interp_steffen;
 #  endif

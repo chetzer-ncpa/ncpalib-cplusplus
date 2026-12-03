@@ -21,7 +21,8 @@ namespace NCPA {
     namespace interpolation {
 
         template<typename INDEPTYPE, typename DEPTYPE>
-        class Interpolator1D {
+        class [[deprecated(
+            "Use NCPA::interpolation::Interpolator<T>" )]] Interpolator1D {
             public:
                 Interpolator1D() {
                     this->set_extrapolation(

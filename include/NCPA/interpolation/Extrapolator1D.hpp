@@ -532,7 +532,9 @@ namespace NCPA {
         //                                         _extrapolator_1d )
 
         template<typename INDEPTYPE, typename DEPTYPE>
-        class Extrapolator1D {
+        class [[deprecated(
+            "Use Interpolator::set_extrapolator(extrapolator_type)" )]]
+        Extrapolator1D {
             public:
                 Extrapolator1D() {}
 

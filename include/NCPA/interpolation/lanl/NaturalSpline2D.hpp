@@ -39,78 +39,53 @@ Modified for use in libncpa by Claus Hetzer, NCPA University of Mississippi,
 claus@olemiss.edu
 */
 
-
+/**
+ * @file NaturalSpline2D.hpp
+ * @brief 2-D natural cubic spline engine (LANL InfraGA algorithm).
+ */
 #pragma once
 
-#include "NCPA/arrays.hpp"
+#include "NCPA/extern.hpp"
+
+#if NCPA_ENABLE_LANL
+#  include "NCPA/arrays.hpp"
 #include "NCPA/cloneable.hpp"
-#include "NCPA/defines.hpp"
-#include "NCPA/interpolation/lanl/declarations.hpp"
+#include "NCPA/interpolation/abstract_spline.hpp"
+#include "NCPA/interpolation/declarations.hpp"
 #include "NCPA/interpolation/lanl/Common.hpp"
+#include "NCPA/interpolation/lanl/declarations.hpp"
 #include "NCPA/math.hpp"
 #include "NCPA/types.hpp"
 
+#include <algorithm>
 #include <array>
+#include <cmath>
+#include <cstddef>
+#include <utility>
+#include <vector>
 
 namespace NCPA {
     namespace interpolation {
         namespace LANL {
 
-            /**
-             * 2D INTERPOLATORS
-             */
-            // DECLARE_GENERIC_INTERPOLATOR_TEMPLATE(
-            //     NaturalSpline2D, NCPA::interpolation::_spline_2d );
-
-            // template<typename FloatType, typename FloatType>
-            // class NaturalSpline2D<FloatType, void,
-            //                         ENABLE_IF_REAL( FloatType ),
-            //                         ENABLE_IF_REAL( FloatType )>
-            //     : public NCPA::interpolation::_spline_2d<FloatType>
-            //     {
             template<typename FloatType>
             class NaturalSpline2D
-                : public Cloneable<NaturalSpline2D<FloatType>,
-                                   spline2d<FloatType>> {
-                    typedef Cloneable<NaturalSpline2D<FloatType>,
-                                      spline2d<FloatType>>
-                        parent_t;
-                    typedef spline2d<FloatType> clone_t;
+                : public NCPA::Cloneable<NaturalSpline2D<FloatType>,
+                                         spline2d<FloatType>> {
+                    using parent_t
+                        = NCPA::Cloneable<NaturalSpline2D<FloatType>,
+                                          spline2d<FloatType>>;
+                    using clone_t = spline2d<FloatType>;
 
                 public:
                     using clone_t::init;
 
                     NaturalSpline2D() = default;
 
-                    virtual ~NaturalSpline2D() { this->clear(); }
+                    ~NaturalSpline2D() override = default;
 
                     NaturalSpline2D( const NaturalSpline2D<FloatType>& other )
                         = default;
-                    // _length_x   = other._length_x;
-                    // _length_y   = other._length_y;
-                    //     _accel[ 0 ] = other._accel[ 0 ];
-                    //     _accel[ 1 ] = other._accel[ 1 ];
-                    //     _x_vals = other._x_vals;
-                    //     _y_vals = other._y_vals;
-                    //     _f_vals = other._f_vals;
-                    //     _f_slopes = other._f_slopes;
-                    //     _new_c = other._new_c;
-                    //     NCPA::arrays::copy( other._x_vals, _length_x,
-                    //                         _x_vals );
-                    //     NCPA::arrays::copy( other._y_vals, _length_y,
-                    //                         _y_vals );
-                    //     NCPA::arrays::copy( other._f_vals, _length_x,
-                    //                         _length_y, _f_vals );
-                    //     NCPA::arrays::copy( other._f_slopes, _length_x,
-                    //                         _length_y, _f_slopes );
-                    //     NCPA::arrays::copy( other._new_c, _length_y - 1,
-                    //                         _new_c );
-                    //     NCPA::arrays::copy( other._new_d, _length_y, _new_d
-                    //     ); NCPA::arrays::copy( other._node_vals, _length_x,
-                    //                         _node_vals );
-                    //     NCPA::arrays::copy( other._node_slopes, _length_x,
-                    //                         _node_slopes );
-                    // }
 
                     NaturalSpline2D(
                         NaturalSpline2D<FloatType>&& source ) noexcept
@@ -120,19 +95,15 @@ namespace NCPA {
                         NaturalSpline2D<FloatType>& a,
                         NaturalSpline2D<FloatType>& b ) noexcept {
                         using std::swap;
-                        swap( dynamic_cast<parent_t&>( a ),
-                              dynamic_cast<parent_t&>( b ) );
-                        // swap( a._length_x, b._length_x );
-                        // swap( a._length_y, b._length_y );
+                        swap( static_cast<clone_t&>( a ),
+                              static_cast<clone_t&>( b ) );
                         swap( a._accel, b._accel );
-                        // swap( a._x_vals, b._x_vals );
-                        // swap( a._y_vals, b._y_vals );
-                        // swap( a._f_vals, b._f_vals );
                         swap( a._f_slopes, b._f_slopes );
                         swap( a._new_c, b._new_c );
                         swap( a._new_d, b._new_d );
                         swap( a._node_vals, b._node_vals );
                         swap( a._node_slopes, b._node_slopes );
+                        swap( a._ready, b._ready );
                     }
 
                     NaturalSpline2D<FloatType>& operator=(
@@ -142,99 +113,27 @@ namespace NCPA {
                     }
 
                     interpolator_type_t interptype() const override {
-                        return NCPA::interpolation::interpolator_type_t::
-                            LANL_NATURAL_2D;
+                        return interpolator_type_t::LANL_NATURAL_2D;
                     }
 
                     void init( std::vector<size_t> dims ) override {
-                        // void init( size_t nx, size_t ny ) override {
                         this->_check_dimensions( dims );
                         size_t nx = dims.at( 0 );
                         size_t ny = dims.at( 1 );
                         this->clear();
-                        clone_t::init( {nx, ny });
+                        clone_t::init( { nx, ny } );
                         if (nx > 0 && ny > 0) {
-                            // this->axes( 0 ).resize( nx );
-                            // this->axes( 1 ).resize( ny );
-                            // this->f().resize( nx, ny );
+                            const size_t max_n = std::max( nx, ny );
                             _f_slopes.resize( nx, ny );
-                            _new_c.resize( ny - 1 );
-                            _new_d.resize( ny );
+                            _new_c.resize( max_n > 1 ? max_n - 1 : 1 );
+                            _new_d.resize( max_n );
                             _node_vals.resize( nx );
                             _node_slopes.resize( nx );
                         }
-                        // _length_x   = nx;
-                        // _accel[ 0 ] = 0;
-                        // _length_y   = ny;
-                        // _accel[ 1 ] = 0;
-                        // _x_vals = NCPA::arrays::zeros<FloatType>( _length_x
-                        // ); _y_vals = NCPA::arrays::zeros<FloatType>(
-                        // _length_y ); _f_vals =
-                        // NCPA::arrays::zeros<FloatType>( _length_x,
-                        //                                         _length_y );
-                        // _f_slopes = NCPA::arrays::zeros<FloatType>(
-                        // _length_x,
-                        //                                           _length_y
-                        //                                           );
-                        // _new_c = NCPA::arrays::zeros<FloatType>( _length_y -
-                        // 1
-                        // ); _new_d = NCPA::arrays::zeros<FloatType>(
-                        // _length_y
-                        // ); _node_vals = NCPA::arrays::zeros<FloatType>(
-                        // _length_x ); _node_slopes
-                        //     = NCPA::arrays::zeros<FloatType>( _length_x );
                     }
 
-                    // virtual void fill( size_t N1, size_t N2,
-                    //                    const FloatType *x1,
-                    //                    const FloatType *x2,
-                    //                    const FloatType **f ) override {
-                    //     if (!_initialized() || _x_vals.size() != N1
-                    //         || _y_vals.size() != N2) {
-                    //         init( N1, N2 );
-                    //     }
-                    //     std::memcpy( _x_vals.data(), x1,
-                    //                  N1 * sizeof( FloatType ) );
-                    //     std::memcpy( _y_vals.data(), x2,
-                    //                  N2 * sizeof( FloatType ) );
-                    //     for (size_t i = 0; i < N1; ++i) {
-                    //         for (size_t j = 0; j < N2; ++j) {
-                    //             _f_vals( i, j ) = f[ i ][ j ];
-                    //         }
-                    //     }
-                    // }
-
-                    // void fill( const std::vector<FloatType>& x1,
-                    //            const std::vector<FloatType>& x2,
-                    //            const NCPA::arrays::SmartVector<FloatType>& f
-                    //            )
-                    //     override {
-                    //     size_t N1 = x1.size(), N2 = x2.size();
-                    //     if (N1 != f.dim( 0 ) || N2 != f.dim( 1 )) {
-                    //         throw InputSizesDoNotMatch(
-                    //             "Input axis sizes do not match data "
-                    //             "dimensions" );
-                    //     }
-                    //     if (!_initialized() || _x_vals.size() != N1
-                    //         || _y_vals.size() != N2) {
-                    //         init( N1, N2 );
-                    //     }
-
-                    //     _x_vals = x1;
-                    //     _y_vals = x2;
-                    //     _f_vals = f;
-                    //     // std::memcpy( _x_vals, &x1[ 0 ],
-                    //     //              N1 * sizeof( FloatType ) );
-                    //     // std::memcpy( _y_vals, &x2[ 0 ],
-                    //     //              N2 * sizeof( FloatType ) );
-                    //     // for (size_t i = 0; i < N1; ++i) {
-                    //     //     std::memcpy( _f_vals[ i ], &f[ i ][ 0 ],
-                    //     //                  N2 * sizeof( FloatType ) );
-                    //     // }
-                    // }
-
-                    virtual void clear() override {
-                        parent_t::clear();
+                    void clear() override {
+                        clone_t::clear();
                         _f_slopes.clear();
                         _new_c.clear();
                         _new_d.clear();
@@ -242,31 +141,35 @@ namespace NCPA {
                         _node_vals.clear();
                         _accel[ 0 ] = 0;
                         _accel[ 1 ] = 0;
+                        _ready      = false;
                     }
 
                     void ready() override {
+                        size_t _length_x = this->axes( 0 ).size();
+                        size_t _length_y = this->axes( 1 ).size();
+                        if (_length_x < 2 || _length_y < 2) {
+                            throw InterpolatorNotReady(
+                                "NaturalSpline2D requires at least 2 points "
+                                "per axis" );
+                        }
+
                         FloatType dy1, dy2, ai, bi, ci;
                         FloatType di;
-                        FloatType *_x_vals = this->axes( 0 ).data();
                         FloatType *_y_vals = this->axes( 1 ).data();
-                        size_t _length_x   = this->axes( 0 ).size();
-                        size_t _length_y   = this->axes( 1 ).size();
 
-                        for (int nx = 0; nx < _length_x; ++nx) {
+                        for (size_t nx = 0; nx < _length_x; ++nx) {
                             bi = 2.0 / ( _y_vals[ 1 ] - _y_vals[ 0 ] );
                             ci = 1.0 / ( _y_vals[ 1 ] - _y_vals[ 0 ] );
                             di = 3.0
                                * ( this->f().at( nx, 1 )
                                    - this->f().at( nx, 0 ) )
-                               //    * ( _f_vals[ nx ][ 1 ] - _f_vals[ nx ][ 0
-                               //    ] )
                                / std::pow( _y_vals[ 1 ] - _y_vals[ 0 ], 2 );
 
                             _new_c[ 0 ] = ci / bi;
                             _new_d[ 0 ] = di / bi;
 
-                            for (int ny = 1; ny < _length_y - 1; ++ny) {
-                                dy1 = _y_vals[ ny ] - _y_vals[ ny - 1 ],
+                            for (size_t ny = 1; ny < _length_y - 1; ++ny) {
+                                dy1 = _y_vals[ ny ] - _y_vals[ ny - 1 ];
                                 dy2 = _y_vals[ ny + 1 ] - _y_vals[ ny ];
 
                                 ai = 1.0 / dy1;
@@ -279,13 +182,6 @@ namespace NCPA {
                                        + ( this->f().at( nx, ny + 1 )
                                            - this->f().at( nx, ny ) )
                                              / std::pow( dy2, 2 ) );
-                                // di = 3.0
-                                //        * ( ( _f_vals[ nx ][ ny ]
-                                //              - _f_vals[ nx ][ ny - 1 ] )
-                                //                / std::pow( dy1, 2 )
-                                //            + ( _f_vals[ nx ][ ny + 1 ]
-                                //                - _f_vals[ nx ][ ny ] )
-                                //                  / std::pow( dy2, 2 ) );
 
                                 _new_c[ ny ]
                                     = ci / ( bi - _new_c[ ny - 1 ] * ai );
@@ -305,66 +201,54 @@ namespace NCPA {
                                / std::pow( _y_vals[ _length_y - 1 ]
                                                - _y_vals[ _length_y - 2 ],
                                            2 );
-                            // di = 3.0
-                            //    * ( _f_vals[ nx ][ _length_y - 1 ]
-                            //        - _f_vals[ nx ][ _length_y - 2 ] )
-                            //    / std::pow( _y_vals[ _length_y - 1 ]
-                            //                    - _y_vals[ _length_y - 2 ],
-                            //                2 );
 
                             _new_d[ _length_y - 1 ]
                                 = ( di - _new_d[ _length_y - 2 ] * ai )
                                 / ( bi - _new_c[ _length_y - 2 ] * ai );
 
                             _f_slopes.at( nx, _length_y - 1 )
-                                // _f_slopes[ nx ][ _length_y - 1 ]
                                 = _new_d[ _length_y - 1 ];
-                            for (int ny = _length_y - 2; ny >= 0; ny--) {
-                                // _f_slopes[ nx ][ ny ]
-                                _f_slopes.at( nx, ny )
+                            for (int ny = static_cast<int>( _length_y ) - 2;
+                                 ny >= 0; ny--) {
+                                _f_slopes.at( nx, static_cast<size_t>( ny ) )
                                     = _new_d[ ny ]
                                     - _new_c[ ny ]
-                                          * _f_slopes.at( nx, ny + 1 );
-                                // * _f_slopes[ nx ][ ny + 1 ];
+                                          * _f_slopes.at(
+                                              nx,
+                                              static_cast<size_t>( ny + 1 ) );
                             }
                         }
+                        _ready = true;
                     }
 
-                    FloatType eval_f(
-                        const std::vector<FloatType>& x ) override {
-                        this->_check_dimensions( x );
-                        return this->eval_f( x.at( 0 ), x.at( 1 ) );
+                protected:
+                    FloatType _eval_f( const FloatType *coords ) override {
+                        _make_ready();
+                        return _eval_f_2d( coords[ 0 ], coords[ 1 ] );
                     }
 
-                    FloatType eval_df( const std::vector<FloatType>& x,
-                                       size_t wrt ) override {
-                        this->_check_dimensions( x );
-                        this->_check_wrt( wrt );
-                        return this->eval_df( x.at( 0 ), x.at( 1 ), wrt );
+                    FloatType _eval_df( const FloatType *coords,
+                                        size_t wrt ) override {
+                        _make_ready();
+                        return _eval_df_2d( coords[ 0 ], coords[ 1 ], wrt );
                     }
 
-                    FloatType eval_ddf( const std::vector<FloatType>& x,
-                                        size_t wrt1, size_t wrt2 ) override {
-                        this->_check_dimensions( x );
-                        this->_check_wrt( wrt1 );
-                        this->_check_wrt( wrt2 );
-                        return this->eval_ddf( x.at( 0 ), x.at( 1 ), wrt1,
-                                               wrt2 );
+                    FloatType _eval_ddf( const FloatType *coords, size_t wrt1,
+                                         size_t wrt2 ) override {
+                        _make_ready();
+                        return _eval_ddf_2d( coords[ 0 ], coords[ 1 ], wrt1,
+                                             wrt2 );
                     }
 
-                    FloatType eval_dddf( const std::vector<FloatType>& x,
-                                         size_t wrt1, size_t wrt2,
-                                         size_t wrt3 ) override {
-                        this->_check_dimensions( x );
-                        this->_check_wrt( wrt1 );
-                        this->_check_wrt( wrt2 );
-                        this->_check_wrt( wrt3 );
-                        return this->eval_dddf( x.at( 0 ), x.at( 1 ), wrt1,
-                                                wrt2, wrt3 );
+                    FloatType _eval_dddf( const FloatType *coords, size_t wrt1,
+                                          size_t wrt2, size_t wrt3 ) override {
+                        _make_ready();
+                        return _eval_dddf_2d( coords[ 0 ], coords[ 1 ], wrt1,
+                                              wrt2, wrt3 );
                     }
 
-                    FloatType eval_f( FloatType x, FloatType y ) {
-                        int kx, ky;
+                    FloatType _eval_f_2d( FloatType x, FloatType y ) {
+                        size_t kx, ky;
                         FloatType dx, X, A, B;
                         FloatType df;
                         FloatType *_x_vals = this->axes( 0 ).data();
@@ -396,7 +280,8 @@ namespace NCPA {
                                              * ( A * ( 1.0 - X ) + B * X ) );
                     }
 
-                    FloatType eval_df( FloatType x, FloatType y, size_t n ) {
+                    FloatType _eval_df_2d( FloatType x, FloatType y,
+                                           size_t n ) {
                         size_t kx, ky;
                         FloatType df, A, B;
                         FloatType dx, X;
@@ -442,8 +327,8 @@ namespace NCPA {
                         }
                     }
 
-                    FloatType eval_ddf( FloatType x, FloatType y, size_t n1,
-                                        size_t n2 ) {
+                    FloatType _eval_ddf_2d( FloatType x, FloatType y,
+                                            size_t n1, size_t n2 ) {
                         size_t kx, ky;
                         FloatType df, A, B;
                         FloatType dx, X;
@@ -495,8 +380,9 @@ namespace NCPA {
                         }
                     }
 
-                    FloatType eval_dddf( FloatType x, FloatType y, size_t n1,
-                                         size_t n2, size_t n3 ) {
+                    FloatType _eval_dddf_2d( FloatType x, FloatType y,
+                                             size_t n1, size_t n2,
+                                             size_t n3 ) {
                         size_t kx, ky;
                         FloatType X, dx;
                         FloatType df, A, B;
@@ -511,7 +397,7 @@ namespace NCPA {
                                            _accel[ 1 ] );
 
                         size_t dimsum = n1 + n2 + n3;
-                        for (int nx = 0; nx < _length_x; nx++) {
+                        for (size_t nx = 0; nx < _length_x; nx++) {
                             if (dimsum == 0) {
                                 _node_vals[ nx ] = _eval_node_f( y, nx, ky );
                             } else if (dimsum == 1) {
@@ -553,34 +439,24 @@ namespace NCPA {
                         }
                     }
 
-                    // virtual std::array<FloatType, 4> limits() const override {
-                    //     return std::array<FloatType, 4> {
-                    //         this->axes( 0 ).front(), this->axes( 0 ).back(),
-                    //         this->axes( 1 ).front(), this->axes( 1 ).back()
-                    //         // _x_vals[ 0 ], _x_vals[ _length_x - 1 ],
-                    //         // _y_vals[ 0 ], _y_vals[ _length_y - 1 ]
-                    //     };
-                    // }
-
-                protected:
                     bool _initialized() const {
                         return !( this->axes( 0 ).empty()
                                   || this->axes( 1 ).empty()
-                                  || this->f().empty() || _f_slopes.empty() );
-                        // return ( _length_x > 0 && _length_y > 0
-                        //          && _x_vals != nullptr && _y_vals != nullptr
-                        //          && _f_vals != nullptr
-                        //          && _f_slopes != nullptr );
+                                  || this->f().size() == 0
+                                  || _f_slopes.size() == 0 );
+                    }
+
+                    void _make_ready() {
+                        if (!_ready) {
+                            this->ready();
+                        }
                     }
 
                     FloatType _eval_node_f( FloatType y, size_t nx,
                                             size_t ny ) {
                         FloatType df, A, B;
                         FloatType dy, X;
-                        FloatType *_x_vals = this->axes( 0 ).data();
                         FloatType *_y_vals = this->axes( 1 ).data();
-                        size_t _length_x   = this->axes( 0 ).size();
-                        size_t _length_y   = this->axes( 1 ).size();
 
                         df = this->f().at( nx, ny + 1 )
                            - this->f().at( nx, ny );
@@ -588,13 +464,7 @@ namespace NCPA {
                         X  = ( y - _y_vals[ ny ] ) / dy;
                         A  = _f_slopes.at( nx, ny ) * dy - df;
                         B  = -_f_slopes.at( nx, ny + 1 ) * dy + df;
-                        // df = _f_vals[ nx ][ ny + 1 ] - _f_vals[ nx ][ ny ];
-                        // dy = _y_vals[ ny + 1 ] - _y_vals[ ny ];
-                        // X = ( y - _y_vals[ ny ] ) / dy;
-                        // A = _f_slopes[ nx ][ ny ] * dy - df;
-                        // B = -_f_slopes[ nx ][ ny + 1 ] * dy + df;
 
-                        // return _f_vals[ nx ][ ny ]
                         return this->f().at( nx, ny )
                              + X
                                    * ( df
@@ -606,10 +476,7 @@ namespace NCPA {
                                                size_t ny ) {
                         FloatType df, A, B;
                         FloatType dy, X;
-                        FloatType *_x_vals = this->axes( 0 ).data();
                         FloatType *_y_vals = this->axes( 1 ).data();
-                        size_t _length_x   = this->axes( 0 ).size();
-                        size_t _length_y   = this->axes( 1 ).size();
 
                         df = this->f().at( nx, ny + 1 )
                            - this->f().at( nx, ny );
@@ -617,12 +484,6 @@ namespace NCPA {
                         X  = ( y - _y_vals[ ny ] ) / dy;
                         A  = _f_slopes.at( nx, ny ) * dy - df;
                         B  = -_f_slopes.at( nx, ny + 1 ) * dy + df;
-
-                        // df = _f_vals[ nx ][ ny + 1 ] - _f_vals[ nx ][ ny ];
-                        // dy = _y_vals[ ny + 1 ] - _y_vals[ ny ];
-                        // X = ( y - _y_vals[ ny ] ) / dy;
-                        // A = _f_slopes[ nx ][ ny ] * dy - df;
-                        // B = -_f_slopes[ nx ][ ny + 1 ] * dy + df;
 
                         return df / dy
                              + ( 1.0 - 2.0 * X ) * ( A * ( 1.0 - X ) + B * X )
@@ -634,10 +495,7 @@ namespace NCPA {
                                                   size_t ny ) {
                         FloatType df, A, B;
                         FloatType dy, X;
-                        FloatType *_x_vals = this->axes( 0 ).data();
                         FloatType *_y_vals = this->axes( 1 ).data();
-                        size_t _length_x   = this->axes( 0 ).size();
-                        size_t _length_y   = this->axes( 1 ).size();
 
                         df = this->f().at( nx, ny + 1 )
                            - this->f().at( nx, ny );
@@ -645,13 +503,6 @@ namespace NCPA {
                         X  = ( y - _y_vals[ ny ] ) / dy;
                         A  = _f_slopes.at( nx, ny ) * dy - df;
                         B  = -_f_slopes.at( nx, ny + 1 ) * dy + df;
-
-
-                        // df = _f_vals[ nx ][ ny + 1 ] - _f_vals[ nx ][ ny ];
-                        // dy = _y_vals[ ny + 1 ] - _y_vals[ ny ];
-                        // X = ( y - _y_vals[ ny ] ) / dy;
-                        // A = _f_slopes[ nx ][ ny ] * dy - df;
-                        // B = -_f_slopes[ nx ][ ny + 1 ] * dy + df;
 
                         return 2.0 * ( B - 2.0 * A + ( A - B ) * 3.0 * X )
                              / std::pow( dy, 2 );
@@ -665,14 +516,11 @@ namespace NCPA {
 
                         df = this->f().at( nx, ny + 1 )
                            - this->f().at( nx, ny );
-                        // df = _f_vals[ nx ][ ny + 1 ] - _f_vals[ nx ][ ny ];
                         dy = _y_vals[ ny + 1 ] - _y_vals[ ny ];
 
                         X = ( y - _y_vals[ ny ] ) / dy;
                         A = _f_slopes.at( nx, ny ) * dy - df;
-                        // A = _f_slopes[ nx ][ ny ] * dy - df;
                         B = -_f_slopes.at( nx, ny + 1 ) * dy + df;
-                        // B = -_f_slopes[ nx ][ ny + 1 ] * dy + df;
 
                         return 6.0 * ( A - B ) / std::pow( dy, 3 );
                     }
@@ -681,9 +529,7 @@ namespace NCPA {
                         FloatType dx1, dx2, ai, bi, ci;
                         FloatType di;
                         FloatType *_x_vals = this->axes( 0 ).data();
-                        FloatType *_y_vals = this->axes( 1 ).data();
                         size_t _length_x   = this->axes( 0 ).size();
-                        size_t _length_y   = this->axes( 1 ).size();
 
                         bi = 2.0 / ( _x_vals[ 1 ] - _x_vals[ 0 ] );
                         ci = 1.0 / ( _x_vals[ 1 ] - _x_vals[ 0 ] );
@@ -693,7 +539,7 @@ namespace NCPA {
                         _new_c[ 0 ] = ci / bi;
                         _new_d[ 0 ] = di / bi;
 
-                        for (int nx = 1; nx < _length_x - 1; nx++) {
+                        for (size_t nx = 1; nx < _length_x - 1; nx++) {
                             dx1 = _x_vals[ nx ] - _x_vals[ nx - 1 ];
                             dx2 = _x_vals[ nx + 1 ] - _x_vals[ nx ];
 
@@ -731,52 +577,22 @@ namespace NCPA {
 
                         _node_slopes[ _length_x - 1 ]
                             = _new_d[ _length_x - 1 ];
-                        for (int nx = _length_x - 2; nx >= 0; nx--) {
+                        for (int nx = static_cast<int>( _length_x ) - 2;
+                             nx >= 0; nx--) {
                             _node_slopes[ nx ]
                                 = _new_d[ nx ]
                                 - _new_c[ nx ] * _node_slopes[ nx + 1 ];
                         }
                     }
 
-                    // size_t _length_x;              // Number of x nodes
-                    // size_t _length_y;              // Number of y nodes
-                    int _accel[ 2 ];  // Indices of x,y point
-
-                    // FloatType *_x_vals = nullptr;  // 1D array of x values
-                    // FloatType *_y_vals = nullptr;  // 1D array of y values
-                    // std::vector<FloatType> _x_vals {}, _y_vals {};
-
-                    // 2D array of f(x,y) values, f_vals(i,j) = f(x[i], y[j])
-                    // NCPA::arrays::SmartVector<FloatType> _f_vals;
-
-                    // Slopes used to generate natural cubic spline solution at
-                    // each x = constant node, describes f(x[i], y)
-                    NCPA::arrays::SmartVector<FloatType> _f_slopes;
-                    // FloatType **_f_vals
-                    //     = nullptr;  // 2D array of f(x,y) values,
-                    //                 // f_vals[i][j] = f(x[i], y[j])
-                    // FloatType **_f_slopes
-                    //     = nullptr;  // Slopes used to generate natural cubic
-                    //                 // spline solution at each x = constant
-                    //                 // node, describes f(x[i], y)
-
-                    // cache variables
-                    std::vector<FloatType>
-                        _new_c {},        // size() = _length_y - 1
-                        _new_d {},        // size() = _length_y
-                        _node_vals {},    // size() = _length_x
-                        _node_slopes {};  // size() = _length_x
-
-                    // FloatType *_new_c       = nullptr;    // size() =
-                    // _length_y - 1 FloatType *_new_d       = nullptr;    //
-                    // size() = _length_y FloatType *_node_vals   = nullptr; //
-                    // size() = _length_x FloatType *_node_slopes = nullptr; //
-                    // size() = _length_x
+                    int _accel[ 2 ] = { 0, 0 };
+                    NCPA::arrays::SmartArray<2, FloatType> _f_slopes;
+                    std::vector<FloatType> _new_c {}, _new_d {}, _node_vals {},
+                        _node_slopes {};
+                    bool _ready = false;
             };
-
-            // DEFINE_PURE_VIRTUAL_COMPLEX_VERSION_OF_INTERPOLATOR(
-            //     NaturalSpline2D, NCPA::interpolation::_spline_2d );
 
         }  // namespace LANL
     }  // namespace interpolation
 }  // namespace NCPA
+#endif

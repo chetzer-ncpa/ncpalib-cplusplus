@@ -38,219 +38,85 @@ https://github.com/LANL-Seismoacoustics/infraGA
 Modified for use in libncpa by Claus Hetzer, NCPA University of Mississippi,
 claus@olemiss.edu
 */
+
+/**
+ * @file Spline1D.hpp
+ * @brief Common base class for 1-D LANL InfraGA spline engines
+ *        (`LinearSpline1D`, `NaturalCubicSpline1D`).
+ */
 #pragma once
 
-#include "NCPA/arrays.hpp"
+#include "NCPA/extern.hpp"
+
+#if NCPA_ENABLE_LANL
+#  include "NCPA/arrays.hpp"
 #include "NCPA/cloneable.hpp"
-#include "NCPA/defines.hpp"
 #include "NCPA/interpolation/abstract_spline.hpp"
 #include "NCPA/interpolation/declarations.hpp"
-#include "NCPA/interpolation/lanl/declarations.hpp"
 #include "NCPA/interpolation/lanl/Common.hpp"
-// #include "NCPA/interpolation/types.hpp"
+#include "NCPA/interpolation/lanl/declarations.hpp"
 #include "NCPA/math.hpp"
 #include "NCPA/types.hpp"
 
-#include <cstring>
+#include <cstddef>
+#include <utility>
+#include <vector>
 
 namespace NCPA {
     namespace interpolation {
         namespace LANL {
             template<typename FloatType>
             class LANLSpline1D : public spline1d<FloatType> {
-                    typedef spline1d<FloatType> parent_t;
+                    using parent_t = spline1d<FloatType>;
 
                 public:
-                    using parent_t::eval_dddf;
-                    using parent_t::eval_ddf;
-                    using parent_t::eval_df;
-                    using parent_t::eval_f;
                     using parent_t::init;
 
-                    LANLSpline1D() :
-                        // _length { 0 },
-                        _accel { 0 },
-                        // _x_vals {},
-                        // _f_vals {},
-                        _slopes {} {}
+                    LANLSpline1D() : _accel { 0 }, _slopes {}, _ready { false } {}
 
-                    virtual ~LANLSpline1D() { this->clear(); }
+                    ~LANLSpline1D() override = default;
 
                     LANLSpline1D( const LANLSpline1D<FloatType>& other )
                         = default;
-                    //     :
-                    //     LANLSpline1D<FloatType>() {
-                    //     _length = other._length;
-                    //     _accel  = other._accel;
-                    //     if (other._x_vals != nullptr) {
-                    //         std::memcpy( _x_vals, other._x_vals,
-                    //                      _length * sizeof( FloatType ) );
-                    //     }
-                    //     if (other._f_vals != nullptr) {
-                    //         std::memcpy( _f_vals, other._f_vals,
-                    //                      _length * sizeof( FloatType ) );
-                    //     }
-                    //     if (other._slopes != nullptr) {
-                    //         std::memcpy( _slopes, other._slopes,
-                    //                      _length * sizeof( FloatType ) );
-                    //     }
-                    // }
 
                     LANLSpline1D(
                         LANLSpline1D<FloatType>&& source ) noexcept
+                        = default;
+
+                    LANLSpline1D& operator=( const LANLSpline1D& ) = default;
+                    LANLSpline1D& operator=( LANLSpline1D&& ) noexcept
                         = default;
 
                     friend void swap(
                         LANLSpline1D<FloatType>& a,
                         LANLSpline1D<FloatType>& b ) noexcept {
                         using std::swap;
-                        // swap( a._length, b._length );
+                        swap( static_cast<parent_t&>( a ),
+                              static_cast<parent_t&>( b ) );
                         swap( a._accel, b._accel );
-                        // swap( a._x_vals, b._x_vals );
-                        // swap( a._f_vals, b._f_vals );
                         swap( a._slopes, b._slopes );
+                        swap( a._ready, b._ready );
                     }
-
-                    // LANLSpline1D<FloatType>& operator=(
-                    //     LANLSpline1D<FloatType> other ) {
-                    //     swap( *this, other );
-                    //     return *this;
-                    // }
 
                     void clear() override {
-                        // this->axes(0).clear();
-                        // this->f().clear();
                         _slopes.clear();
-                        parent_t::clear();
-                        // if (_x_vals != nullptr) {
-                        //     delete[] _x_vals;
-                        //     _x_vals = nullptr;
-                        // }
-                        // if (_f_vals != nullptr) {
-                        //     delete[] _f_vals;
-                        //     _f_vals = nullptr;
-                        // }
-                        // if (_slopes != nullptr) {
-                        //     delete[] _slopes;
-                        //     _slopes = nullptr;
-                        // }
-                    }
-
-                    size_t dimensions() const override { return 1; }
-
-                    // void fill( const NCPA::arrays::SmartVector<FloatType>&
-                    // x,
-                    //            const NCPA::arrays::SmartVector<FloatType>& f
-                    //            )
-                    //     override {
-                    //     if (x.rank() != this->dimensions()
-                    //         || f.rank() != this->dimensions()) {
-                    //         throw DimensionsDoNotMatch(
-                    //             "fill() expected vectors of rank 1" );
-                    //     }
-                    //     this->fill( x.flatten(), f.flatten() );
-                    // }
-
-                    // void fill( const std::vector<FloatType>& x,
-                    //            const std::vector<FloatType>& f ) override {
-                    //     if (x.size() != f.size()) {
-                    //         throw InputSizesDoNotMatch(
-                    //             "fill() expects input vectors of equal size"
-                    //             );
-                    //     }
-                    //     _x_vals = x;
-                    //     _f_vals = f;
-                    //     _slopes.resize( x.size(), 0 );
-                    //     // if (!_initialized() || _length != x.size()) {
-                    //     //     init( x.size() );
-                    //     // }
-                    //     // std::memcpy( _x_vals, x.data(),
-                    //     //              x.size() * sizeof( FloatType ) );
-                    //     // std::memcpy( _f_vals, f.data(),
-                    //     //              f.size() * sizeof( FloatType ) );
-                    // }
-
-                    // virtual void fill( size_t N, const FloatType *x,
-                    //                    const FloatType *f ) override {
-                    //     if (!_initialized() || _length != N) {
-                    //         init( N );
-                    //     }
-                    //     std::memcpy( _x_vals, x, N * sizeof( FloatType ) );
-                    //     std::memcpy( _f_vals, f, N * sizeof( FloatType ) );
-                    // }
-
-                    // virtual void fill(
-                    //     const std::vector<FloatType>& x,
-                    //     const std::vector<FloatType>& f ) override {
-                    //     size_t N = x.size();
-                    //     if (N != f.size()) {
-                    //         throw std::invalid_argument(
-                    //             "Vectors must be same size" );
-                    //     }
-                    //     fill( N, &x[ 0 ], &f[ 0 ] );
-                    // }
-
-                    virtual void init( std::vector<size_t> N ) override {
-                        clear();
-                        this->_check_dimensions( N );
-                        // _length = N.front();
                         _accel = 0;
-                        // this->axes(0).clear();
-                        // this->f().clear();
-                        _slopes.clear();
-                        _slopes.resize(N.front());
-                        parent_t::init(N);
-                        // this->axes(0).resize( N.front(), 0 );
-                        // this->f().resize( N.front(), 0 );
-                        // _slopes.resize( N.front(), 0 );
-                        // _x_vals = NCPA::arrays::zeros<FloatType>( N.front()
-                        // ); _f_vals = NCPA::arrays::zeros<FloatType>(
-                        // N.front() ); _slopes =
-                        // NCPA::arrays::zeros<FloatType>( N.front() );
+                        _ready = false;
+                        parent_t::clear();
                     }
 
-                    // std::vector<std::pair<FloatType, FloatType>> limits()
-                    //     const override {
-                    //     return std::vector<std::pair<FloatType, FloatType>>
-                    //     {
-                    //         this->axes(0).size() >= 2
-                    //             ? std::make_pair( this->axes(0).front(),
-                    //                               this->axes(0).back() )
-                    //             : std::make_pair<FloatType, FloatType>( 0.0,
-                    //                                                     0.0
-                    //                                                     )
-                    //         // this->_get_x_vals()[ 0 ],
-                    //         // this->_get_x_vals()[ _get_length() - 1 ]
-
-                    //     };
-                    //     // (
-                    //     //     { this->_get_x_vals()[ 0 ],
-                    //     //       this->_get_x_vals()[ _get_length() - 1 ] }
-                    //     );
-                    // }
-
-                    // virtual const std::vector<FloatType> source_x()
-                    //     const override {
-                    //     return std::vector<FloatType>( _x_vals,
-                    //                                    _x_vals + _length );
-                    // }
-
-                    // virtual const std::vector<FloatType> source_f()
-                    //     const override {
-                    //     return std::vector<FloatType>( _f_vals,
-                    //                                  _f_vals + _length );
-                    // }
+                    void init( std::vector<size_t> N ) override {
+                        this->_check_dimensions( N );
+                        clear();
+                        _accel = 0;
+                        _slopes.resize( N.front(), FloatType { 0 } );
+                        parent_t::init( std::move( N ) );
+                    }
 
                 protected:
-                    size_t _get_length() {
+                    size_t _get_length() const {
                         return this->axes( 0 ).size();
-                        // return _length;
                     }
-
-                    // const size_t& _get_length() const {
-                    //     return this->axes(0).size();
-                    //     // return _length;
-                    // }
 
                     int& _get_accel() { return _accel; }
 
@@ -277,33 +143,20 @@ namespace NCPA {
                     bool _initialized() const {
                         return !( this->axes( 0 ).empty() || this->f().empty()
                                   || _slopes.empty() );
-                        // return ( _length > 0 && _x_vals != nullptr
-                        //          && _f_vals != nullptr && _slopes != nullptr
-                        //          );
                     }
 
-                    // size_t _length;  // Number of base points
-                    int _accel;  // Index of previous table look up;
-                                 // used to increase spline speed
+                    void _make_ready() {
+                        if (!_ready) {
+                            this->ready();
+                        }
+                    }
 
-                    // std::vector<FloatType> _x_vals;
-                    // std::vector<FloatType> _f_vals;
+                    int _accel = 0;
                     std::vector<FloatType> _slopes;
-
-
-                    // FloatType *_x_vals = nullptr;  // 1D array of x values
-                    // FloatType *_f_vals = nullptr;  // 1D array of f(x)
-                    // values,
-                    //                                // f_vals[i] = f(x[i])
-                    // FloatType *_slopes
-                    //     = nullptr;                 // Slopes used to
-                    //     generate
-                    //                 // natural cubic spline solution
+                    bool _ready = false;
             };
-
-            // DEFINE_PURE_VIRTUAL_COMPLEX_VERSION_OF_INTERPOLATOR(
-            //     LANLSpline1D, NCPA::interpolation::_spline_1d );
 
         }  // namespace LANL
     }  // namespace interpolation
 }  // namespace NCPA
+#endif

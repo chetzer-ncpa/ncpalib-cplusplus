@@ -1,12 +1,12 @@
 #pragma once
 
-#ifndef NCPA_INTERPOLATION_IGNORE_GSL
-#  include "NCPA/interpolation/defines.hpp"
+#include "NCPA/extern.hpp"
 
-#  ifdef NCPA_INTERPOLATION_GSL_INTERPOLATION_AVAILABLE
-#    include "gsl/gsl_interp.h"
-#    include "gsl/gsl_spline.h"
-#    include "NCPA/interpolation/declarations.hpp"
+#if NCPA_ENABLE_GSL
+#  include "gsl/gsl_interp.h"
+#  include "gsl/gsl_spline.h"
+#  include "NCPA/interpolation/declarations.hpp"
+#  include "NCPA/interpolation/defines.hpp"
 
 namespace NCPA {
     namespace interpolation {
@@ -17,5 +17,4 @@ namespace NCPA {
         }
     }  // namespace interpolation
 }  // namespace NCPA
-#  endif
 #endif

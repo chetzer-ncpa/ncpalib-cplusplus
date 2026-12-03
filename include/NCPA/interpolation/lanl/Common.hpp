@@ -42,7 +42,10 @@ claus@olemiss.edu
 
 #pragma once
 
-#include "NCPA/arrays.hpp"
+#include "NCPA/extern.hpp"
+
+#if NCPA_ENABLE_LANL
+#  include "NCPA/arrays.hpp"
 #include "NCPA/defines.hpp"
 #include "NCPA/interpolation/abstract_spline_1d.hpp"
 #include "NCPA/interpolation/defines.hpp"
@@ -172,3 +175,4 @@ namespace NCPA {
 template<typename T>
 constexpr NCPA::interpolation::LANL::bicubic_conversion_matrix_t<T> 
 NCPA::interpolation::LANL::constants<T>::bicubic_conversion_matrix;
+#endif

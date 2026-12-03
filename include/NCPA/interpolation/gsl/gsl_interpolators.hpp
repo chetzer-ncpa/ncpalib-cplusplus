@@ -1,10 +1,10 @@
 #pragma once
 
-#ifndef NCPA_INTERPOLATION_IGNORE_GSL
+#include "NCPA/extern.hpp"
+
+#if NCPA_ENABLE_GSL
 
 #  include "NCPA/interpolation/defines.hpp"
-
-#  ifdef NCPA_INTERPOLATION_GSL_INTERPOLATION_AVAILABLE
 
 #    include "gsl/gsl_interp.h"
 #    include "gsl/gsl_spline.h"
@@ -162,12 +162,10 @@ namespace NCPA {
                         } else if (_interptype == gsl_interp_akima_periodic) {
                             return interpolator_1d_type_t::GSL_AKIMA_PERIODIC;
                         } 
-#ifdef NCPA_INTERPOLATION_GSL_STEFFEN_SPLINE_AVAILABLE
-#if NCPA_INTERPOLATION_GSL_STEFFEN_SPLINE_AVAILABLE
+#if NCPA_ENABLE_GSL_STEFFEN
                         else if (_interptype == gsl_interp_steffen) {
                             return interpolator_1d_type_t::GSL_STEFFEN;
                         }
-#endif
 #endif
                         throw std::range_error( "Unknown or unimplemented interpolator" );
                     } 
@@ -295,7 +293,5 @@ static void swap( NCPA::interpolation::GSL::gsl_spline_1d<T, U>& a,
     swap( a._x, b._x );
     swap( a._f, b._f );
 }
-
-#  endif
 
 #endif

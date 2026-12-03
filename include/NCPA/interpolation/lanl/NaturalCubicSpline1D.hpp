@@ -39,64 +39,60 @@ Modified for use in libncpa by Claus Hetzer, NCPA University of Mississippi,
 claus@olemiss.edu
 */
 
-
+/**
+ * @file NaturalCubicSpline1D.hpp
+ * @brief 1-D natural cubic spline engine (LANL InfraGA algorithm).
+ */
 #pragma once
 
-#include "NCPA/arrays.hpp"
+#include "NCPA/extern.hpp"
+
+#if NCPA_ENABLE_LANL
+#  include "NCPA/arrays.hpp"
 #include "NCPA/cloneable.hpp"
-#include "NCPA/defines.hpp"
 #include "NCPA/interpolation/abstract_spline.hpp"
 #include "NCPA/interpolation/declarations.hpp"
-#include "NCPA/interpolation/lanl/declarations.hpp"
 #include "NCPA/interpolation/lanl/Common.hpp"
+#include "NCPA/interpolation/lanl/declarations.hpp"
 #include "NCPA/interpolation/lanl/Spline1D.hpp"
-// #include "NCPA/interpolation/types.hpp"
 #include "NCPA/math.hpp"
 #include "NCPA/types.hpp"
 
-// template<typename T, typename U>
-// static void swap(
-//     NCPA::interpolation::LANL::NaturalCubicSpline1D<T, U>& a,
-//     NCPA::interpolation::LANL::NaturalCubicSpline1D<T, U>& b ) noexcept;
+#include <cmath>
+#include <cstddef>
+#include <utility>
+#include <vector>
 
 namespace NCPA {
     namespace interpolation {
         namespace LANL {
-            // DECLARE_GENERIC_INTERPOLATOR_TEMPLATE( NaturalCubicSpline1D,
-            //                                        LANLSpline1D );
-
             template<typename FloatType>
             class NaturalCubicSpline1D
-                : public Cloneable<NaturalCubicSpline1D<FloatType>,
-                                   LANLSpline1D<FloatType>> {
-                    typedef Cloneable<NaturalCubicSpline1D<FloatType>,
-                                      LANLSpline1D<FloatType>>
-                        parent_t;
+                : public NCPA::Cloneable<NaturalCubicSpline1D<FloatType>,
+                                         LANLSpline1D<FloatType>> {
+                    using parent_t
+                        = NCPA::Cloneable<NaturalCubicSpline1D<FloatType>,
+                                          LANLSpline1D<FloatType>>;
 
                 public:
-                using parent_t::eval_f;
-                using parent_t::eval_df;
-                using parent_t::eval_ddf;
-                using parent_t::eval_dddf;
-                using parent_t::init;
+                    using parent_t::init;
+
                     NaturalCubicSpline1D()          = default;
-                    virtual ~NaturalCubicSpline1D() = default;
+                    ~NaturalCubicSpline1D() override = default;
                     NaturalCubicSpline1D(
                         const NaturalCubicSpline1D<FloatType>& other )
                         = default;
 
                     NaturalCubicSpline1D(
                         NaturalCubicSpline1D<FloatType>&& source ) noexcept
-                        :
-                        NaturalCubicSpline1D<FloatType>() {
-                        swap( *this, source );
-                    }
+                        = default;
 
                     friend void swap(
                         NaturalCubicSpline1D<FloatType>& a,
                         NaturalCubicSpline1D<FloatType>& b ) noexcept {
-                        swap( dynamic_cast<parent_t&>( a ),
-                              dynamic_cast<parent_t&>( b ) );
+                        using std::swap;
+                        swap( static_cast<LANLSpline1D<FloatType>&>( a ),
+                              static_cast<LANLSpline1D<FloatType>&>( b ) );
                     }
 
                     NaturalCubicSpline1D<FloatType>& operator=(
@@ -105,15 +101,21 @@ namespace NCPA {
                         return *this;
                     }
 
-                    virtual void ready() override {
+                    void ready() override {
+                        const size_t n = this->_get_length();
+                        if (n < 2) {
+                            throw InterpolatorNotReady(
+                                "NaturalCubicSpline1D requires at least 2 "
+                                "points" );
+                        }
                         FloatType *_f_vals = this->_get_f_vals();
                         FloatType *_x_vals = this->_get_x_vals();
                         FloatType *_slopes = this->_get_slopes();
 
                         FloatType ai, bi, ci;
                         FloatType di;
-                        FloatType new_c[ this->_get_length() - 1 ];
-                        FloatType new_d[ this->_get_length() ];
+                        std::vector<FloatType> new_c( n - 1 );
+                        std::vector<FloatType> new_d( n );
 
                         bi = 2.0 / ( _x_vals[ 1 ] - _x_vals[ 0 ] );
                         ci = 1.0 / ( _x_vals[ 1 ] - _x_vals[ 0 ] );
@@ -123,7 +125,7 @@ namespace NCPA {
                         new_c[ 0 ] = ci / bi;
                         new_d[ 0 ] = di / bi;
 
-                        for (size_t i = 1; i < this->_get_length() - 1; i++) {
+                        for (size_t i = 1; i < n - 1; i++) {
                             FloatType dx1 = _x_vals[ i ] - _x_vals[ i - 1 ],
                                       dx2 = _x_vals[ i + 1 ] - _x_vals[ i ];
 
@@ -141,37 +143,29 @@ namespace NCPA {
                                        / ( bi - new_c[ i - 1 ] * ai );
                         }
 
-                        ai = 1.0
-                           / ( _x_vals[ this->_get_length() - 1 ]
-                               - _x_vals[ this->_get_length() - 2 ] );
-                        bi = 2.0
-                           / ( _x_vals[ this->_get_length() - 1 ]
-                               - _x_vals[ this->_get_length() - 2 ] );
-                        di = 3.0
-                           * ( _f_vals[ this->_get_length() - 1 ]
-                               - _f_vals[ this->_get_length() - 2 ] )
-                           / std::pow(
-                                 _x_vals[ this->_get_length() - 1 ]
-                                     - _x_vals[ this->_get_length() - 2 ],
-                                 2 );
+                        ai = 1.0 / ( _x_vals[ n - 1 ] - _x_vals[ n - 2 ] );
+                        bi = 2.0 / ( _x_vals[ n - 1 ] - _x_vals[ n - 2 ] );
+                        di = 3.0 * ( _f_vals[ n - 1 ] - _f_vals[ n - 2 ] )
+                           / std::pow( _x_vals[ n - 1 ] - _x_vals[ n - 2 ], 2 );
 
-                        new_d[ this->_get_length() - 1 ]
-                            = ( di - new_d[ this->_get_length() - 2 ] * ai )
-                            / ( bi - new_c[ this->_get_length() - 2 ] * ai );
+                        new_d[ n - 1 ] = ( di - new_d[ n - 2 ] * ai )
+                                       / ( bi - new_c[ n - 2 ] * ai );
 
-                        _slopes[ this->_get_length() - 1 ]
-                            = new_d[ this->_get_length() - 1 ];
-                        for (int i = this->_get_length() - 2; i > -1; i--) {
+                        _slopes[ n - 1 ] = new_d[ n - 1 ];
+                        for (int i = static_cast<int>( n ) - 2; i > -1; i--) {
                             _slopes[ i ]
                                 = new_d[ i ] - new_c[ i ] * _slopes[ i + 1 ];
                         }
-                        _ready = true;
+                        this->_ready = true;
                     }
 
-                    FloatType eval_f(
-                        const std::vector<FloatType>& x ) override {
-                        this->_check_dimensions( x );
-                        _make_ready();
+                    interpolator_type_t interptype() const override {
+                        return interpolator_type_t::LANL_CUBIC;
+                    }
+
+                protected:
+                    FloatType _eval_f( const FloatType *x ) override {
+                        this->_make_ready();
                         FloatType *_f_vals = this->_get_f_vals();
                         FloatType *_x_vals = this->_get_x_vals();
                         FloatType *_slopes = this->_get_slopes();
@@ -179,12 +173,11 @@ namespace NCPA {
                         FloatType dx, X;
                         FloatType df, A, B;
 
-                        k = find_segment( x.front(), _x_vals,
-                                          this->_get_length(),
+                        k = find_segment( x[ 0 ], _x_vals, this->_get_length(),
                                           this->_get_accel() );
 
                         dx = _x_vals[ k + 1 ] - _x_vals[ k ];
-                        X  = ( x.front() - _x_vals[ k ] ) / dx;
+                        X  = ( x[ 0 ] - _x_vals[ k ] ) / dx;
 
                         df = _f_vals[ k + 1 ] - _f_vals[ k ];
                         A  = _slopes[ k ] * dx - df;
@@ -197,11 +190,8 @@ namespace NCPA {
                                              * ( A * ( 1.0 - X ) + B * X ) );
                     }
 
-                    FloatType eval_df( const std::vector<FloatType>& x,
-                                       size_t wrt ) override {
-                        this->_check_dimensions( x );
-                        this->_check_wrt( wrt );
-                        _make_ready();
+                    FloatType _eval_df( const FloatType *x, size_t ) override {
+                        this->_make_ready();
                         FloatType *_f_vals = this->_get_f_vals();
                         FloatType *_x_vals = this->_get_x_vals();
                         FloatType *_slopes = this->_get_slopes();
@@ -209,12 +199,11 @@ namespace NCPA {
                         FloatType dx, X;
                         FloatType df, A, B;
 
-                        k = find_segment( x.front(), _x_vals,
-                                          this->_get_length(),
+                        k = find_segment( x[ 0 ], _x_vals, this->_get_length(),
                                           this->_get_accel() );
 
                         dx = _x_vals[ k + 1 ] - _x_vals[ k ];
-                        X  = ( x.front() - _x_vals[ k ] ) / dx;
+                        X  = ( x[ 0 ] - _x_vals[ k ] ) / dx;
 
                         df = _f_vals[ k + 1 ] - _f_vals[ k ];
                         A  = _slopes[ k ] * dx - df;
@@ -226,12 +215,9 @@ namespace NCPA {
                              + X * ( 1.0 - X ) * ( B - A ) / dx;
                     }
 
-                    FloatType eval_ddf( const std::vector<double>& x,
-                                        size_t wrt1, size_t wrt2 ) override {
-                        this->_check_dimensions( x );
-                        this->_check_wrt( wrt1 );
-                        this->_check_wrt( wrt2 );
-                        _make_ready();
+                    FloatType _eval_ddf( const FloatType *x, size_t,
+                                         size_t ) override {
+                        this->_make_ready();
                         FloatType *_f_vals = this->_get_f_vals();
                         FloatType *_x_vals = this->_get_x_vals();
                         FloatType *_slopes = this->_get_slopes();
@@ -239,12 +225,11 @@ namespace NCPA {
                         FloatType dx, X;
                         FloatType df, A, B;
 
-                        k = find_segment( x.front(), _x_vals,
-                                          this->_get_length(),
+                        k = find_segment( x[ 0 ], _x_vals, this->_get_length(),
                                           this->_get_accel() );
 
                         dx = _x_vals[ k + 1 ] - _x_vals[ k ];
-                        X  = ( x.front() - _x_vals[ k ] ) / dx;
+                        X  = ( x[ 0 ] - _x_vals[ k ] ) / dx;
 
                         df = _f_vals[ k + 1 ] - _f_vals[ k ];
                         A  = _slopes[ k ] * dx - df;
@@ -254,14 +239,9 @@ namespace NCPA {
                              / std::pow( dx, 2 );
                     }
 
-                    FloatType eval_dddf( const std::vector<double>& x,
-                                         size_t wrt1, size_t wrt2,
-                                         size_t wrt3 ) override {
-                        this->_check_dimensions( x );
-                        this->_check_wrt( wrt1 );
-                        this->_check_wrt( wrt2 );
-                        this->_check_wrt( wrt3 );
-                        _make_ready();
+                    FloatType _eval_dddf( const FloatType *x, size_t, size_t,
+                                          size_t ) override {
+                        this->_make_ready();
                         FloatType *_f_vals = this->_get_f_vals();
                         FloatType *_x_vals = this->_get_x_vals();
                         FloatType *_slopes = this->_get_slopes();
@@ -269,12 +249,11 @@ namespace NCPA {
                         FloatType dx, X;
                         FloatType df, A, B;
 
-                        k = find_segment( x.front(), _x_vals,
-                                          this->_get_length(),
+                        k = find_segment( x[ 0 ], _x_vals, this->_get_length(),
                                           this->_get_accel() );
 
                         dx = _x_vals[ k + 1 ] - _x_vals[ k ];
-                        X  = ( x.front() - _x_vals[ k ] ) / dx;
+                        X  = ( x[ 0 ] - _x_vals[ k ] ) / dx;
 
                         df = _f_vals[ k + 1 ] - _f_vals[ k ];
                         A  = _slopes[ k ] * dx - df;
@@ -282,38 +261,8 @@ namespace NCPA {
 
                         return 6.0 * ( A - B ) / std::pow( dx, 3 );
                     }
-
-                    virtual interpolator_type_t interptype()
-                        const override {
-                        return interpolator_type_t::LANL_CUBIC;
-                    }
-
-                protected:
-                    bool _ready = false;
-
-                    void _make_ready() {
-                        if (!_ready) {
-                            this->ready();
-                        }
-                    }
             };
-
-            // DEFINE_COMPLEX_VERSION_OF_INTERPOLATOR( NaturalCubicSpline1D,
-            //                                         LANLSpline1D );
-
-
         }  // namespace LANL
     }  // namespace interpolation
 }  // namespace NCPA
-
-// template<typename T, typename U>
-// static void swap(
-//     NCPA::interpolation::LANL::NaturalCubicSpline1D<T, U>& a,
-//     NCPA::interpolation::LANL::NaturalCubicSpline1D<T, U>& b ) noexcept {
-//     ::swap(
-//         dynamic_cast<
-//             NCPA::interpolation::LANL::NaturalCubicSpline1D<T, U>&>( a ),
-//         dynamic_cast<
-//             NCPA::interpolation::LANL::NaturalCubicSpline1D<T, U>&>( b )
-//             );
-// }
+#endif

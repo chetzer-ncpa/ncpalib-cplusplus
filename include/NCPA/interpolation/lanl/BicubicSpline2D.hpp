@@ -39,11 +39,17 @@ Modified for use in libncpa by Claus Hetzer, NCPA University of Mississippi,
 claus@olemiss.edu
 */
 
-
+/**
+ * @file BicubicSpline2D.hpp
+ * @brief 2-D bicubic spline engine (LANL InfraGA algorithm).
+ */
 #pragma once
 
-#include "NCPA/arrays.hpp"
-#include "NCPA/defines.hpp"
+#include "NCPA/extern.hpp"
+
+#if NCPA_ENABLE_LANL
+#  include "NCPA/arrays.hpp"
+#include "NCPA/cloneable.hpp"
 #include "NCPA/exceptions.hpp"
 #include "NCPA/interpolation/abstract_spline.hpp"
 #include "NCPA/interpolation/declarations.hpp"
@@ -53,62 +59,36 @@ claus@olemiss.edu
 #include "NCPA/math.hpp"
 #include "NCPA/types.hpp"
 
+#include <algorithm>
 #include <array>
+#include <cmath>
+#include <cstddef>
+#include <stdexcept>
+#include <utility>
+#include <vector>
 
 namespace NCPA {
     namespace interpolation {
         namespace LANL {
 
-            /**
-             * 2D INTERPOLATORS
-             */
-            // DECLARE_GENERIC_INTERPOLATOR_TEMPLATE(
-            //     BicubicSpline2D, NCPA::interpolation::_spline_2d );
-
             template<typename FloatType>
             class BicubicSpline2D
-                : public Cloneable<BicubicSpline2D<FloatType>,
-                                   spline2d<FloatType>> {
-                    using parent_t = Cloneable<BicubicSpline2D<FloatType>,
-                                               spline2d<FloatType>>;
-                    using clone_t  = spline2d<FloatType>;
+                : public NCPA::Cloneable<BicubicSpline2D<FloatType>,
+                                         spline2d<FloatType>> {
+                    using parent_t
+                        = NCPA::Cloneable<BicubicSpline2D<FloatType>,
+                                          spline2d<FloatType>>;
+                    using clone_t = spline2d<FloatType>;
 
                 public:
                     using clone_t::init;
+
                     BicubicSpline2D() = default;
 
-                    virtual ~BicubicSpline2D() { this->clear(); }
+                    ~BicubicSpline2D() override = default;
 
                     BicubicSpline2D( const BicubicSpline2D<FloatType>& other )
                         = default;
-                    //     :
-                    //     parent_t(
-                    //         other ) {
-                    //     // _length_x   = other._length_x;
-                    //     // _length_y   = other._length_y;
-                    //     _accel[ 0 ] = other._accel[ 0 ];
-                    //     _accel[ 1 ] = other._accel[ 1 ];
-                    //     NCPA::arrays::copy( other._x_vals, _length_x,
-                    //                         _x_vals );
-                    //     NCPA::arrays::copy( other._y_vals, _length_y,
-                    //                         _y_vals );
-                    //     NCPA::arrays::copy( other._f_vals, _length_x,
-                    //                         _length_y, _f_vals );
-                    //     NCPA::arrays::copy( other._dfdx_vals, _length_x,
-                    //                         _length_y, _dfdx_vals );
-                    //     NCPA::arrays::copy( other._dfdy_vals, _length_x,
-                    //                         _length_y, _dfdy_vals );
-                    //     for (size_t i = 0; i < 4; i++) {
-                    //         for (size_t j = 0; j < 4; j++) {
-                    //             _dfdx_coeffs[ i ][ j ]
-                    //                 = other._dfdx_coeffs[ i ][ j ];
-                    //             _dfdy_coeffs[ i ][ j ]
-                    //                 = other._dfdy_coeffs[ i ][ j ];
-                    //             _f_coeffs[ i ][ j ]
-                    //                 = other._f_coeffs[ i ][ j ];
-                    //         }
-                    //     }
-                    // }
 
                     BicubicSpline2D(
                         BicubicSpline2D<FloatType>&& source ) noexcept
@@ -118,19 +98,15 @@ namespace NCPA {
                         BicubicSpline2D<FloatType>& a,
                         BicubicSpline2D<FloatType>& b ) noexcept {
                         using std::swap;
-                        swap( dynamic_cast<parent_t&>( a ),
-                              dynamic_cast<parent_t&>( b ) );
-                        // swap( a._length_x, b._length_x );
-                        // swap( a._length_y, b._length_y );
+                        swap( static_cast<clone_t&>( a ),
+                              static_cast<clone_t&>( b ) );
                         swap( a._accel, b._accel );
-                        // swap( a._x_vals, b._x_vals );
-                        // swap( a._y_vals, b._y_vals );
-                        // swap( a._f_vals, b._f_vals );
                         swap( a._dfdx_vals, b._dfdx_vals );
                         swap( a._dfdy_vals, b._dfdy_vals );
                         swap( a._f_coeffs, b._f_coeffs );
                         swap( a._dfdx_coeffs, b._dfdx_coeffs );
                         swap( a._dfdy_coeffs, b._dfdy_coeffs );
+                        swap( a._coeffs_valid, b._coeffs_valid );
                     }
 
                     BicubicSpline2D<FloatType>& operator=(
@@ -139,135 +115,77 @@ namespace NCPA {
                         return *this;
                     }
 
-                    virtual void init( std::vector<size_t> dims ) override {
+                    void init( std::vector<size_t> dims ) override {
                         this->_check_dimensions( dims );
                         size_t nx = dims.at( 0 );
                         size_t ny = dims.at( 1 );
                         this->clear();
                         clone_t::init( { nx, ny } );
-                        // _length_x   = nx;
-                        _accel[ 0 ] = 0;
-                        // _length_y   = ny;
-                        _accel[ 1 ] = 0;
-                        // _x_vals = NCPA::arrays::zeros<FloatType>( _length_x
-                        // ); _y_vals = NCPA::arrays::zeros<FloatType>(
-                        // _length_y ); _f_vals =
-                        // NCPA::arrays::zeros<FloatType>( _length_x,
-                        //                                         _length_y );
-                        _dfdx_vals.clear();
-                        _dfdy_vals.clear();
+                        _accel[ 0 ]   = 0;
+                        _accel[ 1 ]   = 0;
+                        _coeffs_valid = false;
                         if (nx > 0 && ny > 0) {
                             _dfdx_vals.resize( nx, ny );
                             _dfdy_vals.resize( nx, ny );
                         }
-
-                        // _dfdx_vals = NCPA::arrays::zeros<FloatType>(
-                        // _length_x,
-                        //                                            _length_y
-                        //                                            );
-                        // _dfdy_vals = NCPA::arrays::zeros<FloatType>(
-                        // _length_x,
-                        //                                            _length_y
-                        //                                            );
                     }
 
                     interpolator_type_t interptype() const override {
-                        return NCPA::interpolation::interpolator_type_t::
-                            LANL_BICUBIC_2D;
+                        return interpolator_type_t::LANL_BICUBIC_2D;
                     }
 
-                    // virtual void fill( size_t N1, size_t N2,
-                    //                    const FloatType *x1,
-                    //                    const FloatType *x2,
-                    //                    const FloatType **f ) override {
-                    //     if (!_initialized() || _length_x != N1
-                    //         || _length_y != N2) {
-                    //         init( N1, N2 );
-                    //     }
-                    //     std::memcpy( _x_vals, x1, N1 * sizeof( FloatType )
-                    //     ); std::memcpy( _y_vals, x2, N2 * sizeof( FloatType
-                    //     ) ); for (size_t i = 0; i < N1; ++i) {
-                    //         std::memcpy( _f_vals[ i ], f[ i ],
-                    //                      N2 * sizeof( FloatType ) );
-                    //     }
-                    // }
-
-                    // virtual void fill(
-                    //     const std::vector<FloatType>& x1,
-                    //     const std::vector<FloatType>& x2,
-                    //     const NCPA::arrays::vector2d_t<FloatType>& f )
-                    //     override { size_t N1 = x1.size(), N2 = x2.size(); if
-                    //     (N1 != f.size()) {
-                    //         throw std::invalid_argument(
-                    //             "Vectors must be same size" );
-                    //     }
-                    //     if (!_initialized() || _length_x != N1
-                    //         || _length_y != N2) {
-                    //         init( N1, N2 );
-                    //     }
-                    //     std::memcpy( _x_vals, &x1[ 0 ],
-                    //                  N1 * sizeof( FloatType ) );
-                    //     std::memcpy( _y_vals, &x2[ 0 ],
-                    //                  N2 * sizeof( FloatType ) );
-                    //     for (size_t i = 0; i < N1; ++i) {
-                    //         std::memcpy( _f_vals[ i ], &f[ i ][ 0 ],
-                    //                      N2 * sizeof( FloatType ) );
-                    //     }
-                    // }
-
-                    virtual void clear() override {
-                        parent_t::clear();
+                    void clear() override {
+                        clone_t::clear();
                         _dfdx_vals.clear();
                         _dfdy_vals.clear();
-                        _accel[ 0 ] = 0;
-                        _accel[ 1 ] = 0;
+                        _accel[ 0 ]   = 0;
+                        _accel[ 1 ]   = 0;
+                        _coeffs_valid = false;
                         for (size_t i = 0; i < 4; ++i) {
                             for (size_t j = 0; j < 4; ++j) {
-                                _dfdx_coeffs[ i ][ j ] = 0;
-                                _dfdy_coeffs[ i ][ j ] = 0;
-                                _f_coeffs[ i ][ j ]    = 0;
+                                _dfdx_coeffs[ i ][ j ] = FloatType { 0 };
+                                _dfdy_coeffs[ i ][ j ] = FloatType { 0 };
+                                _f_coeffs[ i ][ j ]    = FloatType { 0 };
                             }
                         }
                     }
 
                     void ready() override {
-                        _update_spline_coeffs( _accel[ 0 ], _accel[ 1 ] );
+                        if (this->axes( 0 ).size() < 2
+                            || this->axes( 1 ).size() < 2) {
+                            throw InterpolatorNotReady(
+                                "BicubicSpline2D requires at least 2 points "
+                                "per axis" );
+                        }
+                        _update_spline_coeffs(
+                            static_cast<size_t>( _accel[ 0 ] ),
+                            static_cast<size_t>( _accel[ 1 ] ) );
                     }
 
-                    FloatType eval_f(
-                        const std::vector<FloatType>& x ) override {
-                        this->_check_dimensions( x );
-                        return this->eval_f( x.at( 0 ), x.at( 1 ) );
+                protected:
+                    FloatType _eval_f( const FloatType *coords ) override {
+                        return _eval_f_2d( coords[ 0 ], coords[ 1 ] );
                     }
 
-                    FloatType eval_df( const std::vector<FloatType>& x,
-                                       size_t wrt ) override {
-                        this->_check_dimensions( x );
-                        this->_check_wrt( wrt );
-                        return this->eval_df( x.at( 0 ), x.at( 1 ), wrt );
+                    FloatType _eval_df( const FloatType *coords,
+                                        size_t wrt ) override {
+                        return _eval_df_2d( coords[ 0 ], coords[ 1 ], wrt );
                     }
 
-                    FloatType eval_ddf( const std::vector<FloatType>& x,
-                                        size_t wrt1, size_t wrt2 ) override {
-                        this->_check_dimensions( x );
-                        this->_check_wrt( wrt1 );
-                        this->_check_wrt( wrt2 );
-                        return this->eval_ddf( x.at( 0 ), x.at( 1 ), wrt1,
-                                               wrt2 );
+                    FloatType _eval_ddf( const FloatType *coords, size_t wrt1,
+                                         size_t wrt2 ) override {
+                        return _eval_ddf_2d( coords[ 0 ], coords[ 1 ], wrt1,
+                                             wrt2 );
                     }
 
-                    FloatType eval_dddf( const std::vector<FloatType>& x,
-                                         size_t wrt1, size_t wrt2,
-                                         size_t wrt3 ) override {
-                        this->_check_dimensions( x );
-                        this->_check_wrt( wrt1 );
-                        this->_check_wrt( wrt2 );
-                        this->_check_wrt( wrt3 );
-                        return this->eval_dddf( x.at( 0 ), x.at( 1 ), wrt1,
-                                                wrt2, wrt3 );
+                    FloatType _eval_dddf( const FloatType *, size_t, size_t,
+                                          size_t ) override {
+                        throw UnsupportedDerivative(
+                            "3rd derivatives not defined for bicubic "
+                            "interpolators." );
                     }
 
-                    FloatType eval_f( FloatType x, FloatType y ) {
+                    FloatType _eval_f_2d( FloatType x, FloatType y ) {
                         size_t nx, ny;
                         FloatType x_scaled, y_scaled;
                         FloatType result;
@@ -276,15 +194,15 @@ namespace NCPA {
                         size_t _length_x   = this->axes( 0 ).size();
                         size_t _length_y   = this->axes( 1 ).size();
 
-                        if (!_same_cell( x, y )) {
+                        if (!_coeffs_valid || !_same_cell( x, y )) {
                             nx = find_segment( x, _x_vals, _length_x,
                                                _accel[ 0 ] );
                             ny = find_segment( y, _y_vals, _length_y,
                                                _accel[ 1 ] );
                             _update_spline_coeffs( nx, ny );
                         } else {
-                            nx = _accel[ 0 ];
-                            ny = _accel[ 1 ];
+                            nx = static_cast<size_t>( _accel[ 0 ] );
+                            ny = static_cast<size_t>( _accel[ 1 ] );
                         }
 
                         x_scaled = ( x - _x_vals[ nx ] )
@@ -303,7 +221,8 @@ namespace NCPA {
                         return result;
                     }
 
-                    FloatType eval_df( FloatType x, FloatType y, size_t n ) {
+                    FloatType _eval_df_2d( FloatType x, FloatType y,
+                                           size_t n ) {
                         size_t nx, ny;
                         FloatType dx, dy, x_scaled, y_scaled;
                         FloatType result   = 0.0;
@@ -312,15 +231,15 @@ namespace NCPA {
                         size_t _length_x   = this->axes( 0 ).size();
                         size_t _length_y   = this->axes( 1 ).size();
 
-                        if (!_same_cell( x, y )) {
+                        if (!_coeffs_valid || !_same_cell( x, y )) {
                             nx = find_segment( x, _x_vals, _length_x,
                                                _accel[ 0 ] );
                             ny = find_segment( y, _y_vals, _length_y,
                                                _accel[ 1 ] );
                             _update_spline_coeffs( nx, ny );
                         } else {
-                            nx = _accel[ 0 ];
-                            ny = _accel[ 1 ];
+                            nx = static_cast<size_t>( _accel[ 0 ] );
+                            ny = static_cast<size_t>( _accel[ 1 ] );
                         }
 
                         dx       = _x_vals[ nx + 1 ] - _x_vals[ nx ];
@@ -360,8 +279,8 @@ namespace NCPA {
                         return result;
                     }
 
-                    FloatType eval_ddf( FloatType x, FloatType y, size_t n1,
-                                        size_t n2 ) {
+                    FloatType _eval_ddf_2d( FloatType x, FloatType y,
+                                            size_t n1, size_t n2 ) {
                         size_t nx, ny;
                         FloatType dx, dy, x_scaled, y_scaled;
                         FloatType result   = 0.0;
@@ -370,15 +289,15 @@ namespace NCPA {
                         size_t _length_x   = this->axes( 0 ).size();
                         size_t _length_y   = this->axes( 1 ).size();
 
-                        if (!_same_cell( x, y )) {
+                        if (!_coeffs_valid || !_same_cell( x, y )) {
                             nx = find_segment( x, _x_vals, _length_x,
                                                _accel[ 0 ] );
                             ny = find_segment( y, _y_vals, _length_y,
                                                _accel[ 1 ] );
                             _update_spline_coeffs( nx, ny );
                         } else {
-                            nx = _accel[ 0 ];
-                            ny = _accel[ 1 ];
+                            nx = static_cast<size_t>( _accel[ 0 ] );
+                            ny = static_cast<size_t>( _accel[ 1 ] );
                         }
 
                         dx       = _x_vals[ nx + 1 ] - _x_vals[ nx ];
@@ -433,39 +352,12 @@ namespace NCPA {
                         return result;
                     }
 
-                    FloatType eval_dddf( FloatType x, FloatType y, size_t n1,
-                                         size_t n2, size_t n3 ) {
-                        throw NCPA::NotImplementedError(
-                            "3rd derivatives not defined for bicubic "
-                            "interpolators." );
-                    }
-
-                    // virtual std::array<FloatType, 4> limits() const override
-                    // {
-                    //     return std::array<FloatType, 4> {
-                    //         _x_vals[ 0 ], _x_vals[ _length_x - 1 ],
-                    //         _y_vals[ 0 ], _y_vals[ _length_y - 1 ]
-                    //     };
-                    // }
-
-                    // virtual interpolator_2d_type_t interptype()
-                    //     const override {
-                    //     return NCPA::interpolation::interpolator_2d_type_t::
-                    //         LANL_BICUBIC;
-                    // }
-
-
-                protected:
                     bool _initialized() const {
                         return !( this->axes( 0 ).empty()
                                   || this->axes( 1 ).empty()
-                                  || this->f().empty() || _dfdx_vals.empty()
-                                  || _dfdy_vals.empty() );
-                        // return ( _length_x > 0 && _length_y > 0
-                        //          && _x_vals != nullptr && _y_vals != nullptr
-                        //          && _f_vals != nullptr && _dfdx_vals !=
-                        //          nullptr
-                        //          && _dfdy_vals != nullptr );
+                                  || this->f().size() == 0
+                                  || _dfdx_vals.size() == 0
+                                  || _dfdy_vals.size() == 0 );
                     }
 
                     bool _same_cell( FloatType x, FloatType y ) const {
@@ -482,11 +374,8 @@ namespace NCPA {
                     }
 
                     void _update_spline_coeffs( size_t nx1, size_t ny1 ) {
-                        FloatType *_x_vals = this->axes( 0 ).data();
-                        FloatType *_y_vals = this->axes( 1 ).data();
-                        size_t _length_x   = this->axes( 0 ).size();
-                        size_t _length_y   = this->axes( 1 ).size();
-
+                        size_t _length_x = this->axes( 0 ).size();
+                        size_t _length_y = this->axes( 1 ).size();
 
                         FloatType A[ 16 ], X[ 16 ];
                         size_t nx1_up, nx1_dn, nx2, nx2_up, nx2_dn, ny1_up,
@@ -494,11 +383,9 @@ namespace NCPA {
 
                         nx1_up = nx1 + 1;
                         nx1_dn = nx1 > 0 ? nx1 - 1 : 0;
-                        // nx1_dn = std::max( nx1 - 1, 0 );
                         nx2    = nx1 + 1;
                         ny1_up = ny1 + 1;
                         ny1_dn = ny1 > 0 ? ny1 - 1 : 0;
-                        // ny1_dn = std::max( ny1 - 1, 0 );
                         ny2    = ny1 + 1;
 
                         nx2_up = std::min( nx2 + 1, _length_x - 1 );
@@ -506,77 +393,83 @@ namespace NCPA {
                         ny2_up = std::min( ny2 + 1, _length_y - 1 );
                         ny2_dn = ny2 - 1;
 
+                        // MODIFIED FROM UPSTREAM LANL InfraGA:
+                        // The unit-square bicubic Hermite conversion matrix
+                        // expects corner values of f, df/du = (df/dx)*dx,
+                        // df/dv = (df/dy)*dy, and d2f/dudv = (d2f/dxdy)*dx*dy
+                        // where u = (x - x[nx1])/dx and v = (y - y[ny1])/dy.
+                        // Upstream InfraGA omitted the finite-difference
+                        // denominators (overestimating interior slopes by ~2x)
+                        // and used a single diagonal difference
+                        // f(i+1,j+1) - f(i-1,j-1) for X[12..15] instead of the
+                        // four-point mixed-partial stencil. Scaling by actual
+                        // grid spacing fixes both issues, restores C1
+                        // continuity across cells, reproduces linear/bilinear
+                        // surfaces exactly, and supports non-uniform grids.
+                        const FloatType *_x_vals = this->axes( 0 ).data();
+                        const FloatType *_y_vals = this->axes( 1 ).data();
+                        const FloatType dx       = _x_vals[ nx2 ] - _x_vals[ nx1 ];
+                        const FloatType dy       = _y_vals[ ny2 ] - _y_vals[ ny1 ];
+                        const FloatType dx1      = _x_vals[ nx1_up ] - _x_vals[ nx1_dn ];
+                        const FloatType dx2      = _x_vals[ nx2_up ] - _x_vals[ nx2_dn ];
+                        const FloatType dy1      = _y_vals[ ny1_up ] - _y_vals[ ny1_dn ];
+                        const FloatType dy2      = _y_vals[ ny2_up ] - _y_vals[ ny2_dn ];
+
                         X[ 0 ] = this->f().at( nx1, ny1 );
                         X[ 1 ] = this->f().at( nx2, ny1 );
                         X[ 2 ] = this->f().at( nx1, ny2 );
                         X[ 3 ] = this->f().at( nx2, ny2 );
 
-                        X[ 4 ] = this->f().at( nx1_up, ny1 )
-                               - this->f().at( nx1_dn, ny1 );
-                        X[ 5 ] = this->f().at( nx2_up, ny1 )
-                               - this->f().at( nx2_dn, ny1 );
-                        X[ 6 ] = this->f().at( nx1_up, ny2 )
-                               - this->f().at( nx1_dn, ny2 );
-                        X[ 7 ] = this->f().at( nx2_up, ny2 )
-                               - this->f().at( nx2_dn, ny2 );
+                        X[ 4 ] = ( this->f().at( nx1_up, ny1 )
+                                   - this->f().at( nx1_dn, ny1 ) )
+                               * ( dx / dx1 );
+                        X[ 5 ] = ( this->f().at( nx2_up, ny1 )
+                                   - this->f().at( nx2_dn, ny1 ) )
+                               * ( dx / dx2 );
+                        X[ 6 ] = ( this->f().at( nx1_up, ny2 )
+                                   - this->f().at( nx1_dn, ny2 ) )
+                               * ( dx / dx1 );
+                        X[ 7 ] = ( this->f().at( nx2_up, ny2 )
+                                   - this->f().at( nx2_dn, ny2 ) )
+                               * ( dx / dx2 );
 
-                        X[ 8 ]  = this->f().at( nx1, ny1_up )
-                                - this->f().at( nx1, ny1_dn );
-                        X[ 9 ]  = this->f().at( nx2, ny1_up )
-                                - this->f().at( nx2, ny1_dn );
-                        X[ 10 ] = this->f().at( nx1, ny2_up )
-                                - this->f().at( nx1, ny2_dn );
-                        X[ 11 ] = this->f().at( nx2, ny2_up )
-                                - this->f().at( nx2, ny2_dn );
+                        X[ 8 ]  = ( this->f().at( nx1, ny1_up )
+                                    - this->f().at( nx1, ny1_dn ) )
+                                * ( dy / dy1 );
+                        X[ 9 ]  = ( this->f().at( nx2, ny1_up )
+                                    - this->f().at( nx2, ny1_dn ) )
+                                * ( dy / dy1 );
+                        X[ 10 ] = ( this->f().at( nx1, ny2_up )
+                                    - this->f().at( nx1, ny2_dn ) )
+                                * ( dy / dy2 );
+                        X[ 11 ] = ( this->f().at( nx2, ny2_up )
+                                    - this->f().at( nx2, ny2_dn ) )
+                                * ( dy / dy2 );
 
-                        X[ 12 ] = this->f().at( nx1_up, ny1_up )
-                                - this->f().at( nx1_dn, ny1_dn );
-                        X[ 13 ] = this->f().at( nx2_up, ny1_up )
-                                - this->f().at( nx2_dn, ny1_dn );
-                        X[ 14 ] = this->f().at( nx1_up, ny2_up )
-                                - this->f().at( nx1_dn, ny2_dn );
-                        X[ 15 ] = this->f().at( nx2_up, ny2_up )
-                                - this->f().at( nx2_dn, ny2_dn );
-
-
-                        // X[ 0 ] = _f_vals[ nx1 ][ ny1 ];
-                        // X[ 1 ] = _f_vals[ nx2 ][ ny1 ];
-                        // X[ 2 ] = _f_vals[ nx1 ][ ny2 ];
-                        // X[ 3 ] = _f_vals[ nx2 ][ ny2 ];
-
-                        // X[ 4 ] = _f_vals[ nx1_up ][ ny1 ]
-                        //        - _f_vals[ nx1_dn ][ ny1 ];
-                        // X[ 5 ] = _f_vals[ nx2_up ][ ny1 ]
-                        //        - _f_vals[ nx2_dn ][ ny1 ];
-                        // X[ 6 ] = _f_vals[ nx1_up ][ ny2 ]
-                        //        - _f_vals[ nx1_dn ][ ny2 ];
-                        // X[ 7 ] = _f_vals[ nx2_up ][ ny2 ]
-                        //        - _f_vals[ nx2_dn ][ ny2 ];
-
-                        // X[ 8 ]  = _f_vals[ nx1 ][ ny1_up ]
-                        //         - _f_vals[ nx1 ][ ny1_dn ];
-                        // X[ 9 ]  = _f_vals[ nx2 ][ ny1_up ]
-                        //         - _f_vals[ nx2 ][ ny1_dn ];
-                        // X[ 10 ] = _f_vals[ nx1 ][ ny2_up ]
-                        //         - _f_vals[ nx1 ][ ny2_dn ];
-                        // X[ 11 ] = _f_vals[ nx2 ][ ny2_up ]
-                        //         - _f_vals[ nx2 ][ ny2_dn ];
-
-                        // X[ 12 ] = _f_vals[ nx1_up ][ ny1_up ]
-                        //         - _f_vals[ nx1_dn ][ ny1_dn ];
-                        // X[ 13 ] = _f_vals[ nx2_up ][ ny1_up ]
-                        //         - _f_vals[ nx2_dn ][ ny1_dn ];
-                        // X[ 14 ] = _f_vals[ nx1_up ][ ny2_up ]
-                        //         - _f_vals[ nx1_dn ][ ny2_dn ];
-                        // X[ 15 ] = _f_vals[ nx2_up ][ ny2_up ]
-                        //         - _f_vals[ nx2_dn ][ ny2_dn ];
+                        X[ 12 ] = ( this->f().at( nx1_up, ny1_up )
+                                    - this->f().at( nx1_up, ny1_dn )
+                                    - this->f().at( nx1_dn, ny1_up )
+                                    + this->f().at( nx1_dn, ny1_dn ) )
+                                * ( ( dx * dy ) / ( dx1 * dy1 ) );
+                        X[ 13 ] = ( this->f().at( nx2_up, ny1_up )
+                                    - this->f().at( nx2_up, ny1_dn )
+                                    - this->f().at( nx2_dn, ny1_up )
+                                    + this->f().at( nx2_dn, ny1_dn ) )
+                                * ( ( dx * dy ) / ( dx2 * dy1 ) );
+                        X[ 14 ] = ( this->f().at( nx1_up, ny2_up )
+                                    - this->f().at( nx1_up, ny2_dn )
+                                    - this->f().at( nx1_dn, ny2_up )
+                                    + this->f().at( nx1_dn, ny2_dn ) )
+                                * ( ( dx * dy ) / ( dx1 * dy2 ) );
+                        X[ 15 ] = ( this->f().at( nx2_up, ny2_up )
+                                    - this->f().at( nx2_up, ny2_dn )
+                                    - this->f().at( nx2_dn, ny2_up )
+                                    + this->f().at( nx2_dn, ny2_dn ) )
+                                * ( ( dx * dy ) / ( dx2 * dy2 ) );
 
                         for (int j = 0; j < 16; j++) {
                             A[ j ] = 0.0;
                             for (int k = 0; k < 16; k++) {
-                                // A[ j ] +=
-                                // BicubicSpline2D<FloatType,FloatType>::_bicubic_mat[
-                                // j ][ k ] * X[ k ];
                                 A[ j ]
                                     += constants<FloatType>::
                                            bicubic_conversion_matrix[ j ][ k ]
@@ -588,38 +481,17 @@ namespace NCPA {
                                 _f_coeffs[ j ][ k ] = A[ k * 4 + j ];
                             }
                         }
+                        _coeffs_valid = true;
                     }
 
-                    // size_t _length_x;              // Number of x nodes
-                    // size_t _length_y;              // Number of y nodes
-                    int _accel[ 2 ];  // Indices of x,y point
-
-                    // FloatType *_x_vals = nullptr;  // 1D array of x values
-                    // FloatType *_y_vals = nullptr;  // 1D array of y values
-
-                    // FloatType **_f_vals
-                    //     = nullptr;  // 2D array of f(x,y) values,
-                    //                 // f_vals[i][j] = f(x[i], y[j])
-                    typename parent_t::FType _dfdx_vals, _dfdy_vals;
-                    // FloatType **_dfdx_vals
-                    //     = nullptr;  // 2D array of df/dx(x,y) values,
-                    //                 // fdx_vals[i][j] = df/dy(x[i], y[j])
-                    // FloatType **_dfdy_vals
-                    //     = nullptr;  // 2D array of df/dy(x,y) values,
-                    //                 // fdy_vals[i][j] = df/dy(x[i], y[j])
-
-                    // cache variables
-                    FloatType _f_coeffs[ 4 ][ 4 ];  // Array of coefficients to
-                                                    // compute f
-                    FloatType _dfdx_coeffs[ 4 ][ 4 ];  // Array of coefficients
-                                                       // to compute df/dx
-                    FloatType _dfdy_coeffs[ 4 ][ 4 ];  // Array of coefficients
-                                                       // to compute df/dy
-
-                    // static constexpr bicubic_conversion_matrix_t<FloatType>
-                    // _bicubic_mat
-                    //     = bicubic_conversion_matrix<FloatType>();
+                    int _accel[ 2 ] = { 0, 0 };
+                    typename clone_t::FType _dfdx_vals, _dfdy_vals;
+                    FloatType _f_coeffs[ 4 ][ 4 ]    = {};
+                    FloatType _dfdx_coeffs[ 4 ][ 4 ] = {};
+                    FloatType _dfdy_coeffs[ 4 ][ 4 ] = {};
+                    bool _coeffs_valid               = false;
             };
         }  // namespace LANL
     }  // namespace interpolation
 }  // namespace NCPA
+#endif

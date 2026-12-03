@@ -1,30 +1,17 @@
 #pragma once
 
-#include "NCPA/interpolation/exceptions.hpp"
 #include "NCPA/extern.hpp"
+#include "NCPA/interpolation/exceptions.hpp"
 
-#if NCPA_HAVE_GSL && NCPA_USE_GSL
-#  ifndef NCPA_USE_GSL_INTERPOLATION
-#    define NCPA_USE_GSL_INTERPOLATION 1
-#  endif
-#  if NCPA_USE_GSL_INTERPOLATION
-#    include "gsl/gsl_spline.h"
-#    if GSL_MAJOR_VERSION >= 2
-#      define NCPA_INTERPOLATION_HAVE_GSL_STEFFEN_SPLINE 1
-#    else
-#      define NCPA_INTERPOLATION_HAVE_GSL_STEFFEN_SPLINE 0
-#    endif
+#if NCPA_ENABLE_GSL
+#  include "gsl/gsl_spline.h"
+
 namespace NCPA {
     namespace interpolation {
         namespace GSL {
             template<typename FloatType>
             class GSLSpline;
         }  // namespace GSL
-    }
-}
-
-#  else
-#    define NCPA_USE_GSL_INTERPOLATION                 0
-#    define NCPA_INTERPOLATION_HAVE_GSL_STEFFEN_SPLINE 0
-#  endif
+    }  // namespace interpolation
+}  // namespace NCPA
 #endif

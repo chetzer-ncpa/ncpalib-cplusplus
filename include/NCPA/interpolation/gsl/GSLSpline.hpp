@@ -1,9 +1,33 @@
+/**
+ * @file GSLSpline.hpp
+ * @brief 1-D GNU Scientific Library (GSL) spline engine implementing
+ *        `spline1d<FloatType>`.
+ *
+ * Wraps `gsl_spline` and `gsl_interp_accel` with proper RAII lifecycle and
+ * deep-copy semantics (re-initializing GSL resources on copy so clones never
+ * double-free). Supports linear, polynomial, cubic, periodic cubic, Akima,
+ * periodic Akima, and Steffen splines (GSL >= 2) for any floating-point
+ * `FloatType`.
+ *
+ * @code{.cpp}
+ * #include "NCPA/interpolation.hpp"
+ *
+ * using namespace NCPA::interpolation;
+ *
+ * Interpolator<double> interp( interpolator_type_t::GSL_CUBIC );
+ * interp.fill( x, f );
+ * interp.ready();
+ * double y  = interp.eval_f( 1.5 );
+ * double dy = interp.eval_df( 1.5 );
+ * @endcode
+ */
 #pragma once
 
-#pragma once
+#include "NCPA/extern.hpp"
 
-#include "gsl/gsl_spline.h"
-#include "NCPA/arrays.hpp"
+#if NCPA_ENABLE_GSL
+#  include "gsl/gsl_spline.h"
+#  include "NCPA/arrays.hpp"
 #include "NCPA/cloneable.hpp"
 #include "NCPA/interpolation/abstract_spline.hpp"
 #include "NCPA/interpolation/declarations.hpp"
@@ -11,6 +35,11 @@
 #include "NCPA/interpolation/gsl/functions.hpp"
 #include "NCPA/math.hpp"
 
+#include <cstddef>
+#include <sstream>
+#include <stdexcept>
+#include <type_traits>
+#include <utility>
 #include <vector>
 
 namespace NCPA {
@@ -18,27 +47,46 @@ namespace NCPA {
         namespace GSL {
             template<typename FloatType>
             class GSLSpline
-                : public Cloneable<GSLSpline<FloatType>, spline1d<FloatType>> {
-                    typedef spline1d<FloatType> clone_t;
-                    typedef Cloneable<GSLSpline<FloatType>,
-                                      spline1d<FloatType>>
-                        parent_t;
+                : public NCPA::Cloneable<GSLSpline<FloatType>,
+                                         spline1d<FloatType>> {
+                    using clone_t  = spline1d<FloatType>;
+                    using parent_t = NCPA::Cloneable<GSLSpline<FloatType>,
+                                                     spline1d<FloatType>>;
 
                 public:
-                    using parent_t::eval_dddf;
-                    using parent_t::eval_ddf;
-                    using parent_t::eval_df;
-                    using parent_t::eval_f;
                     using parent_t::init;
+
                     GSLSpline() = default;
 
-                    GSLSpline( const gsl_interp_type *gsl_type ) :
+                    explicit GSLSpline( const gsl_interp_type *gsl_type ) :
                         parent_t(), _interp_type { gsl_type } {}
 
-                    GSLSpline( const GSLSpline& other )     = default;
-                    GSLSpline( GSLSpline&& other ) noexcept = default;
+                    GSLSpline( const GSLSpline& other ) :
+                        parent_t( other ),
+                        _interp_type { other._interp_type },
+                        _spline { nullptr },
+                        _accel { nullptr },
+                        _allocated { false },
+                        _ready { false } {
+                        if (other._ready && this->size() > 0) {
+                            this->ready();
+                        }
+                    }
 
-                    virtual ~GSLSpline() { this->clear(); }
+                    GSLSpline( GSLSpline&& other ) noexcept :
+                        parent_t( std::move( other ) ),
+                        _interp_type { other._interp_type },
+                        _spline { other._spline },
+                        _accel { other._accel },
+                        _allocated { other._allocated },
+                        _ready { other._ready } {
+                        other._spline    = nullptr;
+                        other._accel     = nullptr;
+                        other._allocated = false;
+                        other._ready     = false;
+                    }
+
+                    ~GSLSpline() override { _free_spline(); }
 
                     GSLSpline& operator=( GSLSpline other ) {
                         swap( *this, other );
@@ -48,104 +96,28 @@ namespace NCPA {
                     friend void swap( GSLSpline<FloatType>& a,
                                       GSLSpline<FloatType>& b ) noexcept {
                         using std::swap;
-                        swap( static_cast<parent_t&>( a ),
-                              static_cast<parent_t&>( b ) );
+                        swap( static_cast<clone_t&>( a ),
+                              static_cast<clone_t&>( b ) );
                         swap( a._interp_type, b._interp_type );
                         swap( a._spline, b._spline );
                         swap( a._accel, b._accel );
                         swap( a._allocated, b._allocated );
-                        // swap( a._filled, b._filled );
                         swap( a._ready, b._ready );
-                        // swap( a._x, b._x );
-                        // swap( a._f, b._f );
                     }
 
                     void clear() override {
                         _free_spline();
-                        _allocated = false;
-                        _ready     = false;
                         clone_t::clear();
-                        // static_cast<parent_t*>(this)->clear();
                     }
 
-                    FloatType eval_f(
-                        const std::vector<FloatType>& x ) override {
-                        this->_check_dimensions( x );
-                        this->ready();
-                        return static_cast<FloatType>(
-                            gsl_spline_eval( _spline, x.front(), _accel ) );
+                    void init( std::vector<size_t> dims ) override {
+                        _free_spline();
+                        clone_t::init( std::move( dims ) );
                     }
-
-                    FloatType eval_df( const std::vector<FloatType>& x,
-                                       size_t wrt ) override {
-                        this->_check_wrt( wrt );
-                        this->_check_dimensions( x );
-                        this->ready();
-                        return static_cast<FloatType>( gsl_spline_eval_deriv(
-                            _spline, x.front(), _accel ) );
-                    }
-
-                    double eval_ddf( const std::vector<FloatType>& x,
-                                     size_t wrt1, size_t wrt2 ) override {
-                        this->_check_wrt( wrt1 );
-                        this->_check_wrt( wrt2 );
-                        this->_check_dimensions( x );
-                        this->ready();
-                        return static_cast<FloatType>( gsl_spline_eval_deriv2(
-                            _spline, x.front(), _accel ) );
-                    }
-
-                    double eval_dddf( const std::vector<double>& x,
-                                      size_t wrt1, size_t wrt2,
-                                      size_t wrt3 ) override {
-                        throw UnsupportedDerivative(
-                            "GSL splines do not support a third derivative" );
-                    }
-
-                    // void fill( const NCPA::arrays::SmartVector<FloatType>&
-                    // x,
-                    //            const NCPA::arrays::SmartVector<FloatType>& f
-                    //            )
-                    //     override {
-                    //     if (x.rank() != this->dimensions()
-                    //         || f.rank() != this->dimensions()) {
-                    //         throw DimensionsDoNotMatch(
-                    //             "fill() expected vectors of rank 1" );
-                    //     }
-                    //     this->fill( x.flatten(), f.flatten() );
-                    // }
-
-                    // void fill( const std::vector<FloatType>& x,
-                    //            const std::vector<FloatType>& f ) override {
-                    //     _fill( x, f );
-                    // }
-
-                    // void init( std::vector<size_t> dims ) override {
-                    //     if (dims.size() != this->dimensions()) {
-                    //         throw DimensionsDoNotMatch(
-                    //             "init() expected one value for dimensions"
-                    //             );
-                    //     }
-                    //     this->clear();
-                    //     this->axes(0).resize( dims.front() );
-                    //     this->f().resize( dims.front() );
-                    //     _allocate_spline( dims.front() );
-                    // }
 
                     interpolator_type_t interptype() const override {
                         return interpolator_type( _interp_type );
                     }
-
-                    // std::vector<std::pair<FloatType, FloatType>> limits()
-                    //     const override {
-                    //     return std::vector<std::pair<FloatType, FloatType>>
-                    //     {
-                    //         { static_cast<FloatType>( this->axes(0).front()
-                    //         ),
-                    //          static_cast<FloatType>( this->axes(0).back() )
-                    //          }
-                    //     };
-                    // }
 
                     void ready() override {
                         if (this->size() == 0) {
@@ -165,23 +137,32 @@ namespace NCPA {
                     gsl_spline *_spline                 = nullptr;
                     gsl_interp_accel *_accel            = nullptr;
                     bool _allocated                     = false;
-                    // bool _filled                        = false;
                     bool _ready                         = false;
-                    // std::vector<double> _x;
-                    // std::vector<double> _f;
 
-                    /*
-                        Workflow:
-                        init | allocate(n):
-                            set _spline;
-                            set _accel;
-                        fill(x,f):
-                            if !allocated
-                                allocate(size(x))
-                            fill
-                            spline_init
+                    FloatType _eval_f( const FloatType *x ) override {
+                        this->ready();
+                        return static_cast<FloatType>( gsl_spline_eval(
+                            _spline, static_cast<double>( x[ 0 ] ), _accel ) );
+                    }
 
-                    */
+                    FloatType _eval_df( const FloatType *x, size_t ) override {
+                        this->ready();
+                        return static_cast<FloatType>( gsl_spline_eval_deriv(
+                            _spline, static_cast<double>( x[ 0 ] ), _accel ) );
+                    }
+
+                    FloatType _eval_ddf( const FloatType *x, size_t,
+                                         size_t ) override {
+                        this->ready();
+                        return static_cast<FloatType>( gsl_spline_eval_deriv2(
+                            _spline, static_cast<double>( x[ 0 ] ), _accel ) );
+                    }
+
+                    FloatType _eval_dddf( const FloatType *, size_t, size_t,
+                                          size_t ) override {
+                        throw UnsupportedDerivative(
+                            "GSL splines do not support a third derivative" );
+                    }
 
                     void _allocate_spline( size_t n ) {
                         _check_engine();
@@ -197,14 +178,6 @@ namespace NCPA {
                         _allocated = true;
                     }
 
-                    void _check_accel() const {
-                        if (_accel == nullptr) {
-                            throw std::logic_error(
-                                "Spline accelerator has not been "
-                                "initialized" );
-                        }
-                    }
-
                     void _check_engine() const {
                         if (_interp_type == nullptr) {
                             throw std::logic_error(
@@ -212,84 +185,23 @@ namespace NCPA {
                         }
                     }
 
-                    void _check_input_sizes() const {
-                        if (this->axes( 0 ).empty() || this->f().empty()) {
-                            throw InterpolatorNotReady(
-                                "X and/or F vectors empty" );
-                        }
-                        if (this->axes( 0 ).size() != this->f().size()) {
-                            throw InterpolatorNotReady(
-                                "X and F vectors different sizes" );
-                        }
-                    }
-
-                    // void _check_ready() {
-                    //     if (!_ready) {
-                    //         _finalize_spline();
-                    //     }
-                    // }
-
-                    void _check_spline() const {
-                        if (_spline == nullptr) {
-                            throw std::logic_error(
-                                "Spline has not been initialized!" );
-                        }
-                    }
-
-                    // template<
-                    //     typename T                         = FloatType,
-                    //     typename std::enable_if<std::is_same<T,
-                    //     double>::value,
-                    //                             int>::type = 0>
-                    // void _fill( const std::vector<FloatType>& x,
-                    //             const std::vector<FloatType>& f ) {
-                    //     if (x.size() != f.size()) {
-                    //         throw InputSizesDoNotMatch(
-                    //             "fill() expects input vectors of equal size"
-                    //             );
-                    //     }
-                    //     if (!_allocated) {
-                    //         _allocate_spline( x.size() );
-                    //     }
-                    //     _x      = x;
-                    //     _f      = f;
-                    //     _filled = true;
-                    // }
-
-                    // template<typename T = FloatType,
-                    //          typename std::enable_if<
-                    //              !std::is_same<T, double>::value, int>::type
-                    //          = 0>
-                    // void _fill( const std::vector<FloatType>& x,
-                    //             const std::vector<FloatType>& f ) {
-                    //     if (x.size() != f.size()) {
-                    //         throw InputSizesDoNotMatch(
-                    //             "fill() expects input vectors of equal size"
-                    //             );
-                    //     }
-                    //     if (!_allocated) {
-                    //         _allocate_spline( x.size() );
-                    //     }
-                    //     this->axes(0).clear();
-                    //     this->axes(0).resize( x.size() );
-                    //     this->f().clear();
-                    //     this->f().resize( f.size() );
-                    //     for (size_t i = 0; i < x.size(); ++i) {
-                    //         _x[ i ] = x[ i ];
-                    //         _f[ i ] = f[ i ];
-                    //     }
-                    //     _filled = true;
-                    // }
-
                     void _finalize_spline() {
                         if (!( _allocated && this->size() > 0 )) {
                             throw InterpolatorNotReady(
                                 "Spline has not been populated" );
                         }
                         if (!_ready) {
-                            gsl_spline_init( _spline, this->axes( 0 ).data(),
-                                             this->f().data(),
-                                             this->axes( 0 ).size() );
+                            const auto& ax = this->axes( 0 );
+                            const auto& fv = this->f();
+                            if constexpr (std::is_same_v<FloatType, double>) {
+                                gsl_spline_init( _spline, ax.data(), fv.data(),
+                                                 ax.size() );
+                            } else {
+                                std::vector<double> dx( ax.begin(), ax.end() );
+                                std::vector<double> df( fv.begin(), fv.end() );
+                                gsl_spline_init( _spline, dx.data(), df.data(),
+                                                 dx.size() );
+                            }
                             _ready = true;
                         }
                     }
@@ -301,8 +213,6 @@ namespace NCPA {
                         }
                         _ready = false;
                     }
-
-                    void _free_engine() { _interp_type = nullptr; }
 
                     void _free_spline() {
                         if (_spline != nullptr) {
@@ -317,3 +227,4 @@ namespace NCPA {
         }  // namespace GSL
     }  // namespace interpolation
 }  // namespace NCPA
+#endif

@@ -1,3 +1,44 @@
+/**
+ * @file abstract_spline.hpp
+ * @brief Dimension-agnostic spline engine interface (`abstract_spline`) and
+ *        fixed-dimension storage base (`spline_nd<N, FloatType>`).
+ *
+ * Defines `NCPA::interpolation::abstract_spline<FloatType>`, the common
+ * polymorphic base class for 1D, 2D, and 3D interpolation engines. Public
+ * evaluation methods (`eval_f`, `eval_df`, `eval_ddf`, `eval_dddf`) follow
+ * the Non-Virtual Interface (NVI) pattern, applying coordinate validation and
+ * per-axis extrapolation (`FORBIDDEN`, `CONSTANT`, `PERIODIC`, `ZERO`) using
+ * stack-allocated buffers before dispatching to protected `_eval_*` hooks.
+ *
+ * Also defines `NCPA::interpolation::spline_nd<N, FloatType>` (with aliases
+ * `spline1d`, `spline2d`, `spline3d`) providing fixed-rank axis and grid
+ * storage for concrete derived interpolators.
+ *
+ * @code{.cpp}
+ * #include "NCPA/interpolation/abstract_spline.hpp"
+ *
+ * using namespace NCPA::interpolation;
+ *
+ * // Concrete engines inherit from Cloneable<Derived, spline_nd<N, FloatType>>:
+ * template<typename FloatType>
+ * class MyLinear1D
+ *     : public NCPA::Cloneable<MyLinear1D<FloatType>, spline1d<FloatType>> {
+ *     public:
+ *         interpolator_type_t interptype() const override { ... }
+ *         void ready() override { ... }
+ *     protected:
+ *         FloatType _eval_f( const FloatType *x ) override { ... }
+ *         FloatType _eval_df( const FloatType *x, size_t wrt ) override { ... }
+ *         FloatType _eval_ddf( const FloatType *x, size_t, size_t ) override {
+ *             return FloatType { 0 };
+ *         }
+ *         FloatType _eval_dddf( const FloatType *x, size_t, size_t,
+ *                               size_t ) override {
+ *             return FloatType { 0 };
+ *         }
+ * };
+ * @endcode
+ */
 #pragma once
 
 #include "NCPA/arrays.hpp"
@@ -6,6 +47,14 @@
 #include "NCPA/interpolation/exceptions.hpp"
 #include "NCPA/types.hpp"
 
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstddef>
+#include <sstream>
+#include <string>
+#include <type_traits>
+#include <utility>
 #include <vector>
 
 namespace NCPA {
@@ -13,32 +62,62 @@ namespace NCPA {
 
         namespace details {
             template<typename FloatType>
-            FloatType extrapolate_coordinate(
+            struct ExtrapolatedCoord {
+                FloatType value;
+                bool clamped = false;
+                bool zeroed  = false;
+            };
+
+            template<typename FloatType>
+            ExtrapolatedCoord<FloatType> extrapolate_coordinate(
                 extrapolator_type extype, FloatType x,
                 const std::pair<FloatType, FloatType>& lims ) {
-                FloatType df;
+                const bool out_of_bounds = ( x < lims.first || x > lims.second );
+                if (!out_of_bounds) {
+                    return { x, false, false };
+                }
                 switch (extype) {
                     case extrapolator_type::FORBIDDEN:
-                        if (x < lims.first || x > lims.second) {
-                            throw ExtrapolationForbidden();
-                        }
-                        return x;
+                        throw ExtrapolationForbidden(
+                            "Coordinate outside interpolation domain" );
                     case extrapolator_type::CONSTANT:
-                        return std::clamp( x, lims.first, lims.second );
-                    case extrapolator_type::PERIODIC:
-                        df = lims.second - lims.first;
-                        while (x < lims.first) {
-                            x += df;
+                        return { std::clamp( x, lims.first, lims.second ),
+                                 true, false };
+                    case extrapolator_type::ZERO:
+                        return { std::clamp( x, lims.first, lims.second ),
+                                 true, true };
+                    case extrapolator_type::PERIODIC: {
+                        FloatType df = lims.second - lims.first;
+                        if (df <= FloatType { 0 }) {
+                            return { lims.first, false, false };
                         }
-                        while (x > lims.second) {
-                            x -= df;
+                        FloatType offset = std::fmod( x - lims.first, df );
+                        if (offset < FloatType { 0 }) {
+                            offset += df;
                         }
-                        return x;
+                        return { lims.first + offset, false, false };
+                    }
                     default:
                         throw UnsupportedExtrapolator();
                 }
-                return x;
             }
+
+            template<typename T, typename = void>
+            struct has_at_2d : std::false_type {};
+
+            template<typename T>
+            struct has_at_2d<
+                T, std::void_t<decltype( std::declval<const T&>().at(
+                       size_t { 0 }, size_t { 0 } ) )>> : std::true_type {};
+
+            template<typename T, typename = void>
+            struct has_at_3d : std::false_type {};
+
+            template<typename T>
+            struct has_at_3d<
+                T, std::void_t<decltype( std::declval<const T&>().at(
+                       size_t { 0 }, size_t { 0 }, size_t { 0 } ) )>>
+                : std::true_type {};
         }  // namespace details
 
         template<typename FloatType>
@@ -47,174 +126,314 @@ namespace NCPA {
                 using value_type  = FloatType;
                 using parent_type = CloneBase<abstract_spline<FloatType>>;
 
+                static constexpr size_t max_stack_dims = 4;
+
                 abstract_spline()          = default;
                 virtual ~abstract_spline() = default;
 
-                virtual FloatType eval_f( const std::vector<FloatType>& x )
-                    = 0;
-                virtual FloatType eval_df( const std::vector<FloatType>& x,
-                                           size_t wrt )                = 0;
-                virtual FloatType eval_ddf( const std::vector<FloatType>& x,
-                                            size_t wrt1, size_t wrt2 ) = 0;
-                virtual FloatType eval_dddf( const std::vector<FloatType>& x,
-                                             size_t wrt1, size_t wrt2,
-                                             size_t wrt3 )             = 0;
-                virtual interpolator_type_t interptype() const         = 0;
-                virtual void ready()                                   = 0;
-                virtual void set_f_value( std::vector<size_t> offsets,
-                                          FloatType val )              = 0;
-
-                // these are implemented downstream
-                virtual void clear()                          = 0;
-                virtual size_t dimensions() const             = 0;
-                virtual void init( std::vector<size_t> dims ) = 0;
-                virtual std::vector<std::pair<FloatType, FloatType>> limits()
-                    const                                    = 0;
+                virtual interpolator_type_t interptype() const           = 0;
+                virtual void ready()                                     = 0;
+                virtual void clear()                                     = 0;
+                virtual size_t dimensions() const                        = 0;
+                virtual void init( std::vector<size_t> dims )            = 0;
+                virtual std::pair<FloatType, FloatType> axis_limits(
+                    size_t axis ) const                                  = 0;
                 virtual void set_axis_value( size_t axnum, size_t index,
-                                             FloatType val ) = 0;
-                virtual size_t size() const                  = 0;
+                                             FloatType val )             = 0;
+                virtual void set_f_value( const std::vector<size_t>& offsets,
+                                          FloatType val )                = 0;
+                virtual size_t size() const                              = 0;
 
-                // template<typename... Coords>
-                // std::vector<FloatType> check_coordinates( Coords... coords )
-                // {
-                //     std::vector<FloatType> c { static_cast<FloatType>(
-                //         coords )... };
-                //     if (c.size() != this->dimensions()) {
-                //         throw InvalidDimensions( "Number of coordinates does
-                //         "
-                //                                  "not match dimensions" );
-                //     }
-                // }
-
-                virtual std::vector<FloatType> adjust_coordinates(
-                    std::vector<FloatType> c ) {
-                    _check_extrapolators();
-                    // std::vector<FloatType> c { static_cast<FloatType>(
-                    //     coords )... };
-                    if (c.size() != this->dimensions()) {
-                        throw InvalidDimensions( "Number of coordinates does "
-                                                 "not match dimensions" );
+                virtual std::vector<std::pair<FloatType, FloatType>> limits()
+                    const {
+                    const size_t nd = this->dimensions();
+                    std::vector<std::pair<FloatType, FloatType>> lim;
+                    lim.reserve( nd );
+                    for (size_t i = 0; i < nd; ++i) {
+                        lim.push_back( this->axis_limits( i ) );
                     }
-                    auto dimpairs = this->limits();
-                    for (size_t i = 0; i < this->dimensions(); ++i) {
-                        c.at( i ) = details::extrapolate_coordinate(
-                            _extrapolators.at( i ), c.at( i ),
-                            this->limits().at( i ) );
-                    }
-                    return c;
+                    return lim;
                 }
 
                 virtual std::vector<extrapolator_type>
-                    default_extrapolators() {
+                default_extrapolators() const {
                     return std::vector<extrapolator_type>(
                         this->dimensions(), extrapolator_type::CONSTANT );
                 }
 
-                template<typename... Coords>
+                // ---------------------------------------------------------
+                // Non-Virtual Interface (NVI) evaluation methods:
+                // zero heap allocation for <= 4D, guaranteed extrapolation
+                // ---------------------------------------------------------
+                FloatType eval_f( const FloatType *coords, size_t ndims ) {
+                    const size_t nd = this->dimensions();
+                    if (ndims != nd) {
+                        throw DimensionsDoNotMatch(
+                            "Expected " + std::to_string( nd )
+                            + " coordinates, got "
+                            + std::to_string( ndims ) );
+                    }
+                    std::array<FloatType, max_stack_dims> adj {};
+                    std::array<bool, max_stack_dims> clamped {};
+                    bool zeroed = false;
+                    _adjust_into( coords, nd, adj.data(), clamped.data(),
+                                  zeroed );
+                    if (zeroed) {
+                        return FloatType { 0 };
+                    }
+                    return this->_eval_f( adj.data() );
+                }
+
+                FloatType eval_f( const std::vector<FloatType>& x ) {
+                    return this->eval_f( x.data(), x.size() );
+                }
+
+                template<
+                    typename... Coords,
+                    std::enable_if_t<
+                        ( sizeof...( Coords ) > 0 )
+                            && NCPA::types::all_arithmetic_v<Coords...>,
+                        int> = 0>
                 FloatType eval_f( Coords... coords ) {
-                    return this->eval_f(
-                        this->adjust_coordinates( std::vector<FloatType> {
-                            static_cast<FloatType>( coords )... } ) );
+                    std::array<FloatType, sizeof...( Coords )> c {
+                        static_cast<FloatType>( coords )...
+                    };
+                    return this->eval_f( c.data(), c.size() );
                 }
 
-                template<typename... Coords,
-                         typename = typename std::enable_if<
-                             NCPA::types::all_arithmetic_v<Coords...>>::type>
+                FloatType eval_df( const FloatType *coords, size_t ndims,
+                                   size_t wrt ) {
+                    const size_t nd = this->dimensions();
+                    if (ndims != nd) {
+                        throw DimensionsDoNotMatch(
+                            "Expected " + std::to_string( nd )
+                            + " coordinates, got "
+                            + std::to_string( ndims ) );
+                    }
+                    this->_check_wrt( wrt );
+                    std::array<FloatType, max_stack_dims> adj {};
+                    std::array<bool, max_stack_dims> clamped {};
+                    bool zeroed = false;
+                    _adjust_into( coords, nd, adj.data(), clamped.data(),
+                                  zeroed );
+                    if (zeroed || clamped[ wrt ]) {
+                        return FloatType { 0 };
+                    }
+                    return this->_eval_df( adj.data(), wrt );
+                }
+
+                FloatType eval_df( const std::vector<FloatType>& x,
+                                   size_t wrt ) {
+                    return this->eval_df( x.data(), x.size(), wrt );
+                }
+
+                template<
+                    typename... Coords,
+                    std::enable_if_t<
+                        ( sizeof...( Coords ) > 0 )
+                            && NCPA::types::all_arithmetic_v<Coords...>,
+                        int> = 0>
                 FloatType eval_df( Coords... coords ) {
-                    std::vector<FloatType> c { static_cast<FloatType>(
-                        coords )... };
-                    if (c.size() == this->dimensions() + 1) {
-                        size_t wrt = static_cast<size_t>( c.back() + 0.1 );
-                        c.pop_back();
-                        return this->eval_df( this->adjust_coordinates( c ),
-                                              wrt );
-                    } else if (c.size() == this->dimensions()
-                               && this->dimensions() == 1) {
-                        return this->eval_df( this->adjust_coordinates( c ),
-                                              0 );
+                    constexpr size_t N = sizeof...( Coords );
+                    std::array<FloatType, N> c {
+                        static_cast<FloatType>( coords )...
+                    };
+                    const size_t nd = this->dimensions();
+                    if (N == nd + 1) {
+                        size_t wrt = static_cast<size_t>( c[ N - 1 ] );
+                        return this->eval_df( c.data(), nd, wrt );
+                    } else if (N == 1 && nd == 1) {
+                        return this->eval_df( c.data(), 1, 0 );
                     } else {
-                        throw _ambiguous_coordinates( c, 1, "first" );
+                        throw _ambiguous_coordinates( 1, "first" );
                     }
                 }
 
-                template<typename... Coords,
-                         typename = typename std::enable_if<
-                             NCPA::types::all_arithmetic_v<Coords...>>::type>
+                FloatType eval_ddf( const FloatType *coords, size_t ndims,
+                                    size_t wrt1, size_t wrt2 ) {
+                    const size_t nd = this->dimensions();
+                    if (ndims != nd) {
+                        throw DimensionsDoNotMatch(
+                            "Expected " + std::to_string( nd )
+                            + " coordinates, got "
+                            + std::to_string( ndims ) );
+                    }
+                    this->_check_wrt( wrt1 );
+                    this->_check_wrt( wrt2 );
+                    std::array<FloatType, max_stack_dims> adj {};
+                    std::array<bool, max_stack_dims> clamped {};
+                    bool zeroed = false;
+                    _adjust_into( coords, nd, adj.data(), clamped.data(),
+                                  zeroed );
+                    if (zeroed || clamped[ wrt1 ] || clamped[ wrt2 ]) {
+                        return FloatType { 0 };
+                    }
+                    return this->_eval_ddf( adj.data(), wrt1, wrt2 );
+                }
+
+                FloatType eval_ddf( const std::vector<FloatType>& x,
+                                    size_t wrt1, size_t wrt2 ) {
+                    return this->eval_ddf( x.data(), x.size(), wrt1, wrt2 );
+                }
+
+                template<
+                    typename... Coords,
+                    std::enable_if_t<
+                        ( sizeof...( Coords ) > 0 )
+                            && NCPA::types::all_arithmetic_v<Coords...>,
+                        int> = 0>
                 FloatType eval_ddf( Coords... coords ) {
-                    std::vector<FloatType> c { static_cast<FloatType>(
-                        coords )... };
-                    if (c.size() == this->dimensions() + 2) {
-                        size_t wrt2 = static_cast<size_t>( c.back() + 0.1 );
-                        c.pop_back();
-                        size_t wrt1 = static_cast<size_t>( c.back() + 0.1 );
-                        c.pop_back();
-                        return this->eval_ddf( this->adjust_coordinates( c ),
-                                               wrt1, wrt2 );
-                    } else if (c.size() == this->dimensions()
-                               && this->dimensions() == 1) {
-                        return this->eval_ddf( this->adjust_coordinates( c ),
-                                               0, 0 );
+                    constexpr size_t N = sizeof...( Coords );
+                    std::array<FloatType, N> c {
+                        static_cast<FloatType>( coords )...
+                    };
+                    const size_t nd = this->dimensions();
+                    if (N == nd + 2) {
+                        size_t wrt1 = static_cast<size_t>( c[ N - 2 ] );
+                        size_t wrt2 = static_cast<size_t>( c[ N - 1 ] );
+                        return this->eval_ddf( c.data(), nd, wrt1, wrt2 );
+                    } else if (N == 1 && nd == 1) {
+                        return this->eval_ddf( c.data(), 1, 0, 0 );
                     } else {
-                        throw _ambiguous_coordinates( c, 2, "second" );
+                        throw _ambiguous_coordinates( 2, "second" );
                     }
                 }
 
-                template<typename... Coords,
-                         typename = typename std::enable_if<
-                             NCPA::types::all_arithmetic_v<Coords...>>::type>
+                FloatType eval_dddf( const FloatType *coords, size_t ndims,
+                                     size_t wrt1, size_t wrt2, size_t wrt3 ) {
+                    const size_t nd = this->dimensions();
+                    if (ndims != nd) {
+                        throw DimensionsDoNotMatch(
+                            "Expected " + std::to_string( nd )
+                            + " coordinates, got "
+                            + std::to_string( ndims ) );
+                    }
+                    this->_check_wrt( wrt1 );
+                    this->_check_wrt( wrt2 );
+                    this->_check_wrt( wrt3 );
+                    std::array<FloatType, max_stack_dims> adj {};
+                    std::array<bool, max_stack_dims> clamped {};
+                    bool zeroed = false;
+                    _adjust_into( coords, nd, adj.data(), clamped.data(),
+                                  zeroed );
+                    if (zeroed || clamped[ wrt1 ] || clamped[ wrt2 ]
+                        || clamped[ wrt3 ]) {
+                        return FloatType { 0 };
+                    }
+                    return this->_eval_dddf( adj.data(), wrt1, wrt2, wrt3 );
+                }
+
+                FloatType eval_dddf( const std::vector<FloatType>& x,
+                                     size_t wrt1, size_t wrt2, size_t wrt3 ) {
+                    return this->eval_dddf( x.data(), x.size(), wrt1, wrt2,
+                                            wrt3 );
+                }
+
+                template<
+                    typename... Coords,
+                    std::enable_if_t<
+                        ( sizeof...( Coords ) > 0 )
+                            && NCPA::types::all_arithmetic_v<Coords...>,
+                        int> = 0>
                 FloatType eval_dddf( Coords... coords ) {
-                    std::vector<FloatType> c { static_cast<FloatType>(
-                        coords )... };
-                    if (c.size() == this->dimensions() + 3) {
-                        size_t wrt3 = static_cast<size_t>( c.back() + 0.1 );
-                        c.pop_back();
-                        size_t wrt2 = static_cast<size_t>( c.back() + 0.1 );
-                        c.pop_back();
-                        size_t wrt1 = static_cast<size_t>( c.back() + 0.1 );
-                        c.pop_back();
-                        return this->eval_dddf( this->adjust_coordinates( c ),
-                                                wrt1, wrt2, wrt3 );
-                    } else if (c.size() == this->dimensions()
-                               && this->dimensions() == 1) {
-                        return this->eval_dddf( this->adjust_coordinates( c ),
-                                                0, 0, 0 );
+                    constexpr size_t N = sizeof...( Coords );
+                    std::array<FloatType, N> c {
+                        static_cast<FloatType>( coords )...
+                    };
+                    const size_t nd = this->dimensions();
+                    if (N == nd + 3) {
+                        size_t wrt1 = static_cast<size_t>( c[ N - 3 ] );
+                        size_t wrt2 = static_cast<size_t>( c[ N - 2 ] );
+                        size_t wrt3 = static_cast<size_t>( c[ N - 1 ] );
+                        return this->eval_dddf( c.data(), nd, wrt1, wrt2,
+                                                wrt3 );
+                    } else if (N == 1 && nd == 1) {
+                        return this->eval_dddf( c.data(), 1, 0, 0, 0 );
                     } else {
-                        throw _ambiguous_coordinates( c, 3, "third" );
+                        throw _ambiguous_coordinates( 3, "third" );
                     }
                 }
 
+                std::vector<FloatType> adjust_coordinates(
+                    std::vector<FloatType> c ) {
+                    const size_t nd = this->dimensions();
+                    if (c.size() != nd) {
+                        throw InvalidDimensions(
+                            "Number of coordinates does not match "
+                            "dimensions" );
+                    }
+                    _check_extrapolators();
+                    for (size_t i = 0; i < nd; ++i) {
+                        c[ i ] = details::extrapolate_coordinate(
+                                     _extrapolators[ i ], c[ i ],
+                                     this->axis_limits( i ) )
+                                     .value;
+                    }
+                    return c;
+                }
+
+                // ---------------------------------------------------------
+                // Data population helpers (1D, 2D, 3D)
+                // ---------------------------------------------------------
                 template<typename Container1, typename Container2>
                 void fill( const Container1& x, const Container2& f ) {
-                    this->_check_dimensions( 1 );
+                    this->_require_dimensions( 1 );
                     if (x.size() != f.size()) {
                         throw InputSizesDoNotMatch(
                             "x and f vectors different sizes" );
                     }
                     this->init( x.size() );
                     for (size_t i = 0; i < x.size(); ++i) {
-                        this->set_axis_value( 0, i, x.at( i ) );
-                        this->set_f_value( i, f.at( i ) );
+                        this->set_axis_value(
+                            0, i, static_cast<FloatType>( x.at( i ) ) );
+                        this->set_f_value(
+                            i, static_cast<FloatType>( f.at( i ) ) );
                     }
                 }
 
                 template<typename Container1, typename Container2>
                 void fill( const Container1& x1, const Container1& x2,
                            const Container2& f ) {
-                    this->_check_dimensions( 2 );
-                    if (( x1.size() * x2.size() ) != f.size()) {
-                        throw InputSizesDoNotMatch(
-                            "x and f vectors different sizes" );
-                    }
-                    this->init( x1.size(), x2.size() );
-                    for (size_t i = 0; i < x1.size(); ++i) {
-                        this->set_axis_value( 0, i, x1.at( i ) );
-                        for (size_t j = 0; j < x2.size(); ++j) {
-                            if (i == 0) {
-                                this->set_axis_value( 1, j, x2.at( j ) );
+                    this->_require_dimensions( 2 );
+                    const size_t n1 = x1.size();
+                    const size_t n2 = x2.size();
+                    if constexpr (details::has_at_2d<Container2>::value) {
+                        if (n1 * n2 != f.size()) {
+                            throw InputSizesDoNotMatch(
+                                "x and f container sizes do not match" );
+                        }
+                    } else {
+                        if (f.size() != n1) {
+                            throw InputSizesDoNotMatch(
+                                "x1 and f outer sizes do not match" );
+                        }
+                        for (size_t i = 0; i < n1; ++i) {
+                            if (f.at( i ).size() != n2) {
+                                throw InputSizesDoNotMatch(
+                                    "x2 and f inner sizes do not match" );
                             }
-                            this->set_f_value(
-                                std::vector<size_t> { i, j },
-                                f.at( std::vector<size_t> { i, j } ) );
+                        }
+                    }
+                    this->init( n1, n2 );
+                    for (size_t j = 0; j < n2; ++j) {
+                        this->set_axis_value(
+                            1, j, static_cast<FloatType>( x2.at( j ) ) );
+                    }
+                    for (size_t i = 0; i < n1; ++i) {
+                        this->set_axis_value(
+                            0, i, static_cast<FloatType>( x1.at( i ) ) );
+                        for (size_t j = 0; j < n2; ++j) {
+                            if constexpr (details::has_at_2d<
+                                              Container2>::value) {
+                                this->set_f_value(
+                                    i, j,
+                                    static_cast<FloatType>( f.at( i, j ) ) );
+                            } else {
+                                this->set_f_value(
+                                    i, j,
+                                    static_cast<FloatType>(
+                                        f.at( i ).at( j ) ) );
+                            }
                         }
                     }
                 }
@@ -222,48 +441,104 @@ namespace NCPA {
                 template<typename Container1, typename Container2>
                 void fill( const Container1& x1, const Container1& x2,
                            const Container1& x3, const Container2& f ) {
-                    if (( x1.size() * x2.size() * x3.size() ) != f.size()) {
-                        throw InputSizesDoNotMatch(
-                            "x and f vectors different sizes" );
-                    }
-                    this->init( x1.size(), x2.size(), x3.size() );
-                    for (size_t i = 0; i < x1.size(); ++i) {
-                        this->set_axis_value( 0, i, x1.at( i ) );
-                        for (size_t j = 0; j < x2.size(); ++j) {
-                            if (i == 0) {
-                                this->set_axis_value( 1, j, x2.at( j ) );
+                    this->_require_dimensions( 3 );
+                    const size_t n1 = x1.size();
+                    const size_t n2 = x2.size();
+                    const size_t n3 = x3.size();
+                    if constexpr (details::has_at_3d<Container2>::value) {
+                        if (n1 * n2 * n3 != f.size()) {
+                            throw InputSizesDoNotMatch(
+                                "x and f container sizes do not match" );
+                        }
+                    } else {
+                        if (f.size() != n1) {
+                            throw InputSizesDoNotMatch(
+                                "x1 and f outer sizes do not match" );
+                        }
+                        for (size_t i = 0; i < n1; ++i) {
+                            if (f.at( i ).size() != n2) {
+                                throw InputSizesDoNotMatch(
+                                    "x2 and f middle sizes do not match" );
                             }
-                            for (size_t k = 0; k < x3.size(); ++k) {
-                                if (i == 0 && j == 0) {
-                                    this->set_axis_value( 2, k, x3.at( k ) );
+                            for (size_t j = 0; j < n2; ++j) {
+                                if (f.at( i ).at( j ).size() != n3) {
+                                    throw InputSizesDoNotMatch(
+                                        "x3 and f inner sizes do not match" );
                                 }
-                                this->set_f_value(
-                                    std::vector<size_t> { i, j, k },
-                                    f.at( std::vector<size_t> { i, j, k } ) );
+                            }
+                        }
+                    }
+                    this->init( n1, n2, n3 );
+                    for (size_t j = 0; j < n2; ++j) {
+                        this->set_axis_value(
+                            1, j, static_cast<FloatType>( x2.at( j ) ) );
+                    }
+                    for (size_t k = 0; k < n3; ++k) {
+                        this->set_axis_value(
+                            2, k, static_cast<FloatType>( x3.at( k ) ) );
+                    }
+                    for (size_t i = 0; i < n1; ++i) {
+                        this->set_axis_value(
+                            0, i, static_cast<FloatType>( x1.at( i ) ) );
+                        for (size_t j = 0; j < n2; ++j) {
+                            for (size_t k = 0; k < n3; ++k) {
+                                if constexpr (details::has_at_3d<
+                                                  Container2>::value) {
+                                    this->set_f_value(
+                                        i, j, k,
+                                        static_cast<FloatType>(
+                                            f.at( i, j, k ) ) );
+                                } else {
+                                    this->set_f_value(
+                                        i, j, k,
+                                        static_cast<FloatType>(
+                                            f.at( i ).at( j ).at( k ) ) );
+                                }
                             }
                         }
                     }
                 }
 
-                template<typename... Dims>
+                template<
+                    typename... Dims,
+                    std::enable_if_t<
+                        ( sizeof...( Dims ) > 0 )
+                            && ( std::is_integral_v<Dims> && ... ),
+                        int> = 0>
                 void init( Dims... dims ) {
                     this->init( std::vector<size_t> {
                         static_cast<size_t>( dims )... } );
                 }
 
                 void set_extrapolator( extrapolator_type extype ) {
+                    _check_extrapolators();
                     for (size_t i = 0; i < this->dimensions(); ++i) {
-                        this->set_extrapolator( i, extype );
+                        _extrapolators[ i ] = extype;
                     }
                 }
 
-                void set_extrapolator( size_t axis,
-                                       extrapolator_type extype ) {
-                    _check_dimensions(axis);
-                    if (_extrapolators.size() < this->dimensions()) {
-                        _extrapolators.resize( this->dimensions() );
+                void set_extrapolator( size_t axis, extrapolator_type extype ) {
+                    if (axis >= this->dimensions()) {
+                        throw InvalidDimensions(
+                            "Axis " + std::to_string( axis )
+                            + " out of range for "
+                            + std::to_string( this->dimensions() )
+                            + "-D interpolator" );
                     }
+                    _check_extrapolators();
                     _extrapolators[ axis ] = extype;
+                }
+
+                extrapolator_type extrapolator( size_t axis = 0 ) {
+                    if (axis >= this->dimensions()) {
+                        throw InvalidDimensions(
+                            "Axis " + std::to_string( axis )
+                            + " out of range for "
+                            + std::to_string( this->dimensions() )
+                            + "-D interpolator" );
+                    }
+                    _check_extrapolators();
+                    return _extrapolators[ axis ];
                 }
 
                 virtual void set_f_value( size_t offset, FloatType val ) {
@@ -288,24 +563,54 @@ namespace NCPA {
                 }
 
             protected:
+                abstract_spline( const abstract_spline& )             = default;
+                abstract_spline( abstract_spline&& ) noexcept         = default;
+                abstract_spline& operator=( const abstract_spline& )  = default;
+                abstract_spline& operator=( abstract_spline&& ) noexcept
+                    = default;
+
+                virtual FloatType _eval_f( const FloatType *x ) = 0;
+                virtual FloatType _eval_df( const FloatType *x, size_t wrt )
+                    = 0;
+                virtual FloatType _eval_ddf( const FloatType *x, size_t wrt1,
+                                             size_t wrt2 )
+                    = 0;
+                virtual FloatType _eval_dddf( const FloatType *x, size_t wrt1,
+                                              size_t wrt2, size_t wrt3 )
+                    = 0;
+
                 std::vector<extrapolator_type> _extrapolators;
 
+                void _adjust_into( const FloatType *coords, size_t nd,
+                                   FloatType *out, bool *clamped,
+                                   bool& zeroed ) {
+                    _check_extrapolators();
+                    zeroed = false;
+                    for (size_t i = 0; i < nd; ++i) {
+                        auto r = details::extrapolate_coordinate(
+                            _extrapolators[ i ], coords[ i ],
+                            this->axis_limits( i ) );
+                        out[ i ]     = r.value;
+                        clamped[ i ] = r.clamped;
+                        if (r.zeroed) {
+                            zeroed = true;
+                        }
+                    }
+                }
+
                 AmbiguousCoordinates _ambiguous_coordinates(
-                    std::vector<FloatType> c, size_t derivnum,
-                    std::string derivname ) const {
+                    size_t derivnum, const std::string& derivname ) const {
                     std::ostringstream oss;
                     oss << "Expected ";
                     if (this->dimensions() == 1) {
-                        oss << this->dimensions() << " or ";
+                        oss << "1 or ";
                     }
                     oss << this->dimensions() + derivnum << " arguments for "
                         << derivname << " derivative: ("
                         << _num_list( "x", this->dimensions() ) << ","
-                        << _num_list( "wrt", 1 ) << ")";
-
+                        << _num_list( "wrt", derivnum ) << ")";
                     if (this->dimensions() == 1) {
-                        oss << " or (" << _num_list( "x", this->dimensions() )
-                            << ") assuming wrt1 == 0";
+                        oss << " or (x1) assuming wrt == 0";
                     }
                     oss << ".";
                     return AmbiguousCoordinates( oss.str() );
@@ -321,29 +626,17 @@ namespace NCPA {
                     }
                 }
 
-                void _check_dimensions( size_t n ) const {
-                    if (n > this->dimensions()) {
-                        throw DimensionsDoNotMatch(
-                            "Dimension " + std::to_string( n )
-                            + " invalid, only have "
-                            + std::to_string( this->dimensions() )
-                            + " dimensions." );
-                    }
-                }
-
-                template<typename T>
-                void _check_dimensions(
-                    const NCPA::arrays::SmartVector<T>& x ) const {
-                    if (x.rank() != this->dimensions()) {
+                void _require_dimensions( size_t expected ) const {
+                    if (expected != this->dimensions()) {
                         throw DimensionsDoNotMatch(
                             "Expected " + std::to_string( this->dimensions() )
-                            + " dimensions, got "
-                            + std::to_string( x.rank() ) );
+                            + "-D call, got " + std::to_string( expected )
+                            + "-D" );
                     }
                 }
 
                 void _check_extrapolators() {
-                    if (_extrapolators.empty()) {
+                    if (_extrapolators.size() != this->dimensions()) {
                         _extrapolators = this->default_extrapolators();
                     }
                 }
@@ -356,193 +649,177 @@ namespace NCPA {
                     }
                 }
 
-                std::string _num_list( std::string base, size_t n ) const {
+                static std::string _num_list( const std::string& base,
+                                              size_t n ) {
                     std::ostringstream oss;
                     for (size_t i = 0; i < n; ++i) {
                         if (i > 0) {
                             oss << ",";
                         }
-                        oss << base << i + 1;
+                        oss << base << ( i + 1 );
                     }
                     return oss.str();
                 }
         };
 
-        template<typename FloatType, typename AxesType, typename FType>
-        class typed_spline : public abstract_spline<FloatType> {
+        template<size_t N, typename FloatType>
+        class spline_nd : public abstract_spline<FloatType> {
+                static_assert( N >= 1 && N <= 3,
+                               "spline_nd supports 1D, 2D, and 3D splines" );
+
             public:
-                typed_spline()          = default;
-                virtual ~typed_spline() = default;
-                typed_spline(
-                    const typed_spline<FloatType, AxesType, FType>& other )
-                    = default;
+                using parent_t = abstract_spline<FloatType>;
+                using AxesType = std::vector<FloatType>;
+                using FType
+                    = std::conditional_t<N == 1, std::vector<FloatType>,
+                                         NCPA::arrays::SmartArray<N, FloatType>>;
+
+                using parent_t::init;
+                using parent_t::set_f_value;
+
+                spline_nd()                                 = default;
+                spline_nd( const spline_nd& )               = default;
+                spline_nd( spline_nd&& ) noexcept           = default;
+                spline_nd& operator=( const spline_nd& )    = default;
+                spline_nd& operator=( spline_nd&& ) noexcept = default;
+                ~spline_nd() override                       = default;
+
+                friend void swap( spline_nd<N, FloatType>& a,
+                                  spline_nd<N, FloatType>& b ) noexcept {
+                    using std::swap;
+                    swap( static_cast<parent_t&>( a ),
+                          static_cast<parent_t&>( b ) );
+                    swap( a._axes, b._axes );
+                    swap( a._f_vals, b._f_vals );
+                }
+
+                size_t dimensions() const override { return N; }
 
                 AxesType& axes( size_t n ) {
-                    if (n >= this->dimensions()) {
+                    if (n >= N) {
                         throw InvalidDimensions(
-                            "Dimensions " + std::to_string( n )
-                            + " too large for "
-                            + std::to_string( this->dimensions() )
-                            + "-D interpolator" );
+                            "Axis " + std::to_string( n ) + " too large for "
+                            + std::to_string( N ) + "-D interpolator" );
                     }
-                    this->init_axes();
-                    return _axes.at( n );
+                    return _axes[ n ];
                 }
 
                 const AxesType& axes( size_t n ) const {
-                    if (n >= this->dimensions()) {
+                    if (n >= N) {
                         throw InvalidDimensions(
-                            "Dimensions " + std::to_string( n )
-                            + " too large for "
-                            + std::to_string( this->dimensions() )
-                            + "-D interpolator" );
+                            "Axis " + std::to_string( n ) + " too large for "
+                            + std::to_string( N ) + "-D interpolator" );
                     }
-                    if (_axes.empty()) {
-                        throw InterpolatorNotReady(
-                            "Axes have not been defined!" );
-                    }
-                    return _axes.at( n );
+                    return _axes[ n ];
                 }
 
-                virtual void clear() override {
+                FType& f() noexcept { return _f_vals; }
+
+                const FType& f() const noexcept { return _f_vals; }
+
+                void clear() override {
                     for (auto& ax : _axes) {
                         ax.clear();
                     }
                     _f_vals.clear();
                 }
 
-                FType& f() { return _f_vals; }
-
-                const FType& f() const { return _f_vals; }
-
-                virtual void init_axes() {
-                    if (_axes.size() < this->dimensions()) {
-                        _axes.resize( this->dimensions() );
+                void init( std::vector<size_t> dims ) override {
+                    this->_check_dimensions( dims );
+                    for (size_t i = 0; i < N; ++i) {
+                        _axes[ i ].resize( dims[ i ] );
+                    }
+                    if constexpr (N == 1) {
+                        _f_vals.resize( dims[ 0 ] );
+                    } else {
+                        _f_vals.resize( dims );
                     }
                 }
 
                 void set_axis_value( size_t axnum, size_t index,
                                      FloatType val ) override {
-                    _axes.at( axnum ).at( index ) = val;
+                    this->axes( axnum ).at( index ) = val;
                 }
 
-                std::vector<std::pair<FloatType, FloatType>> limits()
-                    const override {
-                    std::vector<std::pair<FloatType, FloatType>> lim;
-                    for (auto ax : _axes) {
-                        lim.push_back(
-                            std::make_pair( ax.front(), ax.back() ) );
+                void set_f_value( const std::vector<size_t>& offsets,
+                                  FloatType val ) override {
+                    this->_check_dimensions( offsets );
+                    if constexpr (N == 1) {
+                        _f_vals.at( offsets[ 0 ] ) = val;
+                    } else if constexpr (N == 2) {
+                        _f_vals.at( offsets[ 0 ], offsets[ 1 ] ) = val;
+                    } else {
+                        _f_vals.at( offsets[ 0 ], offsets[ 1 ],
+                                    offsets[ 2 ] ) = val;
                     }
-                    return lim;
+                }
+
+                void set_f_value( size_t offset, FloatType val ) override {
+                    if constexpr (N == 1) {
+                        _f_vals.at( offset ) = val;
+                    } else {
+                        throw DimensionsDoNotMatch(
+                            "1-D set_f_value called on "
+                            + std::to_string( N ) + "-D spline" );
+                    }
+                }
+
+                void set_f_value( size_t o1, size_t o2,
+                                  FloatType val ) override {
+                    if constexpr (N == 2) {
+                        _f_vals.at( o1, o2 ) = val;
+                    } else {
+                        throw DimensionsDoNotMatch(
+                            "2-D set_f_value called on "
+                            + std::to_string( N ) + "-D spline" );
+                    }
+                }
+
+                void set_f_value( size_t o1, size_t o2, size_t o3,
+                                  FloatType val ) override {
+                    if constexpr (N == 3) {
+                        _f_vals.at( o1, o2, o3 ) = val;
+                    } else {
+                        throw DimensionsDoNotMatch(
+                            "3-D set_f_value called on "
+                            + std::to_string( N ) + "-D spline" );
+                    }
+                }
+
+                std::pair<FloatType, FloatType> axis_limits(
+                    size_t axis ) const override {
+                    const auto& ax = this->axes( axis );
+                    if (ax.empty()) {
+                        throw InterpolatorNotReady(
+                            "Axis " + std::to_string( axis )
+                            + " has not been populated" );
+                    }
+                    return { ax.front(), ax.back() };
                 }
 
                 size_t size() const override {
                     size_t n = 1;
                     for (const auto& ax : _axes) {
+                        if (ax.empty()) {
+                            return 0;
+                        }
                         n *= ax.size();
                     }
                     return n;
                 }
 
-
             protected:
-                std::vector<AxesType> _axes;
+                std::array<AxesType, N> _axes;
                 FType _f_vals;
         };
 
         template<typename FloatType>
-        class spline1d : public typed_spline<FloatType, std::vector<FloatType>,
-                                             std::vector<FloatType>> {
-            public:
-                using parent_t
-                    = typed_spline<FloatType, std::vector<FloatType>,
-                                   std::vector<FloatType>>;
-                using AxesType = std::vector<FloatType>;
-                using FType    = std::vector<FloatType>;
-
-                using parent_t::init;
-                spline1d()          = default;
-                virtual ~spline1d() = default;
-
-                size_t dimensions() const override { return 1; }
-
-                void init( std::vector<size_t> dims ) override {
-                    this->_check_dimensions( dims );
-                    this->axes( 0 ).resize( dims.front() );
-
-                    this->f().resize( dims.front() );
-                }
-
-                void set_f_value( std::vector<size_t> offsets,
-                                  FloatType val ) override {
-                    this->_check_dimensions( offsets );
-                    this->f().at( offsets.front() ) = val;
-                }
-        };
+        using spline1d = spline_nd<1, FloatType>;
 
         template<typename FloatType>
-        class spline2d
-            : public typed_spline<FloatType, std::vector<FloatType>,
-                                  NCPA::arrays::SmartArray<2, FloatType>> {
-            public:
-                using parent_t
-                    = typed_spline<FloatType, std::vector<FloatType>,
-                                   NCPA::arrays::SmartArray<2, FloatType>>;
-                using AxesType = std::vector<FloatType>;
-                using FType    = NCPA::arrays::SmartArray<2, FloatType>;
-
-                using parent_t::init;
-                spline2d()          = default;
-                virtual ~spline2d() = default;
-
-                size_t dimensions() const override { return 2; }
-
-                void init( std::vector<size_t> dims ) override {
-                    this->_check_dimensions( dims );
-                    for (size_t i = 0; i < this->dimensions(); ++i) {
-                        this->axes( i ).resize( dims.at( i ) );
-                    }
-                    this->f().resize( dims );
-                }
-
-                void set_f_value( std::vector<size_t> offsets,
-                                  FloatType val ) override {
-                    this->_check_dimensions( offsets );
-                    this->f().at( offsets.at( 0 ), offsets.at( 1 ) ) = val;
-                }
-        };
+        using spline2d = spline_nd<2, FloatType>;
 
         template<typename FloatType>
-        class spline3d
-            : public typed_spline<FloatType, std::vector<FloatType>,
-                                  NCPA::arrays::SmartArray<3, FloatType>> {
-            public:
-                using parent_t
-                    = typed_spline<FloatType, std::vector<FloatType>,
-                                   NCPA::arrays::SmartArray<3, FloatType>>;
-                using AxesType = std::vector<FloatType>;
-                using FType    = NCPA::arrays::SmartArray<3, FloatType>;
-                using parent_t::init;
-
-                spline3d()          = default;
-                virtual ~spline3d() = default;
-
-                size_t dimensions() const override { return 3; }
-
-                void init( std::vector<size_t> dims ) override {
-                    this->_check_dimensions( dims );
-                    for (size_t i = 0; i < this->dimensions(); ++i) {
-                        this->axes( i ).resize( dims.at( i ) );
-                    }
-                    this->f().resize( dims );
-                }
-
-                void set_f_value( std::vector<size_t> offsets,
-                                  FloatType val ) override {
-                    this->_check_dimensions( offsets );
-                    this->f().at( offsets.at( 0 ), offsets.at( 1 ),
-                                  offsets.at( 2 ) ) = val;
-                }
-        };
+        using spline3d = spline_nd<3, FloatType>;
     }  // namespace interpolation
 }  // namespace NCPA
