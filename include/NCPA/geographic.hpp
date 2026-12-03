@@ -3,13 +3,13 @@
 #include "NCPA/constants.hpp"
 #include "NCPA/math.hpp"
 
+#include <algorithm>
 #include <cmath>
-#include <complex>
 #include <cstdio>
-#include <cstdlib>
-#include <cstring>
 #include <stdexcept>
 #include <string>
+#include <tuple>
+#include <vector>
 
 namespace NCPA {
     namespace geographic {
@@ -17,6 +17,8 @@ namespace NCPA {
         // forward declarations
         template<typename T = double>
         class Location;
+        template<typename T>
+        T az2math( T deg_in );
         double azimuth( double lat1_deg, double lon1_deg, double lat2_deg,
                         double lon2_deg );
         double backazimuth( double lat1_deg, double lon1_deg, double lat2_deg,
@@ -37,11 +39,13 @@ namespace NCPA {
                            double lon2_deg, double bearing2_deg,
                            double& lat3_deg, double& lon3_deg );
         double km2deg( double angular );
-        void latlon2xy( size_t npts, double *lat, double *lon, double *x,
-                        double *y, double reflat );
+        void latlon2xy( size_t npts, const double *lat, const double *lon,
+                        double *x, double *y, double reflat );
         void latlon2xy( const std::vector<double>& lat,
                         const std::vector<double>& lon, std::vector<double>& x,
                         std::vector<double>& y, double reflat );
+        template<typename T>
+        T math2az( T deg_in );
         template<typename T>
         T normalize_azimuth( T in, bool radians = false );
         double normalizeLon( double lon );
@@ -71,10 +75,8 @@ namespace NCPA {
                 }
 
                 bool operator==( const Location& other ) const {
-                    if (_lat == other.lat() && _lon == other.lon()
-                        && _elev == other.elev())
-                        return true;
-                    return false;
+                    return std::tie( _lat, _lon, _elev )
+                        == std::tie( other._lat, other._lon, other._elev );
                 }
 
                 bool operator!=( const Location& other ) const {
@@ -82,25 +84,12 @@ namespace NCPA {
                 }
 
                 bool operator<( const Location& other ) const {
-                    if (_lat < other.lat())
-                        return true;
-                    else if (_lat > other.lat())
-                        return false;
-                    else if (_lon < other.lon())
-                        return true;
-                    else
-                        return false;
+                    return std::tie( _lat, _lon, _elev )
+                         < std::tie( other._lat, other._lon, other._elev );
                 }
 
                 bool operator>( const Location& other ) const {
-                    if (_lat > other.lat())
-                        return true;
-                    else if (_lat < other.lat())
-                        return false;
-                    else if (_lon > other.lon())
-                        return true;
-                    else
-                        return false;
+                    return other < *this;
                 }
 
                 T& lat() { return _lat; }
@@ -156,20 +145,21 @@ namespace NCPA {
         }
 
         inline std::string dms_str( double coord ) {
-            int sign  = coord >= 0 ? 1 : -1;
-            coord     = std::fabs( coord );
-            int degs  = (int)( std::floor( coord ) );
-            coord    -= degs;
-            coord    *= 60.0;
-            int mins  = (int)( std::floor( coord ) );
-            coord    -= mins;
-            coord    *= 60.0;
-            degs     *= sign;
+            const bool neg         = ( coord < 0.0 );
+            const double abs_coord = std::fabs( coord );
+            long long total_ms     = std::llround( abs_coord * 3600000.0 );
+            const long long degs   = total_ms / 3600000;
+            total_ms              %= 3600000;
+            const long long mins   = total_ms / 60000;
+            total_ms              %= 60000;
+            const double secs      = static_cast<double>( total_ms ) / 1000.0;
 
-            char buffer[ 256 ];
-            std::snprintf( buffer, 255, "%dd%02d'%06.3f\"", degs, mins, coord );
-            std::string s( buffer );
-            return s;
+            char buffer[ 64 ];
+            std::snprintf(
+                buffer, sizeof( buffer ), "%s%lldd%02lld'%06.3f\"",
+                ( neg && ( degs > 0 || mins > 0 || total_ms > 0 ) ) ? "-" : "",
+                degs, mins, secs );
+            return std::string( buffer );
         }
 
         inline constexpr double earthradius() {
@@ -177,39 +167,50 @@ namespace NCPA {
         }
 
         inline double earthradius( double lat ) {
-            double a = 6378.137;
-            double b = 6356.7523;
-            lat      = NCPA::math::deg2rad( lat );
-            double numerator
-                = a * a * a * a * std::cos( lat ) * std::cos( lat )
-                + b * b * b * b * std::sin( lat ) * std::sin( lat );
-            double denominator
-                = a * a * std::cos( lat ) + b * b * std::sin( lat );
-            return std::sqrt( numerator / denominator );
+            constexpr double a = 6378.137;
+            constexpr double b = 6356.7523;
+            const double lat_r = NCPA::math::deg2rad( lat );
+            const double c     = std::cos( lat_r );
+            const double s     = std::sin( lat_r );
+            const double ac    = a * c;
+            const double bs    = b * s;
+            const double num   = ( a * ac ) * ( a * ac )
+                               + ( b * bs ) * ( b * bs );
+            const double den   = ac * ac + bs * bs;
+            return std::sqrt( num / den );
         }
 
         inline void great_circle( double startlat, double startlon,
                                   double azimuth, double range_km, int length,
                                   double *pathlat, double *pathlon ) {
-            double lat1  = NCPA::math::deg2rad( startlat );
-            double lon1  = NCPA::math::deg2rad( startlon );
-            // double d = range_km / 6371.0;
-            double brng  = NCPA::math::deg2rad( azimuth );
+            if (length <= 0) {
+                return;
+            }
+            const double lat1     = NCPA::math::deg2rad( startlat );
+            const double lon1     = NCPA::math::deg2rad( startlon );
+            const double brng     = NCPA::math::deg2rad( azimuth );
+            const double sin_lat1 = std::sin( lat1 );
+            const double cos_lat1 = std::cos( lat1 );
+            const double sin_brng = std::sin( brng );
+            const double cos_brng = std::cos( brng );
+            const double Re       = earthradius();
+
             pathlat[ 0 ] = startlat;
             pathlon[ 0 ] = startlon;
-            for (int i = 1; i < length; i++) {
-                double d     = ( range_km / ( length - 1 ) ) * i / 6371.0;
-                pathlat[ i ] = NCPA::math::rad2deg( std::asin(
-                    std::sin( lat1 ) * std::cos( d )
-                    + std::cos( lat1 ) * std::sin( d ) * std::cos( brng ) ) );
-                pathlon[ i ] = normalizeLon( NCPA::math::rad2deg(
+            for (int i = 1; i < length; ++i) {
+                const double d
+                    = ( range_km / static_cast<double>( length - 1 ) )
+                    * static_cast<double>( i ) / Re;
+                const double sin_d = std::sin( d );
+                const double cos_d = std::cos( d );
+                const double lat_i = std::asin( std::clamp(
+                    sin_lat1 * cos_d + cos_lat1 * sin_d * cos_brng, -1.0,
+                    1.0 ) );
+                pathlat[ i ]       = NCPA::math::rad2deg( lat_i );
+                pathlon[ i ]       = normalizeLon( NCPA::math::rad2deg(
                     lon1
-                    + std::atan2( std::sin( brng ) * std::sin( d )
-                                      * std::cos( lat1 ),
-                                  std::cos( d )
-                                      - std::sin( lat1 )
-                                            * std::sin( NCPA::math::deg2rad(
-                                                pathlat[ i ] ) ) ) ) );
+                    + std::atan2( sin_brng * sin_d * cos_lat1,
+                                  cos_d - sin_lat1 * std::sin( lat_i ) ) ) );
             }
         }
 
@@ -217,8 +218,13 @@ namespace NCPA {
                                   double azimuth, double range_km, int length,
                                   std::vector<double>& pathlat,
                                   std::vector<double>& pathlon ) {
-            pathlat.resize( length );
-            pathlon.resize( length );
+            if (length <= 0) {
+                pathlat.clear();
+                pathlon.clear();
+                return;
+            }
+            pathlat.resize( static_cast<size_t>( length ) );
+            pathlon.resize( static_cast<size_t>( length ) );
             great_circle( startlat, startlon, azimuth, range_km, length,
                           pathlat.data(), pathlon.data() );
         }
@@ -227,62 +233,72 @@ namespace NCPA {
                                   double bearing1_deg, double lat2_deg,
                                   double lon2_deg, double bearing2_deg,
                                   double& lat3_deg, double& lon3_deg ) {
-            double lat1   = NCPA::math::deg2rad( lat1_deg );
-            double lat2   = NCPA::math::deg2rad( lat2_deg );
-            double lon1   = NCPA::math::deg2rad( lon1_deg );
-            double lon2   = NCPA::math::deg2rad( lon2_deg );
-            double theta1 = NCPA::math::deg2rad( bearing1_deg );
-            double theta2 = NCPA::math::deg2rad( bearing2_deg );
-            double dlat   = lat2 - lat1;
-            double dlon   = lon2 - lon1;
+            const double lat1   = NCPA::math::deg2rad( lat1_deg );
+            const double lat2   = NCPA::math::deg2rad( lat2_deg );
+            const double lon1   = NCPA::math::deg2rad( lon1_deg );
+            const double lon2   = NCPA::math::deg2rad( lon2_deg );
+            const double theta1 = NCPA::math::deg2rad( bearing1_deg );
+            const double theta2 = NCPA::math::deg2rad( bearing2_deg );
+            const double dlat   = lat2 - lat1;
+            const double dlon   = lon2 - lon1;
 
-            double d12
-                = 2.0
-                * std::asin( std::sqrt(
-                    std::sin( dlat / 2 ) * std::sin( dlat / 2 )
-                    + std::cos( lat1 ) * std::cos( lat2 )
-                          * std::sin( dlon / 2 ) * std::sin( dlon / 2 ) ) );
-            double phi1
-                = std::acos( std::sin( lat2 )
-                             - std::sin( lat1 ) * std::cos( d12 )
-                                   / std::sin( d12 ) * std::cos( lat1 ) );
-            double phi2
-                = std::acos( std::sin( lat1 )
-                             - std::sin( lat2 ) * std::cos( d12 )
-                                   / std::sin( d12 ) * std::cos( lat2 ) );
+            const double half_dlat = std::sin( dlat / 2.0 );
+            const double half_dlon = std::sin( dlon / 2.0 );
+            const double h = std::clamp( half_dlat * half_dlat
+                                             + std::cos( lat1 )
+                                                   * std::cos( lat2 )
+                                                   * half_dlon * half_dlon,
+                                         0.0, 1.0 );
+            const double d12     = 2.0 * std::asin( std::sqrt( h ) );
+            const double sin_d12 = std::sin( d12 );
+            const double cos_d12 = std::cos( d12 );
+
+            const double phi1 = std::acos( std::clamp(
+                ( std::sin( lat2 ) - std::sin( lat1 ) * cos_d12 )
+                    / ( sin_d12 * std::cos( lat1 ) ),
+                -1.0, 1.0 ) );
+            const double phi2 = std::acos( std::clamp(
+                ( std::sin( lat1 ) - std::sin( lat2 ) * cos_d12 )
+                    / ( sin_d12 * std::cos( lat2 ) ),
+                -1.0, 1.0 ) );
+
+            constexpr double pi     = NCPA::constants::pi_v<double>;
+            constexpr double two_pi = 2.0 * pi;
+            auto wrap_pm_pi         = []( double angle ) {
+                double r = std::fmod( angle + pi, two_pi );
+                if (r < 0.0) {
+                    r += two_pi;
+                }
+                return r - pi;
+            };
 
             double theta12, theta21;
-            if (std::sin( lon2 - lon1 ) > 0) {
+            if (std::sin( lon2 - lon1 ) > 0.0) {
                 theta12 = phi1;
-                theta21 = 2 * NCPA::constants::pi_v<double> - phi2;
+                theta21 = two_pi - phi2;
             } else {
-                theta12 = 2 * NCPA::constants::pi_v<double> - phi1;
+                theta12 = two_pi - phi1;
                 theta21 = phi2;
             }
 
-            double alpha1 = std::fmod( theta1 - theta12 + NCPA::constants::pi_v<double>,
-                                       2 * NCPA::constants::pi_v<double> )
-                          - NCPA::constants::pi_v<double>;
-            double alpha2 = std::fmod( theta21 - theta2 + NCPA::constants::pi_v<double>,
-                                       2 * NCPA::constants::pi_v<double> )
-                          - NCPA::constants::pi_v<double>;
-            double alpha3 = std::acos(
+            const double alpha1 = wrap_pm_pi( theta1 - theta12 );
+            const double alpha2 = wrap_pm_pi( theta21 - theta2 );
+            const double alpha3 = std::acos( std::clamp(
                 -std::cos( alpha1 ) * std::cos( alpha2 )
-                + std::sin( alpha1 ) * std::sin( alpha2 ) * std::cos( d12 ) );
-            double d13 = std::atan2(
-                std::sin( d12 ) * std::sin( alpha1 ) * std::sin( alpha2 ),
+                    + std::sin( alpha1 ) * std::sin( alpha2 ) * cos_d12,
+                -1.0, 1.0 ) );
+            const double d13 = std::atan2(
+                sin_d12 * std::sin( alpha1 ) * std::sin( alpha2 ),
                 std::cos( alpha2 ) + std::cos( alpha1 ) * std::cos( alpha3 ) );
-            double lat3   = std::asin( std::sin( lat1 ) * std::cos( d13 )
-                                       + std::cos( lat1 ) * std::sin( d13 )
-                                             * std::cos( theta1 ) );
-            lat3_deg      = NCPA::math::rad2deg( lat3 );
-            double dlon13 = std::atan2(
+            const double lat3 = std::asin( std::clamp(
+                std::sin( lat1 ) * std::cos( d13 )
+                    + std::cos( lat1 ) * std::sin( d13 ) * std::cos( theta1 ),
+                -1.0, 1.0 ) );
+            lat3_deg          = NCPA::math::rad2deg( lat3 );
+            const double dlon13 = std::atan2(
                 std::sin( theta1 ) * std::sin( d13 ) * std::cos( lat1 ),
                 std::cos( d13 ) - std::sin( lat1 ) * std::sin( lat3 ) );
-            lon3_deg = NCPA::math::rad2deg(
-                std::fmod( lon1 + dlon13 + NCPA::constants::pi_v<double>,
-                           2 * NCPA::constants::pi_v<double> )
-                - NCPA::constants::pi_v<double> );
+            lon3_deg = NCPA::math::rad2deg( wrap_pm_pi( lon1 + dlon13 ) );
         }
 
         inline double km2deg( double linear ) {
@@ -291,19 +307,23 @@ namespace NCPA {
         }
 
         // convert a series of lat/lon points to absolute x/y points using an
-        // equirectangular projection, with reference latitide chosen to be the
+        // equirectangular projection, with reference latitude chosen to be the
         // center of the latitude range
-        inline void latlon2xy( size_t npts, double *lat, double *lon,
-                               double *x, double *y, double reflat ) {
+        inline void latlon2xy( size_t npts, const double *lat,
+                               const double *lon, double *x, double *y,
+                               double reflat ) {
+            if (npts == 0) {
+                return;
+            }
             if (reflat < -90.0) {
                 reflat = 0.5
                        * ( NCPA::math::max( lat, npts )
-                           - NCPA::math::min( lat, npts ) );
+                           + NCPA::math::min( lat, npts ) );
             }
-            double Re = earthradius( reflat );
-            for (size_t i = 0; i < npts; i++) {
-                x[ i ] = Re * NCPA::math::deg2rad( lon[ i ] )
-                       * std::cos( NCPA::math::deg2rad( reflat ) );
+            const double Re         = earthradius( reflat );
+            const double cos_reflat = std::cos( NCPA::math::deg2rad( reflat ) );
+            for (size_t i = 0; i < npts; ++i) {
+                x[ i ] = Re * NCPA::math::deg2rad( lon[ i ] ) * cos_reflat;
                 y[ i ] = Re * NCPA::math::deg2rad( lat[ i ] );
             }
         }
@@ -316,50 +336,76 @@ namespace NCPA {
                 throw std::runtime_error(
                     "Mismatched input lat/lon vector lengths!" );
             }
-
-            if (reflat < -90.0) {
-                reflat = 0.5
-                       * ( NCPA::math::max( lat ) - NCPA::math::min( lat ) );
-            }
-            double Re = earthradius( reflat );
-            x.clear();
-            y.clear();
-            x.resize( lat.size(), 0.0 );
-            y.resize( lat.size(), 0.0 );
-
-            for (size_t i = 0; i < lat.size(); i++) {
-                x[ i ] = Re * NCPA::math::deg2rad( lon[ i ] )
-                       * std::cos( NCPA::math::deg2rad( reflat ) );
-                y[ i ] = Re * NCPA::math::deg2rad( lat[ i ] );
-            }
+            x.assign( lat.size(), 0.0 );
+            y.assign( lat.size(), 0.0 );
+            latlon2xy( lat.size(), lat.data(), lon.data(), x.data(), y.data(),
+                       reflat );
         }
 
         /**
-        @brief Normalizes an azimuth into the range [0,360)
-        @param in The azimuth value to normalize, in degrees.
-        @returns The normalized azimuth, in degrees.
+         * @brief Converts from geographic azimuth to math angle
+         * @param deg_in The input value in degrees CW from north
+         * @returns The same value in degrees CCW from the x-axis in [0, 360)
+         */
+        template<typename T>
+        T az2math( T deg_in ) {
+            if (!std::isfinite( static_cast<double>( deg_in ) )) {
+                return deg_in;
+            }
+            T deg_out = std::fmod( T { 90 } - deg_in, T { 360 } );
+            if (deg_out < T { 0 }) {
+                deg_out += T { 360 };
+            }
+            return deg_out;
+        }
+
+        /**
+         * @brief Converts from math angles to geographic azimuth
+         * @param deg_in The input value in degrees CCW from the x-axis
+         * @returns The same value in degrees CW from north in [0, 360)
+         */
+        template<typename T>
+        T math2az( T deg_in ) {
+            if (!std::isfinite( static_cast<double>( deg_in ) )) {
+                return deg_in;
+            }
+            T deg_out = std::fmod( T { 90 } - deg_in, T { 360 } );
+            if (deg_out < T { 0 }) {
+                deg_out += T { 360 };
+            }
+            return deg_out;
+        }
+
+        /**
+        @brief Normalizes an azimuth into the range [0,360) or [0, 2*pi)
+        @param in The azimuth value to normalize.
+        @param radians True if input is in radians, false for degrees.
+        @returns The normalized azimuth.
         */
         template<typename T>
         T normalize_azimuth( T in, bool radians ) {
-            double interval = radians ? 2.0 * M_PI : 360.0;
-            double out      = (double)in;
-            while (out < 0.0) {
+            const double val = static_cast<double>( in );
+            if (!std::isfinite( val )) {
+                return in;
+            }
+            const double interval
+                = radians ? 2.0 * NCPA::constants::pi_v<double> : 360.0;
+            double out = std::fmod( val, interval );
+            if (out < 0.0) {
                 out += interval;
             }
-            while (out >= interval) {
-                out -= interval;
-            }
-            return (T)out;
+            return static_cast<T>( out );
         }
 
         inline double normalizeLon( double lon ) {
-            while (lon > 180.0) {
-                lon -= 360.0;
+            if (!std::isfinite( lon )) {
+                return lon;
             }
-            while (lon <= -180.0) {
+            lon = std::fmod( lon + 180.0, 360.0 );
+            if (lon <= 0.0) {
                 lon += 360.0;
             }
-            return lon;
+            return lon - 180.0;
         }
 
         /*
@@ -368,15 +414,20 @@ namespace NCPA {
          */
         inline double range( double lat1_deg, double lon1_deg, double lat2_deg,
                              double lon2_deg ) {
-            double dLat = NCPA::math::deg2rad( lat2_deg - lat1_deg );
-            double dLon = NCPA::math::deg2rad( lon2_deg - lon1_deg );
-            double lat1 = NCPA::math::deg2rad( lat1_deg );
-            double lat2 = NCPA::math::deg2rad( lat2_deg );
+            const double dLat = NCPA::math::deg2rad( lat2_deg - lat1_deg );
+            const double dLon = NCPA::math::deg2rad( lon2_deg - lon1_deg );
+            const double lat1 = NCPA::math::deg2rad( lat1_deg );
+            const double lat2 = NCPA::math::deg2rad( lat2_deg );
 
-            double a = std::sin( dLat / 2 ) * std::sin( dLat / 2 )
-                     + std::sin( dLon / 2 ) * std::sin( dLon / 2 )
-                           * std::cos( lat1 ) * std::cos( lat2 );
-            double c = 2.0 * std::atan2( std::sqrt( a ), std::sqrt( 1 - a ) );
+            const double half_dlat = std::sin( dLat / 2.0 );
+            const double half_dlon = std::sin( dLon / 2.0 );
+            const double a = std::clamp(
+                half_dlat * half_dlat
+                    + half_dlon * half_dlon * std::cos( lat1 )
+                          * std::cos( lat2 ),
+                0.0, 1.0 );
+            const double c
+                = 2.0 * std::atan2( std::sqrt( a ), std::sqrt( 1.0 - a ) );
             return c * earthradius( 0.5 * lat1_deg + 0.5 * lat2_deg );
         }
 

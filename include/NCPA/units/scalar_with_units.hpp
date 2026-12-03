@@ -16,7 +16,8 @@ namespace NCPA {
     namespace units {
         template<typename T,
                  std::enable_if_t<std::is_floating_point_v<T>, int> ENABLER>
-        class ScalarWithUnits {
+        class [[deprecated( "Use NCPA::units::WithUnits<T>" )]]
+        ScalarWithUnits {
             public:
                 ScalarWithUnits() : _value { 0.0 }, _units { nullptr } {}
 

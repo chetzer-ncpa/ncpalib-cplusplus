@@ -49,6 +49,12 @@ namespace NCPA {
             virtual ~CloneBase()                    = default;
             virtual std::unique_ptr<BASE> clone() const         = 0;
             virtual std::unique_ptr<BASE> default_clone() const = 0;
+
+        protected:
+            CloneBase( const CloneBase& )                = default;
+            CloneBase( CloneBase&& ) noexcept            = default;
+            CloneBase& operator=( const CloneBase& )     = default;
+            CloneBase& operator=( CloneBase&& ) noexcept = default;
     };
 
     template<typename BASE>
@@ -58,22 +64,18 @@ namespace NCPA {
             virtual ~ConcreteCloneBase()                            = default;
             ConcreteCloneBase( const ConcreteCloneBase<BASE>& )     = default;
             ConcreteCloneBase( ConcreteCloneBase<BASE>&& ) noexcept = default;
+            ConcreteCloneBase& operator=( const ConcreteCloneBase<BASE>& )
+                = default;
+            ConcreteCloneBase& operator=( ConcreteCloneBase<BASE>&& ) noexcept
+                = default;
 
             std::unique_ptr<BASE> clone() const override {
-                return std::unique_ptr<BASE>(
-                    new BASE( static_cast<const BASE&>( *this ) ) );
+                return std::make_unique<BASE>(
+                    static_cast<const BASE&>( *this ) );
             }
 
             std::unique_ptr<BASE> default_clone() const override {
-                // return std::unique_ptr<BASE>( new BASE() );
                 return std::make_unique<BASE>();
-            }
-
-            friend void swap( ConcreteCloneBase<BASE>& a,
-                              ConcreteCloneBase<BASE>& b ) noexcept {
-                using std::swap;
-                swap( static_cast<CloneBase<BASE>&>( a ),
-                      static_cast<CloneBase<BASE>&>( b ) );
             }
     };
 
@@ -81,17 +83,26 @@ namespace NCPA {
     class Cloneable : public BASE_OR_INTERFACE {
         public:
             using cloneable_type = Cloneable<DERIVED, BASE_OR_INTERFACE>;
-            using base_type      = typename BASE_OR_INTERFACE::BaseType;
-            using clone_ptr      = std::unique_ptr<base_type>;
+            using cloneable_t [[deprecated( "Use cloneable_type" )]]
+            = cloneable_type;
+            using base_type = typename BASE_OR_INTERFACE::BaseType;
+            using clone_ptr = std::unique_ptr<base_type>;
 
-            // Cloneable() {}
-            template<typename... Args>
-            explicit Cloneable( Args&&...args ) :
+            template<typename... Args,
+                     typename = std::enable_if_t<
+                         !( sizeof...( Args ) == 1
+                            && ( std::is_base_of_v<cloneable_type,
+                                                   std::decay_t<Args>>
+                                 || ... ) )>>
+            explicit Cloneable( Args&&... args ) :
                 BASE_OR_INTERFACE( std::forward<Args>( args )... ) {}
 
             virtual ~Cloneable() = default;
             Cloneable( const cloneable_type& other ) = default;
             Cloneable( cloneable_type&& other ) noexcept = default;
+            cloneable_type& operator=( const cloneable_type& other ) = default;
+            cloneable_type& operator=( cloneable_type&& other ) noexcept
+                = default;
 
             friend void swap( cloneable_type& a, cloneable_type& b ) noexcept {
                 using std::swap;
@@ -106,25 +117,21 @@ namespace NCPA {
 
             clone_ptr default_clone() const override {
                 static_assert(
-                    std::is_default_constructible<DERIVED>::value,
+                    std::is_default_constructible_v<DERIVED>,
                     "Cloneable classes must have a default constructor" );
                 return std::make_unique<DERIVED>();
             }
     };
 
+    template<typename U, typename Base, typename = void>
+    struct can_clone_to : std::false_type {};
+
     template<typename U, typename Base>
-    class can_clone_to {
-        private:
-            template<typename X>
-            static auto test( int ) -> typename std::is_convertible<
-                decltype( std::declval<const X>().clone() ),
-                std::unique_ptr<Base>>::type;
+    struct can_clone_to<
+        U, Base, std::void_t<decltype( std::declval<const U&>().clone() )>>
+        : std::is_convertible<decltype( std::declval<const U&>().clone() ),
+                              std::unique_ptr<Base>> {};
 
-            template<typename>
-            static std::false_type test( ... );
-
-        public:
-            inline static constexpr bool value
-                = decltype( test<U>( 0 ) )::value;
-    };
+    template<typename U, typename Base>
+    inline constexpr bool can_clone_to_v = can_clone_to<U, Base>::value;
 }  // namespace NCPA

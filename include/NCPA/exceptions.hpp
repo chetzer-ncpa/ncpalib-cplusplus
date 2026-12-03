@@ -3,12 +3,14 @@
 #include <stdexcept>
 #include <string>
 
-#define NCPA_DEFINE_EXCEPTION( _EXCEPTION_NAME_, _EXCEPTION_BASE_ )       \
-    class _EXCEPTION_NAME_ : public _EXCEPTION_BASE_ {                    \
-        public:                                                           \
-            _EXCEPTION_NAME_( const std::string& msg = "" ) :             \
-                _EXCEPTION_BASE_( std::string( #_EXCEPTION_NAME_ ) + ": " \
-                                  + msg ) {}                              \
+#define NCPA_DEFINE_EXCEPTION( _EXCEPTION_NAME_, _EXCEPTION_BASE_ )           \
+    class _EXCEPTION_NAME_ : public _EXCEPTION_BASE_ {                        \
+        public:                                                               \
+            explicit _EXCEPTION_NAME_( const std::string& msg = "" ) :        \
+                _EXCEPTION_BASE_( msg.empty()                                 \
+                                      ? std::string( #_EXCEPTION_NAME_ )      \
+                                      : std::string( #_EXCEPTION_NAME_ )      \
+                                            + ": " + msg ) {}                 \
     };
 
 namespace NCPA {
@@ -24,5 +26,5 @@ namespace NCPA {
 #ifndef THROW_METHOD_NOT_IMPLEMENTED
 #  define THROW_METHOD_NOT_IMPLEMENTED                         \
       throw NCPA::NotImplementedError( std::string( __func__ ) \
-                                       + ": Not implemented" );
+                                       + ": Not implemented" )
 #endif

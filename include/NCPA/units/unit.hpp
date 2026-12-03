@@ -5,16 +5,19 @@
 #include "NCPA/units/declarations.hpp"
 #include "NCPA/units/exceptions.hpp"
 
-#include <array>
-#include <iostream>
+#include <algorithm>
+#include <iterator>
+#include <ostream>
 #include <sstream>
 #include <stdexcept>
+#include <string>
+#include <string_view>
+#include <type_traits>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace NCPA {
-    
-
     namespace units {
         using NCPA::types::is_unit_convertible;
         using NCPA::types::is_unit_convertible_container;
@@ -26,9 +29,11 @@ namespace NCPA {
             public:
                 Unit() = default;
 
-                Unit( std::string name, std::vector<std::string> aliases = {},
-                      const Unit *reference = nullptr, double scale = 1.0,
-                      double prescale = 0.0, double postscale = 0.0 ) :
+                explicit Unit( std::string name,
+                               std::vector<std::string> aliases = {},
+                               const Unit *reference = nullptr,
+                               double scale = 1.0, double prescale = 0.0,
+                               double postscale = 0.0 ) :
                     _name { std::move( name ) },
                     _aliases { std::move( aliases ) },
                     _scale { scale },
@@ -46,7 +51,6 @@ namespace NCPA {
 
                 virtual const Unit *reference() const {
                     return ( _reference == nullptr ? this : _reference );
-                    // return _reference;
                 }
 
                 virtual const Unit *base_reference() const {
@@ -58,6 +62,9 @@ namespace NCPA {
                 }
 
                 virtual bool equals( const Unit *other ) const {
+                    if (other == nullptr) {
+                        return false;
+                    }
                     bool isbase1 = this->is_base_reference();
                     bool isbase2 = other->is_base_reference();
 
@@ -65,7 +72,6 @@ namespace NCPA {
                         return false;
                     } else if (isbase1 && isbase2) {
                         return ( this->name() == other->name() );
-
                     } else {
                         return ( this->reference()->equals(
                                    other->reference() ) )
@@ -101,8 +107,7 @@ namespace NCPA {
                 }
 
                 template<typename T>
-                T convert_to( const T& value,
-                              const std::string& target ) const {
+                T convert_to( const T& value, std::string_view target ) const {
                     return convert_to<T>(
                         value, details::_units_from_string( target ) );
                 }
@@ -129,33 +134,23 @@ namespace NCPA {
                         return value;
                     }
 
-                    if constexpr (NCPA::types::is_complex_v<T>) {
-                        if (target.equals( reference() )) {
-                            return T { this->to_reference( value.real() ),
-                                       this->to_reference( value.imag() ) };
-                        } else {
-                            return T {
-                                target.from_base_reference(
-                                    this->to_base_reference( value.real() ) ),
-                                target.from_base_reference(
-                                    this->to_base_reference( value.imag() ) )
-                            };
-                        }
-                    } else if constexpr (is_unit_convertible_container_v<T>) {
+                    const bool direct_to_ref = target.equals( reference() );
+                    if constexpr (is_unit_convertible_container_v<T>) {
                         T converted;
-                        std::transform( value.begin(), value.end(),
-                                        std::back_inserter( converted ),
-                                        [ & ]( const auto& v ) {
-                                            return convert_to( v, target );
-                                        } );
+                        if constexpr (NCPA::types::is_std_vector_v<T>) {
+                            converted.reserve( value.size() );
+                        }
+                        std::transform(
+                            value.begin(), value.end(),
+                            std::back_inserter( converted ),
+                            [ this, &target, direct_to_ref ]( const auto& v ) {
+                                return this->_convert_scalar_unchecked(
+                                    v, target, direct_to_ref );
+                            } );
                         return converted;
                     } else {
-                        if (target.equals( reference() )) {
-                            return this->to_reference( value );
-                        } else {
-                            return target.from_base_reference(
-                                this->to_base_reference( value ) );
-                        }
+                        return this->_convert_scalar_unchecked(
+                            value, target, direct_to_ref );
                     }
                 }
 
@@ -163,19 +158,27 @@ namespace NCPA {
                 void convert_to( InputIterator ibegin, InputIterator iend,
                                  OutputIterator out,
                                  const Unit& target ) const {
+                    if (!this->is_convertible_to( target )) {
+                        throw this->invalid_conversion( target );
+                    }
+                    if (target.equals( this )) {
+                        std::copy( ibegin, iend, out );
+                        return;
+                    }
+                    const bool direct_to_ref = target.equals( reference() );
                     std::transform(
-                        ibegin, iend, out, [ & ]( const auto& value ) {
-                            return this->convert_to( value, target );
+                        ibegin, iend, out,
+                        [ this, &target, direct_to_ref ]( const auto& value ) {
+                            return this->_convert_scalar_unchecked(
+                                value, target, direct_to_ref );
                         } );
                 }
 
-                // template<typename T = double, ENABLE_FUNCTION_IF_REAL( T )>
                 double to_reference( double value ) const {
                     return ( value + _prescale_offset ) * _scale
                          + _postscale_offset;
                 }
 
-                // template<typename T = double, ENABLE_FUNCTION_IF_REAL( T )>
                 double to_base_reference( double value ) const {
                     if (is_base_reference()) {
                         return value;
@@ -185,13 +188,11 @@ namespace NCPA {
                     }
                 }
 
-                // template<typename T = double, ENABLE_FUNCTION_IF_REAL( T )>
                 double from_reference( double value ) const {
                     return ( ( value - _postscale_offset ) / _scale )
                          - _prescale_offset;
                 }
 
-                // template<typename T = double, ENABLE_FUNCTION_IF_REAL( T )>
                 double from_base_reference( double value ) const {
                     if (is_base_reference()) {
                         return value;
@@ -210,37 +211,59 @@ namespace NCPA {
                 std::string to_string() const { return _name; }
 
             private:
+                template<typename T>
+                T _convert_scalar_unchecked( const T& value,
+                                             const Unit& target,
+                                             bool direct_to_ref ) const {
+                    if constexpr (NCPA::types::is_complex_v<T>) {
+                        using S = typename T::value_type;
+                        if (direct_to_ref) {
+                            return T {
+                                static_cast<S>( this->to_reference(
+                                    static_cast<double>( value.real() ) ) ),
+                                static_cast<S>( this->to_reference(
+                                    static_cast<double>( value.imag() ) ) )
+                            };
+                        } else {
+                            return T {
+                                static_cast<S>( target.from_base_reference(
+                                    this->to_base_reference(
+                                        static_cast<double>(
+                                            value.real() ) ) ) ),
+                                static_cast<S>( target.from_base_reference(
+                                    this->to_base_reference(
+                                        static_cast<double>(
+                                            value.imag() ) ) ) )
+                            };
+                        }
+                    } else {
+                        if (direct_to_ref) {
+                            return static_cast<T>( this->to_reference(
+                                static_cast<double>( value ) ) );
+                        } else {
+                            return static_cast<T>( target.from_base_reference(
+                                this->to_base_reference(
+                                    static_cast<double>( value ) ) ) );
+                        }
+                    }
+                }
+
                 std::string _name;
                 std::vector<std::string> _aliases;
-                double _scale;
-                double _prescale_offset;
-                double _postscale_offset;
+                double _scale            = 1.0;
+                double _prescale_offset  = 0.0;
+                double _postscale_offset = 0.0;
 
                 const Unit *_reference = nullptr;
         };
 
-        // class NullUnit : public Unit {
-        //     public:
-        //         NullUnit() {}
-        //         virtual ~NullUnit() {}
-        //         virtual const std::string& name() const override { return
-        //         "N/A"; } virtual const std::vector<std::string>& aliases()
-        //         const override { return std::vector<std::string>(); }
-        //         virtual const Unit *reference() const override { return
-        //         this; } virtual bool equals( const Unit *other ) const
-        //         override { return false; } virtual bool is_convertible_to(
-        //         const Unit& other ) const override { return false; } virtual
-        //         bool is_base_reference() const override { return true; }
-
-        // };
-
         // Standard units
-        // const static NullUnit UNITLESS();
         inline const Unit METERS( "m", { "meters" } );
         inline const Unit KELVIN( "K", { "Kelvin", "degK" } );
         inline const Unit METERS_PER_SECOND( "m/s",
                                              { "meters per second", "mps",
-                                               "meters/second", "m/sec", "m s-1" } );
+                                               "meters/second", "m/sec",
+                                               "m s-1" } );
         inline const Unit PASCALS( "Pa", { "Pascals" } );
         inline const Unit KILOGRAMS_PER_CUBIC_METER(
             "kg/m3", { "kilograms per cubic meter", "kgpm3" } );
@@ -249,7 +272,6 @@ namespace NCPA {
         inline const Unit KILOGRAMS( "kg", { "kilograms" } );
         inline const Unit SECONDS( "s", { "seconds", "sec" } );
         inline const Unit RADIANS( "rad", { "radians" } );
-        // inline const Unit HERTZ( "Hz", {"Hertz"} );
 
         // derived units
         inline const Unit KILOMETERS( "km", { "kilometers" }, &METERS,
@@ -283,7 +305,7 @@ namespace NCPA {
                                             &DECIBELS_PER_METER, 8.685889638 );
         inline const Unit DECIBELS_PER_KILOMETER(
             "dB/km", { "dB/kilometer", "dB per kilometer" },
-            &DECIBELS_PER_METER, 1000.0 );
+            &DECIBELS_PER_METER, 0.001 );
         inline const Unit GRAMS( "g", { "grams" }, &KILOGRAMS, 0.001 );
         inline const Unit DAYS( "day", {}, &SECONDS, 86400.0 );
         inline const Unit MINUTES( "min", { "minutes" }, &SECONDS, 60.0 );
@@ -298,8 +320,7 @@ namespace NCPA {
                     units_map_t() { this->init_units(); }
 
                     void init_units() {
-                        if (this->size() == 0) {
-                            // register_unit( UNITLESS );
+                        if (this->empty()) {
                             register_unit( METERS );
                             register_unit( KELVIN );
                             register_unit( METERS_PER_SECOND );
@@ -309,7 +330,6 @@ namespace NCPA {
                             register_unit( KILOGRAMS );
                             register_unit( SECONDS );
                             register_unit( RADIANS );
-                            // register_unit( HERTZ);
 
                             register_unit( KILOMETERS );
                             register_unit( CENTIMETERS );
@@ -328,25 +348,21 @@ namespace NCPA {
                             register_unit( MINUTES );
                             register_unit( HOURS );
                             register_unit( DEGREES );
-                            // register_unit( AZIMUTH );
-                            // register_unit( AZIMUTH_RADIANS );
-                            // register_unit( ANGULAR_FREQUENCY );
                         }
                     }
 
                     void register_unit( const Unit& u ) {
                         this->_add_unit_to_map( u.name(), &u );
-                        for (auto it = u.aliases().cbegin();
-                             it != u.aliases().cend(); ++it) {
-                            this->_add_unit_to_map( *it, &u );
+                        for (const auto& alias : u.aliases()) {
+                            this->_add_unit_to_map( alias, &u );
                         }
                     }
 
-                    void _add_unit_to_map( std::string key, const Unit *u ) {
+                    void _add_unit_to_map( const std::string& key,
+                                           const Unit *u ) {
                         std::string capskey = NCPA::strings::to_upper( key );
                         if (this->find( capskey ) == this->end()) {
-                            this->insert( { capskey, u } );
-                            // NCPA::units::details::_units_map[ capskey ] = u;
+                            this->emplace( std::move( capskey ), u );
                         } else {
                             std::ostringstream oss;
                             oss << "Unit with name or alias " << key
@@ -356,85 +372,60 @@ namespace NCPA {
                     }
             };
 
-            // static std::unordered_map<std::string, const Unit *> _units_map;
-            inline units_map_t _units_map;
+            inline units_map_t& _units_map() {
+                static units_map_t map;
+                return map;
+            }
 
-            static const Unit *_units_from_string( const std::string& key ) {
-                return _units_map.at( NCPA::strings::to_upper( key ) );
+            inline const Unit *_units_from_string( std::string_view key ) {
+                return _units_map().at(
+                    NCPA::strings::to_upper( std::string { key } ) );
             }
 
         }  // namespace details
 
         class Units {
             public:
-                template<typename T, ENABLE_FUNCTION_IF_ITERABLE( T )>
-                static T convert( T values, std::string from,
-                                  std::string to ) {
+                template<typename T,
+                         typename = std::enable_if_t<
+                             NCPA::types::is_iterable_v<T>>>
+                static T convert( const T& values, std::string_view from,
+                                  std::string_view to ) {
                     return Units::from_string( from )->convert_to<T>(
                         values, *( Units::from_string( to ) ) );
                 }
 
                 template<typename InputIterator, typename OutputIterator>
                 static void convert( InputIterator ibegin, InputIterator iend,
-                                     OutputIterator iout, std::string from,
-                                     std::string to ) {
-                    for (auto it = ibegin; it != iend; ++it) {
-                        *iout = Units::from_string( from )->convert_to(
-                            *it, *( Units::from_string( to ) ) );
-                    }
+                                     OutputIterator iout,
+                                     std::string_view from,
+                                     std::string_view to ) {
+                    Units::from_string( from )->convert_to(
+                        ibegin, iend, iout, *( Units::from_string( to ) ) );
                 }
 
                 // scalar version, string lookup
-                // template<typename T, ENABLE_FUNCTION_IF_REAL( T )>
-                static double convert( double value, std::string from,
-                                       std::string to ) {
+                static double convert( double value, std::string_view from,
+                                       std::string_view to ) {
                     return Units::from_string( from )->convert_to(
                         value, *( Units::from_string( to ) ) );
                 }
 
-                // array version, string lookup
-                // template<typename T, ENABLE_FUNCTION_IF_REAL( T )>
-                // static void convert( size_t N, double *values,
-                //                      std::string from, std::string to,
-                //                      double *& converted ) {
-                //     Units::from_string( from )->convert_to(
-                //         N, values, *( Units::from_string( to ) ), converted
-                //         );
-                // }
-
                 static void register_unit( const Unit& u ) {
-                    NCPA::units::details::_units_map.register_unit( u );
+                    NCPA::units::details::_units_map().register_unit( u );
                 }
 
-                static const Unit *from_string( const std::string& key ) {
-                    // return NCPA::units::details::_units_map.at(
-                    //     NCPA::strings::to_upper( key ) );
+                static const Unit *from_string( std::string_view key ) {
                     return details::_units_from_string( key );
                 }
 
-                static bool can_convert( const std::string& u1,
-                                         const std::string& u2 ) {
+                static bool can_convert( std::string_view u1,
+                                         std::string_view u2 ) {
                     return from_string( u1 )->is_convertible_to(
                         *from_string( u2 ) );
-                }
-
-            private:
-                static void _add_unit_to_map( std::string key,
-                                              const Unit *u ) {
-                    std::string capskey = NCPA::strings::to_upper( key );
-                    if (NCPA::units::details::_units_map.find( capskey )
-                        == NCPA::units::details::_units_map.end()) {
-                        NCPA::units::details::_units_map[ capskey ] = u;
-                    } else {
-                        std::ostringstream oss;
-                        oss << "Unit with name or alias " << key
-                            << " is already registered";
-                        throw std::invalid_argument( oss.str() );
-                    }
                 }
         };
 
         using units_ptr_t = const NCPA::units::Unit *;
-        // typedef const NCPA::units::Unit *units_ptr_t;
     }  // namespace units
 }  // namespace NCPA

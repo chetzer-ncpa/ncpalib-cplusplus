@@ -33,7 +33,9 @@ namespace NCPA {
          */
         template<typename T,
                  std::enable_if_t<std::is_floating_point_v<T>, int> ENABLER>
-        class Vector3DWithUnits : public NCPA::arrays::vector3d_t<T> {
+        class [[deprecated(
+            "Use NCPA::units::WithUnits<NCPA::arrays::SmartArray<3, T>>" )]]
+        Vector3DWithUnits : public NCPA::arrays::vector3d_t<T> {
             public:
                 using NCPA::arrays::vector3d_t<T>::dim;
 

@@ -5,7 +5,14 @@
 #include "NCPA/arrays/exceptions.hpp"
 #include "NCPA/arrays/SmartViewIterator.hpp"
 
+#include <algorithm>
+#include <array>
+#include <cassert>
+#include <initializer_list>
+#include <iterator>
 #include <memory>
+#include <type_traits>
+#include <utility>
 #include <vector>
 
 namespace NCPA {
@@ -37,6 +44,7 @@ namespace NCPA {
                     _shape( std::move( shape ) ),
                     _strides( std::move( strides ) ) {}
 
+                SmartVectorView( const SmartVectorView<T>& other ) = default;
                 SmartVectorView( SmartVectorView<T>&& other ) noexcept = default;
 
                 SmartVectorView<T>& operator=( SmartVectorView<T> other ) {
@@ -57,13 +65,11 @@ namespace NCPA {
                 }
 
                 T& at( std::initializer_list<size_t> idx ) {
-                    return _storage->data.at( details::linear_index(
-                        idx, _shape, _strides, _offset ) );
+                    return this->at( std::vector<size_t>( idx ) );
                 }
 
                 const T& at( std::initializer_list<size_t> idx ) const {
-                    return _storage->data.at( details::linear_index(
-                        idx, _shape, _strides, _offset ) );
+                    return this->at( std::vector<size_t>( idx ) );
                 }
 
                 T& at( const std::vector<size_t>& idx ) {
@@ -76,18 +82,24 @@ namespace NCPA {
                         idx, _shape, _strides, _offset ) );
                 }
 
-                template<typename... Indices>
+                template<typename... Indices,
+                         typename = std::enable_if_t<
+                             ( std::is_integral_v<Indices> && ... )>>
                 T& at( Indices... indices ) {
-                    std::vector<size_t> idx { static_cast<size_t>(
-                        indices )... };
+                    std::array<size_t, sizeof...( Indices )> idx {
+                        static_cast<size_t>( indices )...
+                    };
                     return _storage->data.at( details::linear_index(
                         idx, _shape, _strides, _offset ) );
                 }
 
-                template<typename... Indices>
+                template<typename... Indices,
+                         typename = std::enable_if_t<
+                             ( std::is_integral_v<Indices> && ... )>>
                 const T& at( Indices... indices ) const {
-                    std::vector<size_t> idx { static_cast<size_t>(
-                        indices )... };
+                    std::array<size_t, sizeof...( Indices )> idx {
+                        static_cast<size_t>( indices )...
+                    };
                     return _storage->data.at( details::linear_index(
                         idx, _shape, _strides, _offset ) );
                 }
@@ -96,7 +108,9 @@ namespace NCPA {
 
                 const T& back() const { return *( this->rbegin() ); }
 
-                SmartVectorView<T>& clear() { return this->set( 0 ); }
+                SmartVectorView<T>& clear() {
+                    return _storage ? this->zero() : *this;
+                }
 
                 size_t dim( size_t n ) const {
                     assert( n < rank() );
@@ -105,10 +119,13 @@ namespace NCPA {
 
                 bool empty() const { return ( this->size() == 0 ); }
 
-                SmartVectorView<T>& fill( T val ) { return this->set( val ); }
+                SmartVectorView<T>& fill( const T& val ) {
+                    return this->set( val );
+                }
 
                 std::vector<T> flatten() const {
                     std::vector<T> target;
+                    target.reserve( this->size() );
                     std::copy( this->begin(), this->end(),
                                std::back_inserter( target ) );
                     return target;
@@ -127,7 +144,7 @@ namespace NCPA {
                     return details::indices( *this );
                 }
 
-                SmartVectorView operator[]( size_t ind ) const {
+                SmartVectorView operator[]( size_t ind ) {
                     return this->slice( 0, ind );
                 }
 
@@ -150,10 +167,8 @@ namespace NCPA {
                     return details::same_shape( *this, b );
                 }
 
-                SmartVectorView<T>& set( T val ) {
-                    for (auto it = begin(); it != end(); ++it) {
-                        *it = val;
-                    }
+                SmartVectorView<T>& set( const T& val ) {
+                    std::fill( begin(), end(), val );
                     return *this;
                 }
 
@@ -162,11 +177,13 @@ namespace NCPA {
                     return *this;
                 }
 
+                SmartVectorView<T>& zero() { return this->set( T {} ); }
+
                 const std::vector<size_t>& shape() const { return _shape; }
 
                 size_t size() const { return details::total_size( _shape ); }
 
-                SmartVectorView slice( size_t dim, size_t fixed_index ) const {
+                SmartVectorView slice( size_t dim, size_t fixed_index ) {
                     if (dim >= rank()) {
                         throw DimensionOutOfRange(
                             "Dimension too high to slice" );
@@ -272,39 +289,45 @@ namespace NCPA {
                     = typename std::vector<T>::const_reverse_iterator;
                 using value_type = T;
 
-                template<typename... Dims>
-                explicit SmartVector( Dims... dims ) {
+                SmartVector() :
+                    _storage( std::make_shared<details::_ndstorage<T>>() ) {}
+
+                template<typename... Dims,
+                         typename = std::enable_if_t<
+                             ( sizeof...( Dims ) > 0 )
+                             && ( std::is_integral_v<Dims> && ... )>>
+                explicit SmartVector( Dims... dims ) :
+                    _storage( std::make_shared<details::_ndstorage<T>>() ) {
                     this->resize( dims... );
                 }
 
-                SmartVector( std::vector<size_t> shape ) {
-                    this->resize( shape );
+                explicit SmartVector( std::vector<size_t> shape ) :
+                    _storage( std::make_shared<details::_ndstorage<T>>() ) {
+                    this->resize( std::move( shape ) );
                 }
-
-                // template<typename Iterator, typename... Dims>
-                // SmartVector( Iterator istart, Iterator iend, Dims... dims ) {
-                //     this->resize( dims... );
-                //     details::iterate_into( istart, iend, this->begin() );
-                // }
 
                 SmartVector( std::initializer_list<size_t> shape ) :
                     SmartVector<T>( std::vector<size_t>( shape ) ) {}
 
-                SmartVector( const SmartVector<T>& other ) {
+                SmartVector( const SmartVector<T>& other ) :
+                    _storage( std::make_shared<details::_ndstorage<T>>() ) {
                     this->copy( other );
                 }
 
                 template<size_t N>
-                SmartVector( const SmartArray<N, T>& other ) {
+                SmartVector( const SmartArray<N, T>& other ) :
+                    _storage( std::make_shared<details::_ndstorage<T>>() ) {
                     this->copy( other );
                 }
 
                 template<size_t N>
-                SmartVector( const SmartArrayView<N, T>& other ) {
+                SmartVector( const SmartArrayView<N, T>& other ) :
+                    _storage( std::make_shared<details::_ndstorage<T>>() ) {
                     this->copy( other );
                 }
 
-                SmartVector( const SmartVectorView<T>& other ) {
+                SmartVector( const SmartVectorView<T>& other ) :
+                    _storage( std::make_shared<details::_ndstorage<T>>() ) {
                     this->copy( other );
                 }
 
@@ -352,29 +375,38 @@ namespace NCPA {
                 //     return this->at( vectorize( idx ) );
                 // }
 
-                template<typename... Indices>
+                template<typename... Indices,
+                         typename = std::enable_if_t<
+                             ( std::is_integral_v<Indices> && ... )>>
                 T& at( Indices... indices ) {
-                    std::vector<size_t> idx { static_cast<size_t>(
-                        indices )... };
-                    return this->at( idx );
-                    // return _storage->data.at(
-                    //     details::linear_index( idx, _shape, _strides ) );
+                    std::array<size_t, sizeof...( Indices )> idx {
+                        static_cast<size_t>( indices )...
+                    };
+                    return _storage->data.at(
+                        details::linear_index( idx, _shape, _strides ) );
                 }
 
-                template<typename... Indices>
+                template<typename... Indices,
+                         typename = std::enable_if_t<
+                             ( std::is_integral_v<Indices> && ... )>>
                 const T& at( Indices... indices ) const {
-                    std::vector<size_t> idx { static_cast<size_t>(
-                        indices )... };
-                    return this->at( idx );
-                    // return _storage->data.at(
-                    //     details::linear_index( idx, _shape, _strides ) );
+                    std::array<size_t, sizeof...( Indices )> idx {
+                        static_cast<size_t>( indices )...
+                    };
+                    return _storage->data.at(
+                        details::linear_index( idx, _shape, _strides ) );
                 }
 
                 T& back() { return *( this->rbegin() ); }
 
                 const T& back() const { return *( this->rbegin() ); }
 
-                SmartVector<T>& clear() { return this->set( 0 ); }
+                SmartVector<T>& clear() {
+                    _storage = std::make_shared<details::_ndstorage<T>>();
+                    _shape.clear();
+                    _strides.clear();
+                    return *this;
+                }
 
                 template<typename FromType>
                 void copy( const FromType& other ) {
@@ -392,13 +424,12 @@ namespace NCPA {
 
                 bool empty() const { return ( this->size() == 0 ); }
 
-                SmartVector<T>& fill( T val ) { return this->set( val ); }
+                SmartVector<T>& fill( const T& val ) {
+                    return this->set( val );
+                }
 
                 std::vector<T> flatten() const {
-                    std::vector<T> target;
-                    std::copy( this->begin(), this->end(),
-                               std::back_inserter( target ) );
-                    return target;
+                    return _storage ? _storage->data : std::vector<T> {};
                 }
 
                 T& front() { return *( this->begin() ); }
@@ -414,7 +445,7 @@ namespace NCPA {
                     return details::indices( *this );
                 }
 
-                SmartVectorView<T> operator[]( size_t ind ) const {
+                SmartVectorView<T> operator[]( size_t ind ) {
                     return this->slice( 0, ind );
                 }
 
@@ -432,7 +463,9 @@ namespace NCPA {
 
                 bool rank_mutable() const { return true; }
 
-                template<typename... Dims>
+                template<typename... Dims,
+                         typename = std::enable_if_t<
+                             ( std::is_integral_v<Dims> && ... )>>
                 SmartVector<T>& resize( Dims... dims ) {
                     return this->resize( std::vector<size_t> {
                         static_cast<size_t>( dims )... } );
@@ -443,12 +476,12 @@ namespace NCPA {
                         _shape.clear();
                         _strides.clear();
                         _storage = std::make_shared<details::_ndstorage<T>>();
-                    } else if (_shape != shape) {
+                    } else if (_shape != shape || !_storage) {
                         size_t oldsize = this->size();
                         _shape         = std::move( shape );
                         details::compute_strides( _shape, _strides );
                         size_t total = details::total_size( _shape );
-                        if (total != oldsize) {
+                        if (!_storage || total != oldsize) {
                             _storage
                                 = std::make_shared<details::_ndstorage<T>>();
                             _storage->data.resize( total );
@@ -473,10 +506,8 @@ namespace NCPA {
                     return details::same_shape( *this, b );
                 }
 
-                SmartVector<T>& set( T val ) {
-                    for (auto it = begin(); it != end(); ++it) {
-                        *it = val;
-                    }
+                SmartVector<T>& set( const T& val ) {
+                    std::fill( begin(), end(), val );
                     return *this;
                 }
 
@@ -485,14 +516,15 @@ namespace NCPA {
                     return *this;
                 }
 
+                SmartVector<T>& zero() { return this->set( T {} ); }
+
                 const std::vector<size_t>& shape() const { return _shape; }
 
                 size_t size() const {
                     return _storage ? _storage->data.size() : 0;
                 }
 
-                SmartVectorView<T> slice( size_t dim,
-                                          size_t fixed_index ) const {
+                SmartVectorView<T> slice( size_t dim, size_t fixed_index ) {
                     if (dim >= rank()) {
                         throw DimensionOutOfRange(
                             "Dimension too high to slice" );
@@ -522,18 +554,23 @@ namespace NCPA {
 
                 SmartVector<T> squeeze() const {
                     shape_type new_shape;
-                    SmartVector<T> squeezed;
-                    for (auto dim : this->shape()) {
-                        if (dim > 1) {
-                            new_shape.push_back( dim );
+                    for (auto d : this->shape()) {
+                        if (d != 1) {
+                            new_shape.push_back( d );
                         }
                     }
-                    squeezed.resize( new_shape );
-                    details::iterate_into( this->begin(), this->end(), squeezed.begin() );
+                    if (new_shape.empty() && !this->empty()) {
+                        new_shape.push_back( 1 );
+                    }
+                    SmartVector<T> squeezed;
+                    squeezed.resize( std::move( new_shape ) );
+                    details::iterate_into( this->begin(), this->end(),
+                                           squeezed.begin() );
                     return squeezed;
                 }
 
-                friend void swap( SmartVector<T> &a, SmartVector<T> &b ) noexcept {
+                friend void swap( SmartVector<T>& a,
+                                  SmartVector<T>& b ) noexcept {
                     using std::swap;
                     swap( a._storage, b._storage );
                     swap( a._shape, b._shape );
@@ -561,10 +598,18 @@ namespace NCPA {
                     return _storage->data.rbegin();
                 }
 
+                const_reverse_iterator crbegin() const {
+                    return _storage->data.crbegin();
+                }
+
                 reverse_iterator rend() { return _storage->data.rend(); }
 
                 const_reverse_iterator rend() const {
                     return _storage->data.rend();
+                }
+
+                const_reverse_iterator crend() const {
+                    return _storage->data.crend();
                 }
 
             private:

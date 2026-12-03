@@ -1,14 +1,19 @@
 #pragma once
 
-#include <cstdio>
+#include <cstddef>
+#include <filesystem>
 #include <fstream>
-#include <sstream>
+#include <ostream>
 #include <stdexcept>
 #include <string>
+#include <string_view>
+#include <system_error>
+#include <vector>
 
 namespace NCPA {
     namespace files {
 
+        [[deprecated( "Use std::filesystem::path::preferred_separator" )]]
         constexpr char filesep() {
 #ifdef _WIN32
             return '\\';
@@ -17,96 +22,133 @@ namespace NCPA {
 #endif
         }
 
-		static std::string fullfile( const std::vector<std::string>& pathparts ) {
-			std::ostringstream oss;
-			if (pathparts.empty()) {
-				oss << ".";
-			} else if (pathparts.size() == 1) {
-				oss << "." << filesep() << pathparts[0];
-			} else {
-				oss << pathparts.front();
-				for (auto it = pathparts.cbegin()+1; it != pathparts.cend(); ++it) {
-					oss << filesep() << *it;
-				}
-			}
-			return oss.str();
-		}
-
-        static std::string fullfile( const std::vector<std::string>& path,
-                              const std::string& filename ) {
-			std::vector<std::string> pathparts = path;
-			pathparts.push_back( filename );
-			return fullfile( pathparts );
-        }
-
-        static std::string fullfile( const std::string& path,
-                              const std::string& filename ) {
-            if (path.length() == 0) {
-                return fullfile( std::vector<std::string> {}, filename );
-            } else {
-                return fullfile( std::vector<std::string> { path }, filename );
+        [[deprecated( "Use std::filesystem::path::operator/" )]]
+        inline std::string fullfile(
+            const std::vector<std::string>& pathparts ) {
+            if (pathparts.empty()) {
+                return ".";
             }
-        }
-
-        static void splitpath( const std::string& fullpath, std::string& basedir,
-                        std::string& filename ) {
-            auto const pos = fullpath.find_last_of( NCPA::files::filesep() );
-            if (pos == fullpath.npos) {
-                basedir = ".";
-				filename = fullpath;
-            } else {
-                basedir = fullpath.substr( 0, pos );
-				filename = fullpath.substr( pos + 1 );
+            if (pathparts.size() == 1) {
+                std::filesystem::path p( pathparts[ 0 ] );
+                if (p.is_absolute()) {
+                    return p.string();
+                }
+                return ( std::filesystem::path( "." ) / p ).string();
             }
+            std::filesystem::path result( pathparts.front() );
+            for (auto it = pathparts.cbegin() + 1; it != pathparts.cend();
+                 ++it) {
+                result /= *it;
+            }
+            return result.string();
         }
 
-		static std::string pathname( const std::string& fullpath ) {
-			std::string path, file;
-			splitpath( fullpath, path, file );
-			return path;
-		}
+        [[deprecated( "Use std::filesystem::path::operator/" )]]
+        inline std::string fullfile( const std::vector<std::string>& path,
+                                     std::string_view filename ) {
+            if (path.empty()) {
+                std::filesystem::path p( filename );
+                if (p.is_absolute()) {
+                    return p.string();
+                }
+                return ( std::filesystem::path( "." ) / p ).string();
+            }
+            std::filesystem::path result( path.front() );
+            for (auto it = path.cbegin() + 1; it != path.cend(); ++it) {
+                result /= *it;
+            }
+            result /= filename;
+            return result.string();
+        }
 
-		static std::string filename( const std::string& fullpath ) {
-			std::string path, file;
-			splitpath( fullpath, path, file );
-			return file;
-		}
+        [[deprecated( "Use std::filesystem::path::operator/" )]]
+        inline std::string fullfile( std::string_view path,
+                                     std::string_view filename ) {
+            if (path.empty()) {
+                std::filesystem::path p( filename );
+                if (p.is_absolute()) {
+                    return p.string();
+                }
+                return ( std::filesystem::path( "." ) / p ).string();
+            }
+            std::filesystem::path result( path );
+            result /= filename;
+            return result.string();
+        }
+
+        [[deprecated(
+            "Use std::filesystem::path::parent_path() and filename()" )]]
+        inline void splitpath( std::string_view fullpath, std::string& basedir,
+                               std::string& filename ) {
+            std::filesystem::path p( fullpath );
+            std::filesystem::path parent = p.parent_path();
+            basedir  = parent.empty() ? std::string( "." ) : parent.string();
+            filename = p.filename().string();
+        }
+
+        [[deprecated( "Use std::filesystem::path::parent_path()" )]]
+        inline std::string pathname( std::string_view fullpath ) {
+            std::filesystem::path parent
+                = std::filesystem::path( fullpath ).parent_path();
+            return parent.empty() ? std::string( "." ) : parent.string();
+        }
+
+        [[deprecated( "Use std::filesystem::path::filename()" )]]
+        inline std::string filename( std::string_view fullpath ) {
+            return std::filesystem::path( fullpath ).filename().string();
+        }
 
         /**
         @brief Counts the rows in a file.
-        @input filename The filename to count the rows from.
+        @param filename The filename to count the rows from.
         @returns The number of rows in the file.
         */
-       static int count_rows_arbcol( const std::string& filename ) {
-            int answer, c;
-            FILE *f = fopen( filename.c_str(), "r" );
-
-            if (f == NULL) {
-                std::ostringstream es;
-                es << "file << " << filename << " could not be opened.\n";
-                throw std::invalid_argument( es.str() );
+        inline size_t count_rows_arbcol( std::string_view filename ) {
+            std::ifstream f { std::filesystem::path { filename } };
+            if (!f.is_open()) {
+                throw std::invalid_argument( "file " + std::string( filename )
+                                             + " could not be opened." );
             }
-            answer = 0;
-            // read_header(f);
-            while (( c = getc( f ) ) != EOF) {
-                if (c == '\n') answer = answer + 1;
+            size_t count           = 0;
+            char c                 = 0;
+            bool has_chars_on_line = false;
+            while (f.get( c )) {
+                if (c == '\n') {
+                    ++count;
+                    has_chars_on_line = false;
+                } else {
+                    has_chars_on_line = true;
+                }
             }
-            fclose( f );
-            return answer;
+            if (has_chars_on_line) {
+                ++count;
+            }
+            return count;
         }
 
         /**
         Determines if a given filename represents a readable file by
-        attempting to open it and determining if it is in a good state.
-        @brief Determines if a given filename represents a readable file.
-        @param filename The name of the file to attempt to open.
-        @returns true if the file can be read on open, false otherwise.
+        checking whether it exists as a regular file.
+        @brief Determines if a given filename represents an existing file.
+        @param filename The name of the file to check.
+        @returns true if the file exists, false otherwise.
         */
-       static bool fexists( const char *filename ) {
-            std::ifstream ifile( filename );
-            bool tf = ifile.good();
-            ifile.close();
-            return tf;
+        [[deprecated(
+            "Use std::filesystem::exists() or is_regular_file()" )]]
+        inline bool fexists( const char *filename ) {
+            if (filename == nullptr) {
+                return false;
+            }
+            std::error_code ec;
+            return std::filesystem::is_regular_file( filename, ec );
+        }
+
+        [[deprecated(
+            "Use std::filesystem::exists() or is_regular_file()" )]]
+        inline bool fexists( std::string_view filename ) {
+            std::error_code ec;
+            return std::filesystem::is_regular_file(
+                std::filesystem::path( filename ), ec );
         }
 
         /**
@@ -119,10 +161,10 @@ namespace NCPA {
         @param del The delimiter.  Defaults to a single space.
         */
         template<typename T, typename U>
-        void print_2_columns( std::ostream& out, size_t nz, T *col1, U *col2,
-                              std::string del = " " ) {
+        void print_2_columns( std::ostream& out, size_t nz, const T *col1,
+                              const U *col2, std::string_view del = " " ) {
             for (size_t i = 0; i < nz; i++) {
-                out << col1[ i ] << del << col2[ i ] << std::endl;
+                out << col1[ i ] << del << col2[ i ] << '\n';
             }
         }
 

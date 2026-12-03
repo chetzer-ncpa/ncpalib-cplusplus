@@ -6,27 +6,29 @@
 
 #include <gtest/gtest-spi.h>
 
-#include <sstream>
+#include <filesystem>
 #include <fstream>
+#include <sstream>
 #include <string>
 
 using namespace testing;
 using namespace std;
-using NCPA::logging::logger;
 using NCPA::logging::log_level_t;
+using NCPA::logging::logger;
 
-typedef double test_t;
-
-#define _TEST_EQ_       EXPECT_DOUBLE_EQ
-#define _TEST_ARRAY_EQ_ EXPECT_ARRAY_DOUBLE_EQ
-#define _TEST_TITLE_    NCPALoggingLibraryTest
+#define _TEST_TITLE_ NCPALoggingLibraryTest
 
 class _TEST_TITLE_ : public ::testing::Test {
     protected:
-        void SetUp() override {  // define stuff here
-        }  // void TearDown() override {}
+        void SetUp() override {
+            logger.set_output( std::cout )
+                .set_level( NCPA::logging::default_level() );
+        }
 
-        // declare stuff here
+        void TearDown() override {
+            logger.set_output( std::cout )
+                .set_level( NCPA::logging::default_level() );
+        }
 };
 
 TEST_F( _TEST_TITLE_, LoggingToStdoutWorks ) {
@@ -36,14 +38,14 @@ TEST_F( _TEST_TITLE_, LoggingToStdoutWorks ) {
     EXPECT_EQ( output, "The test passed if you can see this" );
 }
 
-TEST_F(_TEST_TITLE_, LoggingToStreamWorks) {
+TEST_F( _TEST_TITLE_, LoggingToStreamWorks ) {
     std::ostringstream oss;
     logger.set_output( oss ).set_level( log_level_t::DEBUG );
     logger << log_level_t::DEBUG << "This is a test";
     EXPECT_EQ( oss.str(), "This is a test" );
 }
 
-TEST_F( _TEST_TITLE_, ChangingLogLevelsWorks) {
+TEST_F( _TEST_TITLE_, ChangingLogLevelsWorks ) {
     std::ostringstream oss;
     logger.set_output( oss ).set_level( log_level_t::INFO );
     logger << log_level_t::DEBUG << "This is a test";
@@ -52,23 +54,32 @@ TEST_F( _TEST_TITLE_, ChangingLogLevelsWorks) {
     EXPECT_EQ( oss.str(), "This is a test" );
 }
 
-TEST_F( _TEST_TITLE_, NewlineWorks ) {
+TEST_F( _TEST_TITLE_, NewlineAndManipulatorsWork ) {
     std::ostringstream oss;
     logger.set_output( oss ).set_level( log_level_t::DEBUG );
-    logger << log_level_t::DEBUG << "This is a test" << endl;
-    EXPECT_EQ( oss.str(), "This is a test\n" );
+    logger << log_level_t::DEBUG << "This is a test " << std::hex << 255
+           << std::dec << std::endl;
+    EXPECT_EQ( oss.str(), "This is a test ff\n" );
 }
 
-// TEST_F( _TEST_TITLE_, LoggingToFileWorks ) {
-//     logger.set_output( "testlog.log" ).set_level( log_level_t::DEBUG );
-//     cout << "Logger set up" << endl;
-//     logger << log_level_t::ERROR << "This is a test";
-//     cout << "Logger message sent" << endl;
-//     logger.flush();
-//     cout << "Logger flushed" << endl;
-//     ifstream infile( "testlog.log" );
-//     string logline;
-//     getline( infile, logline );
-//     EXPECT_EQ( logline, "This is a test");
-// }
+TEST_F( _TEST_TITLE_, LoggingToFileWorks ) {
+    std::filesystem::path logpath
+        = std::filesystem::temp_directory_path() / "ncpa_testlog.log";
+    std::filesystem::remove( logpath );
 
+    logger.set_output( logpath.string() ).set_level( log_level_t::DEBUG );
+    logger << log_level_t::ERROR << "This is a test" << std::endl;
+    logger.flush();
+    logger.set_output( std::cout );
+
+    std::ifstream infile( logpath );
+    std::string logline;
+    std::getline( infile, logline );
+    EXPECT_EQ( logline, "This is a test" );
+
+    std::filesystem::remove( logpath );
+}
+
+TEST_F( _TEST_TITLE_, SingletonReferenceMatchesAcrossLookups ) {
+    EXPECT_EQ( &logger, &NCPA::logging::Logger::logger() );
+}

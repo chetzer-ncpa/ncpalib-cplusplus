@@ -11,5 +11,8 @@ namespace NCPA {
         NCPA_DEFINE_EXCEPTION( UnitsNotSupported, std::invalid_argument )
         NCPA_DEFINE_EXCEPTION( UnitsParsingError, std::invalid_argument )
         NCPA_DEFINE_EXCEPTION( VectorElementUnitsMismatch, std::invalid_argument )
+        NCPA_DEFINE_EXCEPTION( ArgumentNotDefined, std::out_of_range )
+        NCPA_DEFINE_EXCEPTION( TooManyValues, std::invalid_argument )
+        NCPA_DEFINE_EXCEPTION( TooFewValues, std::invalid_argument )
     }
 }

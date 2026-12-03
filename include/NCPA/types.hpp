@@ -9,9 +9,11 @@
 #pragma once
 
 #include <complex>
+#include <ostream>
 #include <string>
 #include <type_traits>
 #include <utility>
+#include <vector>
 
 namespace NCPA {
     namespace types {
@@ -48,6 +50,9 @@ namespace NCPA {
         template<typename CharT, typename Traits, typename Alloc>
         struct is_std_string<std::basic_string<CharT, Traits, Alloc>>
             : std::true_type {};
+
+        template<typename T>
+        inline constexpr bool is_std_string_v = is_std_string<T>::value;
 
         template<typename T>
         struct is_complex : std::false_type {};
@@ -95,13 +100,14 @@ namespace NCPA {
         // using iterable_value_t
         //     = std::decay_t<decltype( *std::begin( std::declval<T&>() ) )>;
 
+        template<typename, typename, typename = void>
+        struct is_iterable_of : std::false_type {};
+
         template<typename T, typename U>
-        struct is_iterable_of
-            : std::bool_constant<
-                  is_iterable_v<T>
-                  && std::is_convertible_v<std::decay_t<decltype( *std::begin(
-                                               std::declval<T>() ) )>,
-                                           U>> {};
+        struct is_iterable_of<T, U, std::enable_if_t<is_iterable_v<T>>>
+            : std::is_convertible<
+                  std::decay_t<decltype( *std::begin( std::declval<T>() ) )>,
+                  U> {};
 
         template<typename T, typename U>
         inline constexpr bool is_iterable_of_v = is_iterable_of<T, U>::value;
@@ -113,33 +119,39 @@ namespace NCPA {
         struct is_std_vector<std::vector<T, Alloc>> : std::true_type {};
 
         template<typename T>
-        static constexpr bool is_std_vector_v = is_std_vector<T>::value;
+        inline constexpr bool is_std_vector_v = is_std_vector<T>::value;
+
+        template<typename, typename = void>
+        struct can_use_to_string : std::false_type {};
 
         template<typename T>
-        class can_use_to_string {
-                template<typename U>
-                static auto test( int )
-                    -> decltype( to_string( std::declval<U>() ),
-                                 std::true_type() );
-                template<typename>
-                static std::false_type test( ... );
-
-            public:
-                static constexpr bool value = decltype( test<T>( 0 ) )::value;
-        };
+        struct can_use_to_string<
+            T, std::void_t<decltype( to_string( std::declval<T>() ) )>>
+            : std::true_type {};
 
         template<typename T>
-        class can_use_std_to_string {
-                template<typename U>
-                static auto test( int )
-                    -> decltype( std::to_string( std::declval<U>() ),
-                                 std::true_type() );
-                template<typename>
-                static std::false_type test( ... );
+        inline constexpr bool can_use_to_string_v
+            = can_use_to_string<T>::value;
 
-            public:
-                static constexpr bool value = decltype( test<T>( 0 ) )::value;
-        };
+        template<typename, typename = void>
+        struct can_use_std_to_string : std::false_type {};
+
+        template<typename T>
+        struct can_use_std_to_string<
+            T, std::void_t<decltype( std::to_string( std::declval<T>() ) )>>
+            : std::true_type {};
+
+        template<typename T>
+        inline constexpr bool can_use_std_to_string_v
+            = can_use_std_to_string<T>::value;
+
+        template<typename T>
+        struct [[deprecated(
+            "Use std::is_destructible_v and type traits directly" )]]
+        is_deleteable
+            : std::bool_constant<std::is_destructible_v<T>
+                                 && !std::is_fundamental_v<T>
+                                 && !is_complex_v<T>> {};
 
         template<typename, typename = void>
         struct has_to_string : std::false_type {};

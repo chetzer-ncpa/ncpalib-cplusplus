@@ -2,6 +2,8 @@
 
 #include "NCPA/types.hpp"
 
+#include <string_view>
+
 namespace NCPA {
     namespace units {
         class Unit;
@@ -10,27 +12,23 @@ namespace NCPA {
         class WithUnits;
 
         template<typename T = double,
-                 std::enable_if_t<std::is_floating_point_v<T>, int> ENABLER
-                 = 0>
+                 std::enable_if_t<std::is_floating_point_v<T>, int> = 0>
         class ScalarWithUnits;
 
         template<typename T = double,
-                 std::enable_if_t<std::is_floating_point_v<T>, int> ENABLER
-                 = 0>
+                 std::enable_if_t<std::is_floating_point_v<T>, int> = 0>
         class VectorWithUnits;
 
         template<typename T = double,
-                 std::enable_if_t<std::is_floating_point_v<T>, int> ENABLER
-                 = 0>
+                 std::enable_if_t<std::is_floating_point_v<T>, int> = 0>
         class Vector2DWithUnits;
 
         template<typename T = double,
-                 std::enable_if_t<std::is_floating_point_v<T>, int> ENABLER
-                 = 0>
+                 std::enable_if_t<std::is_floating_point_v<T>, int> = 0>
         class Vector3DWithUnits;
 
         namespace details {
-            static const Unit *_units_from_string( const std::string& key );
+            inline const Unit *_units_from_string( std::string_view key );
         }
     }  // namespace units
 

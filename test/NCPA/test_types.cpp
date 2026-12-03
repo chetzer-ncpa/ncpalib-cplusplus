@@ -19,8 +19,12 @@ using namespace NCPA::types;
 class NCPATypesLibraryTest : public ::testing::Test {
     protected:
         void SetUp() override {  // define stuff here
-           
-        }  // void TearDown() override {}
+            pd = new double[ 5 ];
+        }
+
+        void TearDown() override {
+            delete[] pd;
+        }
 
         // declare stuff here
         int i;
@@ -48,7 +52,7 @@ class NCPATypesLibraryTest : public ::testing::Test {
     std::vector<std::complex<double>> svcd;
 
     double ad[ 5 ] = { 1, 2, 3, 4, 5 };
-double *pd = new double[ 5 ];
+    double *pd     = nullptr;
     int *pi;
     float *pf;
     std::string *pss;
@@ -178,6 +182,11 @@ TEST_F( NCPATypesLibraryTest, IsIterableOfAcceptsDoubleToInt ) {
 TEST_F( NCPATypesLibraryTest, IsIterableOfDoesNotAllowVectorOfInconvertibleType ) {
    EXPECT_THROW(
         { test_iterable_of( svd, ss ); }, std::invalid_argument );
+}
+
+TEST_F( NCPATypesLibraryTest, IsIterableOfRejectsNonIterableTypes ) {
+    EXPECT_FALSE( ( is_iterable_of_v<double, double> ) );
+    EXPECT_THROW( { test_iterable_of( d, d ); }, std::invalid_argument );
 }
 
 // TEST_F( NCPATypesLibraryTest, IsDeleteableAllowsObjects ) {

@@ -1,19 +1,71 @@
+/**
+ * @file Parameter.hpp
+ * @brief Type-erased configuration parameter with optional units, enum
+ *        mapping, string parsing, and attached validations.
+ *
+ * Defines `NCPA::config::Parameter`, which stores arbitrary configuration
+ * values (`bool`, signed/unsigned integers, floating-point scalars,
+ * `std::complex`, `std::string`, `enum class`, and `std::vector`s thereof) in
+ * a `std::variant`, alongside a tag, human-readable description, optional
+ * `NCPA::units::Unit`, and a list of `NCPA::config::Validation` checks.
+ *
+ * Also defines the `NCPA::config::EnumMapping<E>` trait (with automatic
+ * fallback to ADL `from_string` / `to_string` free functions) for converting
+ * `enum class` values to and from strings.
+ *
+ * @code{.cpp}
+ * #include "NCPA/configuration.hpp"
+ *
+ * using namespace NCPA::config;
+ * using namespace NCPA::units;
+ *
+ * // 1. Optional bidirectional enum mapping (enables string <-> enum
+ * //    conversion, automatic validation, and help-text choices).
+ * enum class SolverType { CG, GMRES, BiCGSTAB };
+ *
+ * template<>
+ * struct NCPA::config::EnumMapping<SolverType> {
+ *     static constexpr std::pair<SolverType, std::string_view> entries[] = {
+ *         { SolverType::CG, "CG" },
+ *         { SolverType::GMRES, "GMRES" },
+ *         { SolverType::BiCGSTAB, "BiCGSTAB" }
+ *     };
+ * };
+ *
+ * // 2. Create parameters directly or parse from strings (including units).
+ * Parameter alt( "altitude", 2.0, KILOMETERS );
+ * alt.set_description( "Source altitude above ground level." )
+ *    .add_validation( validators::is_positive<double>() );
+ * alt.convert_units( METERS );
+ * double alt_m = alt.as<double>();  // 2000.0
+ *
+ * Parameter dist   = Parameter::from_string<double>( "range", "120 km" );
+ * Parameter depths = Parameter::from_string<std::vector<double>>(
+ *     "depths", "1km 500m" );  // { 1.0, 0.5 } in km
+ * Parameter solver = Parameter::from_string<SolverType>( "solver", "gmres" );
+ * SolverType s     = solver.as<SolverType>();  // SolverType::GMRES
+ * @endcode
+ */
 #pragma once
 
 #include "NCPA/configuration/declarations.hpp"
 #include "NCPA/configuration/exceptions.hpp"
+#include "NCPA/configuration/Validation.hpp"
+#include "NCPA/math.hpp"
 #include "NCPA/strings.hpp"
 #include "NCPA/types.hpp"
 #include "NCPA/units.hpp"
 
+#include <algorithm>
+#include <cctype>
 #include <complex>
 #include <cstdint>
-#include <iostream>
-#include <map>
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <type_traits>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -22,6 +74,176 @@ namespace NCPA {
         using NCPA::types::is_complex_v;
         using NCPA::types::is_std_vector_v;
         using NCPA::units::supports_units_v;
+
+        // -----------------------------------------------------------------
+        // Enum <-> string conversion: Option B (EnumMapping<E> trait)
+        // with fallback to Option A (ADL from_string / to_string).
+        // -----------------------------------------------------------------
+        template<typename E, typename>
+        struct EnumMapping {};
+
+        template<typename E, typename = void>
+        struct has_enum_mapping : std::false_type {};
+
+        template<typename E>
+        struct has_enum_mapping<
+            E, std::void_t<decltype( EnumMapping<E>::entries )>>
+            : std::true_type {};
+
+        template<typename E>
+        inline constexpr bool has_enum_mapping_v = has_enum_mapping<E>::value;
+
+        namespace details {
+            inline bool iequals( std::string_view a, std::string_view b ) {
+                if (a.size() != b.size()) {
+                    return false;
+                }
+                for (size_t i = 0; i < a.size(); ++i) {
+                    if (std::tolower( static_cast<unsigned char>( a[ i ] ) )
+                        != std::tolower(
+                            static_cast<unsigned char>( b[ i ] ) )) {
+                        return false;
+                    }
+                }
+                return true;
+            }
+
+            template<typename E, typename = void>
+            struct has_adl_from_string_sv : std::false_type {};
+
+            template<typename E>
+            struct has_adl_from_string_sv<
+                E, std::void_t<decltype( from_string(
+                       std::declval<std::string_view>(),
+                       std::declval<E&>() ) )>> : std::true_type {};
+
+            template<typename E, typename = void>
+            struct has_adl_from_string_str : std::false_type {};
+
+            template<typename E>
+            struct has_adl_from_string_str<
+                E, std::void_t<decltype( from_string(
+                       std::declval<const std::string&>(),
+                       std::declval<E&>() ) )>> : std::true_type {};
+
+            template<typename E, typename = void>
+            struct has_adl_to_string : std::false_type {};
+
+            template<typename E>
+            struct has_adl_to_string<
+                E, std::enable_if_t<std::is_convertible_v<
+                       decltype( to_string( std::declval<E>() ) ),
+                       std::string>>> : std::true_type {};
+
+            inline bool parse_bool_string( std::string_view s ) {
+                std::string trimmed = NCPA::strings::deblank( s );
+                if (iequals( trimmed, "true" ) || iequals( trimmed, "t" )
+                    || iequals( trimmed, "yes" ) || iequals( trimmed, "y" )
+                    || iequals( trimmed, "on" ) || trimmed == "1") {
+                    return true;
+                }
+                if (iequals( trimmed, "false" ) || iequals( trimmed, "f" )
+                    || iequals( trimmed, "no" ) || iequals( trimmed, "n" )
+                    || iequals( trimmed, "off" ) || trimmed == "0") {
+                    return false;
+                }
+                throw std::invalid_argument( "Cannot parse boolean from \""
+                                             + trimmed + "\"" );
+            }
+        }  // namespace details
+
+        template<typename E>
+        std::enable_if_t<std::is_enum_v<E>, E> enum_from_string(
+            std::string_view s, bool case_insensitive = true ) {
+            std::string trimmed = NCPA::strings::deblank( s );
+            if constexpr (has_enum_mapping_v<E>) {
+                for (const auto& entry : EnumMapping<E>::entries) {
+                    const bool match
+                        = case_insensitive
+                            ? details::iequals( trimmed, entry.second )
+                            : ( std::string_view( trimmed ) == entry.second );
+                    if (match) {
+                        return entry.first;
+                    }
+                }
+                throw InvalidEnum( "Unknown enum value \"" + trimmed + "\"" );
+            } else if constexpr (details::has_adl_from_string_sv<E>::value) {
+                E out {};
+                if constexpr (std::is_convertible_v<
+                                  decltype( from_string(
+                                      std::string_view( trimmed ), out ) ),
+                                  bool>) {
+                    if (!from_string( std::string_view( trimmed ), out )) {
+                        throw InvalidEnum( "Unknown enum value \"" + trimmed
+                                           + "\"" );
+                    }
+                } else {
+                    from_string( std::string_view( trimmed ), out );
+                }
+                return out;
+            } else if constexpr (details::has_adl_from_string_str<E>::value) {
+                E out {};
+                if constexpr (std::is_convertible_v<
+                                  decltype( from_string( trimmed, out ) ),
+                                  bool>) {
+                    if (!from_string( trimmed, out )) {
+                        throw InvalidEnum( "Unknown enum value \"" + trimmed
+                                           + "\"" );
+                    }
+                } else {
+                    from_string( trimmed, out );
+                }
+                return out;
+            } else {
+                throw InvalidEnum( "No string mapping defined for enum (input "
+                                   "\""
+                                   + trimmed + "\")" );
+            }
+        }
+
+        template<typename E>
+        std::enable_if_t<std::is_enum_v<E>, std::string> enum_to_string(
+            E value ) {
+            if constexpr (has_enum_mapping_v<E>) {
+                for (const auto& entry : EnumMapping<E>::entries) {
+                    if (entry.first == value) {
+                        return std::string( entry.second );
+                    }
+                }
+                throw InvalidEnum(
+                    "Enum value "
+                    + std::to_string(
+                        static_cast<std::underlying_type_t<E>>( value ) )
+                    + " not found in EnumMapping" );
+            } else if constexpr (details::has_adl_to_string<E>::value) {
+                return std::string( to_string( value ) );
+            } else {
+                return std::to_string(
+                    static_cast<std::underlying_type_t<E>>( value ) );
+            }
+        }
+
+        template<typename E>
+        std::enable_if_t<std::is_enum_v<E> && has_enum_mapping_v<E>,
+                         std::vector<std::string>>
+        enum_names() {
+            std::vector<std::string> names;
+            for (const auto& entry : EnumMapping<E>::entries) {
+                names.emplace_back( entry.second );
+            }
+            return names;
+        }
+
+        template<typename E>
+        std::enable_if_t<std::is_enum_v<E> && has_enum_mapping_v<E>, bool>
+        is_valid_enum_value( E value ) {
+            for (const auto& entry : EnumMapping<E>::entries) {
+                if (entry.first == value) {
+                    return true;
+                }
+            }
+            return false;
+        }
 
         class Parameter {
             public:
@@ -33,36 +255,63 @@ namespace NCPA {
                     std::vector<uint64_t>, std::vector<double>,
                     std::vector<std::string>, std::vector<complex_t>>;
 
-                Parameter() = default;
+                Parameter()                             = default;
+                Parameter( const Parameter& )           = default;
+                Parameter( Parameter&& ) noexcept       = default;
+                Parameter& operator=( const Parameter& ) = default;
+                Parameter& operator=( Parameter&& ) noexcept = default;
 
-                template<typename T>
+                template<
+                    typename T,
+                    std::enable_if_t<
+                        !std::is_same_v<std::decay_t<T>, Parameter>, int> = 0>
                 Parameter( T value ) {
                     set( std::move( value ) );
                 }
 
-                template<typename T>
-                Parameter( const std::string& tag, T value ) {
+                template<
+                    typename T,
+                    std::enable_if_t<
+                        !std::is_same_v<std::decay_t<T>, NCPA::units::Unit>
+                            && !std::is_same_v<std::decay_t<T>,
+                                               const NCPA::units::Unit *>
+                            && !std::is_same_v<std::decay_t<T>,
+                                               NCPA::units::Unit *>,
+                        int> = 0>
+                Parameter( std::string_view tag, T value ) {
                     set_tag( tag );
                     set( std::move( value ) );
                 }
 
                 template<typename T>
-                Parameter( T value, NCPA::units::Unit *units ) {
-                    set( value, units );
+                Parameter( T value, const NCPA::units::Unit *units ) {
+                    set( std::move( value ), units );
                 }
 
                 template<typename T>
-                Parameter( const std::string& tag, T value,
-                           NCPA::units::Unit *units ) {
-                    set_tag( tag );
-                    set( value, units );
+                Parameter( T value, const NCPA::units::Unit& units ) {
+                    set( std::move( value ), &units );
                 }
 
                 template<typename T>
-                Parameter( const std::string& tag, T value,
-                           const std::string& units ) {
+                Parameter( std::string_view tag, T value,
+                           const NCPA::units::Unit *units ) {
                     set_tag( tag );
-                    set( value, units );
+                    set( std::move( value ), units );
+                }
+
+                template<typename T>
+                Parameter( std::string_view tag, T value,
+                           const NCPA::units::Unit& units ) {
+                    set_tag( tag );
+                    set( std::move( value ), &units );
+                }
+
+                template<typename T>
+                Parameter( std::string_view tag, T value,
+                           std::string_view units ) {
+                    set_tag( tag );
+                    set( std::move( value ), units );
                 }
 
                 template<typename T>
@@ -71,10 +320,83 @@ namespace NCPA {
                 }
 
                 template<typename T>
-                Parameter( const std::string& tag,
+                Parameter( std::string_view tag,
                            const NCPA::units::WithUnits<T>& value ) {
                     set_tag( tag );
                     set( value );
+                }
+
+                template<typename T>
+                static Parameter from_string( std::string_view s ) {
+                    Parameter p;
+                    p.set_from_string<T>( s );
+                    return p;
+                }
+
+                template<typename T>
+                static Parameter from_string( std::string_view tag,
+                                              std::string_view s ) {
+                    Parameter p;
+                    p.set_tag( tag );
+                    p.set_from_string<T>( s );
+                    return p;
+                }
+
+                template<typename T>
+                Parameter& set_from_string( std::string_view s ) {
+                    if constexpr (std::is_same_v<T, std::string>) {
+                        set( std::string( s ) );
+                    } else if constexpr (std::is_same_v<T, bool>) {
+                        set( details::parse_bool_string( s ) );
+                    } else if constexpr (std::is_enum_v<T>) {
+                        set( enum_from_string<T>( s ) );
+                    } else if constexpr (std::is_floating_point_v<T>
+                                         || is_complex_v<T>) {
+                        set( NCPA::units::WithUnits<T>::from_string( s ) );
+                    } else if constexpr (std::is_integral_v<T>) {
+                        std::string trimmed = NCPA::strings::deblank( s );
+                        size_t pos          = 0;
+                        if constexpr (std::is_unsigned_v<T>) {
+                            unsigned long long v
+                                = std::stoull( trimmed, &pos );
+                            if (pos != trimmed.size()) {
+                                throw std::invalid_argument(
+                                    "Unexpected trailing characters in \""
+                                    + trimmed + "\"" );
+                            }
+                            set( static_cast<T>( v ) );
+                        } else {
+                            long long v = std::stoll( trimmed, &pos );
+                            if (pos != trimmed.size()) {
+                                throw std::invalid_argument(
+                                    "Unexpected trailing characters in \""
+                                    + trimmed + "\"" );
+                            }
+                            set( static_cast<T>( v ) );
+                        }
+                    } else if constexpr (is_std_vector_v<T>) {
+                        using Elem = typename T::value_type;
+                        if constexpr (std::is_floating_point_v<Elem>
+                                      || is_complex_v<Elem>) {
+                            set( NCPA::units::WithUnits<T>::from_string( s ) );
+                        } else {
+                            auto tokens = NCPA::strings::split(
+                                NCPA::strings::deblank( s ) );
+                            std::vector<Elem> vals;
+                            vals.reserve( tokens.size() );
+                            for (const auto& tok : tokens) {
+                                vals.push_back(
+                                    Parameter::from_string<Elem>( tok )
+                                        .template as<Elem>() );
+                            }
+                            set( std::move( vals ) );
+                        }
+                    } else {
+                        static_assert( NCPA::types::always_false_v<T>,
+                                       "Unsupported type in "
+                                       "Parameter::set_from_string()" );
+                    }
+                    return *this;
                 }
 
                 template<typename T>
@@ -107,12 +429,17 @@ namespace NCPA {
                     return *this;
                 }
 
-                Parameter& convert_units( const NCPA::units::Unit &newunits ) {
+                Parameter& convert_units( const NCPA::units::Unit& newunits ) {
                     return this->convert_units( &newunits );
                 }
 
-                Parameter& convert_units( const std::string &newunits ) {
-                    return this->convert_units( NCPA::units::Units::from_string(newunits) );
+                Parameter& convert_units( std::string_view newunits ) {
+                    return this->convert_units(
+                        NCPA::units::Units::from_string( newunits ) );
+                }
+
+                const std::string& description() const noexcept {
+                    return _description;
                 }
 
                 template<typename T>
@@ -121,20 +448,40 @@ namespace NCPA {
                 }
 
                 bool has_units() const {
-                    return _units != nullptr
-                        && std::visit(
-                               []( const auto& val ) {
-                                   using T = std::decay_t<decltype( val )>;
-                                   return supports_units_v<T>;
-                               },
-                               _value );
+                    return _units != nullptr && supports_units();
+                }
+
+                bool is_vector() const {
+                    return std::visit(
+                        []( const auto& v ) {
+                            return is_std_vector_v<std::decay_t<decltype( v )>>;
+                        },
+                        _value );
+                }
+
+                size_t size() const {
+                    return std::visit(
+                        []( const auto& v ) -> size_t {
+                            using T = std::decay_t<decltype( v )>;
+                            if constexpr (is_std_vector_v<T>) {
+                                return v.size();
+                            } else {
+                                return 1;
+                            }
+                        },
+                        _value );
                 }
 
                 template<typename T>
-                Parameter& set( NCPA::units::WithUnits<T> value ) {
+                Parameter& set( const NCPA::units::WithUnits<T>& value ) {
                     using Stored = storage_type_t<T>;
                     _value       = canonicalize<Stored>( value.get() );
-                    _units       = value.get_units();
+                    if (value.get_units() != nullptr
+                        && !supports_units_v<Stored>) {
+                        throw UnitsNotSupported(
+                            "Underlying type does not support units" );
+                    }
+                    _units = value.get_units();
                     return *this;
                 }
 
@@ -143,35 +490,42 @@ namespace NCPA {
                     using Stored = storage_type_t<T>;
                     _value       = canonicalize<Stored>( value );
 
-                    if constexpr (!(supports_units_v<Stored>)) {
+                    if constexpr (!supports_units_v<Stored>) {
                         _units = nullptr;
                     }
                     return *this;
                 }
 
                 template<typename T>
-                Parameter& set( T value, NCPA::units::Unit *units ) {
+                Parameter& set( T value, const NCPA::units::Unit *units ) {
                     using Stored = storage_type_t<T>;
-                    _value       = canonicalize<Stored>( value );
-                    _units       = units;
+                    if (units != nullptr && !supports_units_v<Stored>) {
+                        throw UnitsNotSupported(
+                            "Underlying type does not support units" );
+                    }
+                    _value = canonicalize<Stored>( value );
+                    _units = units;
                     return *this;
                 }
 
                 template<typename T>
-                Parameter& set( T value, const std::string& units ) {
-                    using Stored = storage_type_t<T>;
-                    _value       = canonicalize<Stored>( value );
-                    _units       = NCPA::units::Units::from_string( units );
-                    return *this;
+                Parameter& set( T value, const NCPA::units::Unit& units ) {
+                    return set( std::move( value ), &units );
                 }
 
-                Parameter& set_description( const std::string& desc ) {
-                    _description = desc;
+                template<typename T>
+                Parameter& set( T value, std::string_view units ) {
+                    return set( std::move( value ),
+                                NCPA::units::Units::from_string( units ) );
+                }
+
+                Parameter& set_description( std::string_view desc ) {
+                    _description = std::string( desc );
                     return *this;
                 }
 
                 Parameter& set_units( const NCPA::units::Unit *newunits ) {
-                    if (!supports_units()) {
+                    if (newunits != nullptr && !supports_units()) {
                         throw UnitsNotSupported(
                             "Underlying type does not support units" );
                     }
@@ -179,8 +533,27 @@ namespace NCPA {
                     return *this;
                 }
 
-                Parameter& set_tag( const std::string& tag ) {
-                    _tag = tag;
+                Parameter& set_units( const NCPA::units::Unit& newunits ) {
+                    return set_units( &newunits );
+                }
+
+                Parameter& set_units( std::string_view newunits ) {
+                    return set_units(
+                        NCPA::units::Units::from_string( newunits ) );
+                }
+
+                Parameter& set_tag( std::string_view tag ) {
+                    _tag = std::string( tag );
+                    return *this;
+                }
+
+                Parameter& assign_value_from( const Parameter& other ) {
+                    _value = other._value;
+                    if (other.has_units()) {
+                        _units = other._units;
+                    } else if (!supports_units()) {
+                        _units = nullptr;
+                    }
                     return *this;
                 }
 
@@ -188,15 +561,67 @@ namespace NCPA {
                     return std::visit(
                         []( const auto& value ) {
                             using Stored = std::decay_t<decltype( value )>;
-
                             return supports_units_v<Stored>;
                         },
                         _value );
                 }
 
-                std::string tag() const { return _tag; }
+                const std::string& tag() const noexcept { return _tag; }
 
-                const NCPA::units::Unit *units() const { return _units; }
+                const NCPA::units::Unit *units() const noexcept {
+                    return _units;
+                }
+
+                std::string_view type_name() const noexcept {
+                    return std::visit(
+                        []( const auto& v ) -> std::string_view {
+                            using T = std::decay_t<decltype( v )>;
+                            if constexpr (std::is_same_v<T, bool>) {
+                                return "bool";
+                            } else if constexpr (std::is_same_v<T, int64_t>) {
+                                return "int";
+                            } else if constexpr (std::is_same_v<T, uint64_t>) {
+                                return "uint";
+                            } else if constexpr (std::is_same_v<T, double>) {
+                                return "double";
+                            } else if constexpr (std::is_same_v<
+                                                     T, std::string>) {
+                                return "string";
+                            } else if constexpr (std::is_same_v<
+                                                     T, complex_t>) {
+                                return "complex";
+                            } else if constexpr (std::is_same_v<
+                                                     T,
+                                                     std::vector<uint8_t>>) {
+                                return "list<bool>";
+                            } else if constexpr (std::is_same_v<
+                                                     T,
+                                                     std::vector<int64_t>>) {
+                                return "list<int>";
+                            } else if constexpr (std::is_same_v<
+                                                     T,
+                                                     std::vector<uint64_t>>) {
+                                return "list<uint>";
+                            } else if constexpr (std::is_same_v<
+                                                     T, std::vector<double>>) {
+                                return "list<double>";
+                            } else if constexpr (std::is_same_v<
+                                                     T,
+                                                     std::vector<
+                                                         std::string>>) {
+                                return "list<string>";
+                            } else if constexpr (std::is_same_v<
+                                                     T,
+                                                     std::vector<complex_t>>) {
+                                return "list<complex>";
+                            } else {
+                                return "unknown";
+                            }
+                        },
+                        _value );
+                }
+
+                inline std::string format_value() const;
 
                 template<typename T>
                 T& value() {
@@ -214,11 +639,49 @@ namespace NCPA {
                                                        units() };
                 }
 
+                // Validation API
+                Parameter& add_validation( Validation validation ) {
+                    _validations.push_back( std::move( validation ) );
+                    return *this;
+                }
+
+                Parameter& add_validations(
+                    std::vector<Validation> validations ) {
+                    for (auto& v : validations) {
+                        _validations.push_back( std::move( v ) );
+                    }
+                    return *this;
+                }
+
+                Parameter& clear_validations() {
+                    _validations.clear();
+                    return *this;
+                }
+
+                const std::vector<Validation>& validations() const noexcept {
+                    return _validations;
+                }
+
+                ValidationResult validate() const {
+                    ValidationResult result = ValidationResult::pass();
+                    for (const auto& v : _validations) {
+                        result.merge( v.test( *this ) );
+                    }
+                    return result;
+                }
+
+                bool is_valid() const { return validate().passed; }
+
+                bool passed() const { return validate().passed; }
+
+                bool failed() const { return !validate().passed; }
+
             private:
-                std::string _tag = "";
-                value_type _value;
+                std::string _tag                = "";
+                value_type _value               = false;
                 const NCPA::units::Unit *_units = nullptr;
                 std::string _description        = "";
+                std::vector<Validation> _validations;
 
                 template<typename T, typename = void>
                 struct storage_type {
@@ -260,25 +723,35 @@ namespace NCPA {
                         using type = double;
                 };
 
-                // template<typename T>
-                // struct storage_type<std::vector<T>, void> {
-                //         using type
-                //             = std::vector<typename storage_type<T>::type>;
-                // };
-
-                template<typename T, typename Alloc>
-                struct storage_type<std::vector<T, Alloc>, void> {
-                        using type
-                            = std::vector<typename storage_type<T>::type>;
+                template<typename T>
+                struct storage_type<T, std::enable_if_t<is_complex_v<T>>> {
+                        using type = complex_t;
                 };
 
                 template<typename T>
-                using storage_type_t =
-                    typename storage_type<std::decay_t<T>>::type;
+                struct storage_type<
+                    T, std::enable_if_t<
+                           std::is_same_v<T, const char *>
+                           || std::is_same_v<T, char *>
+                           || std::is_same_v<T, std::string_view>>> {
+                        using type = std::string;
+                };
 
-                //
-                // traits
-                //
+                template<typename Alloc>
+                struct storage_type<std::vector<bool, Alloc>, void> {
+                        using type = std::vector<uint8_t>;
+                };
+
+                template<typename T, typename Alloc>
+                struct storage_type<std::vector<T, Alloc>, void> {
+                        using type = std::vector<
+                            typename storage_type<std::decay_t<T>>::type>;
+                };
+
+                template<typename T>
+                using storage_type_t
+                    = typename storage_type<std::decay_t<T>>::type;
+
                 template<typename T>
                 struct vector_element {};
 
@@ -290,99 +763,30 @@ namespace NCPA {
                 template<typename T>
                 using vector_element_t = typename vector_element<T>::type;
 
-                // parsing from string
-                template<typename To>
-                static void parse_scalar(
-                    const std::string& s, To& parsed,
-                    const NCPA::units::Unit *& parsed_units ) {
-                    if constexpr (std::is_same_v<To, std::string>) {
-                        parsed = s;
-
-                        // string -> enum
-                    } else if constexpr (std::is_enum_v<To>) {
-                        from_string( s, parsed );
-
-                        // string -> bool
-                    } else if constexpr (std::is_same_v<To, bool>) {
-                        parsed = ( s.front() == 'T' || s.front() == 't'
-                                   || s.front() == 'Y' || s.front() == 'y' );
-
-                        // string -> arithmetic
-                    } else if constexpr (std::is_arithmetic_v<To>) {
-                        std::istringstream iss( s );
-                        std::string units_str = "";
-                        iss >> parsed >> units_str;
-                        if (!units_str.empty()) {
-                            try {
-                                parsed_units = NCPA::units::Units::from_string(
-                                    units_str );
-                            } catch (std::out_of_range& e) {
-                                throw UnitsParsingError(
-                                    "String remainder " + units_str
-                                    + " cannot be parsed as supported units" );
-                            }
-                        }
-                    } else if constexpr (is_complex_v<To>) {
-                        std::string origs = s;
-                        try {
-                            parsed = NCPA::math::parse_complex<
-                                typename To::value_type>( s );
-                        } catch (std::invalid_argument& e) {
-                            throw UnitsParsingError(
-                                "Error parsing complex number from string \""
-                                + s + "\": " + std::string { e.what() } );
-                        }
-                        if (s == origs) {
-                            // nothing was removed therefore nothing was parsed
-                            throw ComplexNumberParsingError(
-                                "Couldn't parse complex number from " + s );
-                        } else if (!s.empty()) {
-                            try {
-                                parsed_units
-                                    = NCPA::units::Units::from_string( s );
-                            } catch (std::out_of_range& e) {
-                                throw UnitsParsingError(
-                                    "String remainder " + s
-                                    + " cannot be parsed as supported units" );
-                            }
-                        }
-                    }
-                }
-
-                template<typename ToElem>
-                static std::vector<ToElem> parse_vector_from_stream(
-                    std::istream& src,
-                    const NCPA::units::Unit *& parsed_units ) {
-                    std::vector<ToElem> dst;
-                    std::string word;
-                    ToElem parsed;
-                    const NCPA::units::Unit *new_units = nullptr;
-                    while (src >> word) {
-                        parse_scalar<ToElem>( word, parsed, new_units );
-                        if (new_units != nullptr) {
-                            if (parsed_units == nullptr) {
-                                parsed_units = new_units;
-                            } else if (new_units->is_convertible_to(
-                                           *parsed_units )) {
-                                parsed = new_units->convert_to(
-                                    parsed, *parsed_units );
-                            } else {
-                                throw VectorElementUnitsMismatch(
-                                    "Vector elements are given in "
-                                    "incompatible units!" );
-                            }
-                        }
-                        dst.push_back( parsed );
-                    }
-                    return dst;
-                }
-
                 // scalar conversion
                 template<typename To, typename From>
                 static To convert_scalar( const From& from ) {
                     // exact type
                     if constexpr (std::is_same_v<To, From>) {
                         return from;
+                    }
+
+                    // bool <- string (must precede is_integral_v<To>)
+                    else if constexpr (std::is_same_v<To, bool>
+                                       && std::is_same_v<From, std::string>) {
+                        return details::parse_bool_string( from );
+                    }
+
+                    // enum <- string
+                    else if constexpr (std::is_enum_v<To>
+                                       && std::is_same_v<From, std::string>) {
+                        return enum_from_string<To>( from );
+                    }
+
+                    // string <- enum
+                    else if constexpr (std::is_same_v<To, std::string>
+                                       && std::is_enum_v<From>) {
+                        return enum_to_string( from );
                     }
 
                     // enum <- arithmetic
@@ -412,12 +816,19 @@ namespace NCPA {
                     // string <- arithmetic
                     else if constexpr (std::is_same_v<To, std::string>
                                        && std::is_arithmetic_v<From>) {
-                        // return std::to_string( from );
                         return NCPA::strings::smart_decimal( from );
                     }
 
-                    // int <- string
+                    // unsigned int <- string
                     else if constexpr (std::is_integral_v<To>
+                                       && std::is_unsigned_v<To>
+                                       && std::is_same_v<From, std::string>) {
+                        return static_cast<To>( std::stoull( from ) );
+                    }
+
+                    // signed int <- string
+                    else if constexpr (std::is_integral_v<To>
+                                       && std::is_signed_v<To>
                                        && std::is_same_v<From, std::string>) {
                         return static_cast<To>( std::stoll( from ) );
                     }
@@ -438,7 +849,6 @@ namespace NCPA {
                                    std::abs( from.imag() ) )
                             << "i";
                         return oss.str();
-
                     }
 
                     // complex <- arithmetic
@@ -465,20 +875,15 @@ namespace NCPA {
                             typename To::value_type>( from );
                     }
 
-                    // complex <- enum we let fall through
                     else {
                         throw std::bad_cast {};
                     }
                 }
 
-                //
                 // vector conversion
-                //
-
                 template<typename ToVector, typename FromVector>
                 static ToVector convert_vector( const FromVector& src ) {
-                    using ToElem = typename vector_element<ToVector>::type;
-
+                    using ToElem   = typename vector_element<ToVector>::type;
                     using FromElem = typename vector_element<FromVector>::type;
 
                     ToVector dst;
@@ -504,15 +909,13 @@ namespace NCPA {
                                 if constexpr (is_std_vector_v<Stored>) {
                                     return convert_vector<T>( stored );
                                 } else {
-                                    using Elem =
-                                        typename vector_element<T>::type;
-
+                                    using Elem
+                                        = typename vector_element<T>::type;
                                     return T { convert_scalar<Elem>(
                                         stored ) };
                                 }
                             },
                             value );
-
                     } else {
                         return std::visit(
                             []( const auto& stored ) -> T {
@@ -520,11 +923,10 @@ namespace NCPA {
                                     = std::decay_t<decltype( stored )>;
 
                                 if constexpr (is_std_vector_v<Stored>) {
-                                    return stored.empty()
-                                             ? convert_scalar<T>( 0 )
-                                             : convert_vector<std::vector<T>>(
-                                                   stored )
-                                                   .front();
+                                    if (stored.empty()) {
+                                        return T {};
+                                    }
+                                    return convert_scalar<T>( stored.front() );
                                 } else {
                                     return convert_scalar<T>( stored );
                                 }
@@ -533,82 +935,83 @@ namespace NCPA {
                     }
                 }
 
-                // template<typename T>
-                // static T convert( const value_type& value ) {
-                //     return std::visit(
-                //         []( const auto& stored ) -> T {
-                //             using Stored = std::decay_t<decltype( stored )>;
-
-                //             //
-                //             // exact match
-                //             //
-                //             if constexpr (std::is_same_v<T, Stored>) {
-                //                 return stored;
-                //             }
-
-                //             //
-                //             // vector -> vector
-                //             //
-                //             else if constexpr (is_std_vector_v<T>
-                //                                && is_std_vector_v<Stored>) {
-                //                 return convert_vector<T>( stored );
-                //             }
-
-                //             // scalar -> scalar
-                //             else if constexpr (!is_std_vector_v<T>
-                //                                && !is_std_vector_v<Stored>)
-                //                                {
-                //                 return convert_scalar<T>( stored );
-                //             }
-
-                //             // scalar -> vector
-                //             else if constexpr (is_std_vector_v<T>
-                //                                && !is_std_vector_v<Stored>)
-                //                                {
-                //                 return T {
-                //                 convert_scalar<vector_element_t<T>>(
-                //                     stored ) };
-                //                 // using Elem = typename
-                //                 // vector_element<T>::type; return T {
-                //                 // convert_scalar<Elem>( stored ) };
-                //             }
-
-                //             // vector -> scalar
-                //             else if constexpr (!is_std_vector_v<T>
-                //                                && is_std_vector_v<Stored>) {
-                //                 return stored.empty()
-                //                          ? convert_scalar<T>( 0 )
-                //                          : convert_vector<std::vector<T>>(
-                //                                stored )
-                //                                .front();
-                //             }
-
-                //             // reject vector/scalar mixing
-                //             else {
-                //                 throw std::bad_cast {};
-                //             }
-                //         },
-                //         value );
-                // }
-
                 template<typename To, typename From>
                 static To canonicalize( const From& from ) {
                     if constexpr (std::is_same_v<To, From>) {
                         return from;
+                    } else if constexpr (std::is_same_v<To, std::string>
+                                         && ( std::is_same_v<
+                                                  std::decay_t<From>,
+                                                  const char *>
+                                              || std::is_same_v<
+                                                  std::decay_t<From>, char *>
+                                              || std::is_same_v<
+                                                  std::decay_t<From>,
+                                                  std::string_view> )) {
+                        return std::string( from );
+                    } else if constexpr (is_complex_v<To>
+                                         && is_complex_v<From>) {
+                        return To { static_cast<typename To::value_type>(
+                                        from.real() ),
+                                    static_cast<typename To::value_type>(
+                                        from.imag() ) };
                     } else if constexpr (is_std_vector_v<To>
                                          && is_std_vector_v<From>) {
+                        using ToElem = typename To::value_type;
                         To result;
                         result.reserve( from.size() );
-
-                        for (auto const& v : from) {
-                            result.push_back( typename To::value_type( v ) );
+                        for (auto v : from) {
+                            result.push_back( canonicalize<ToElem>( v ) );
                         }
                         return result;
-                        // return To( from.begin(), from.end() );
                     } else {
                         return static_cast<To>( from );
                     }
                 }
         };
+
+        inline std::string Parameter::format_value() const {
+            std::string out = std::visit(
+                []( const auto& v ) -> std::string {
+                    using T = std::decay_t<decltype( v )>;
+                    if constexpr (std::is_same_v<T, std::string>) {
+                        return "\"" + v + "\"";
+                    } else if constexpr (std::is_same_v<
+                                             T, std::vector<uint8_t>>) {
+                        std::string s = "[";
+                        for (size_t i = 0; i < v.size(); ++i) {
+                            if (i > 0) {
+                                s += ", ";
+                            }
+                            s += ( v[ i ] != 0 ? "true" : "false" );
+                        }
+                        s += "]";
+                        return s;
+                    } else if constexpr (is_std_vector_v<T>) {
+                        std::string s = "[";
+                        for (size_t i = 0; i < v.size(); ++i) {
+                            if (i > 0) {
+                                s += ", ";
+                            }
+                            if constexpr (std::is_same_v<
+                                              typename T::value_type,
+                                              std::string>) {
+                                s += "\"" + v[ i ] + "\"";
+                            } else {
+                                s += convert_scalar<std::string>( v[ i ] );
+                            }
+                        }
+                        s += "]";
+                        return s;
+                    } else {
+                        return convert_scalar<std::string>( v );
+                    }
+                },
+                _value );
+            if (has_units()) {
+                out += " " + _units->to_string();
+            }
+            return out;
+        }
     }  // namespace config
 }  // namespace NCPA

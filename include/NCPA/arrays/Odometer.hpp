@@ -3,6 +3,7 @@
 #include "NCPA/arrays/declarations.hpp"
 
 #include <algorithm>
+#include <utility>
 #include <vector>
 
 namespace NCPA {
@@ -11,38 +12,28 @@ namespace NCPA {
             public:
                 Odometer() = default;
 
-                Odometer( std::vector<size_t>& limits ) :
-                    _limits {}, _current {} {
-                    set_limits( limits );
+                explicit Odometer( std::vector<size_t> limits ) {
+                    set_limits( std::move( limits ) );
                 }
 
                 void set_limits( std::vector<size_t> newlimits ) {
                     _limits = std::move( newlimits );
-                    std::reverse( _limits.begin(), _limits.end() );
                     reset();
                 }
 
-                void zero_indices( size_t increment_index ) {
-                    _current.at( increment_index ) = 0;
-                    if (increment_index > 0) {
-                        zero_indices( increment_index - 1 );
-                    }
+                const std::vector<size_t>& current() const noexcept {
+                    return _current;
                 }
 
-                std::vector<size_t> tap() {
+                bool advance() {
                     if (_done) {
-                        return reverse( max_reading() );
+                        return false;
                     }
 
-                    auto result = reverse( _current );
-
                     bool carry = true;
-
-                    for (size_t i = 0; carry && i < _limits.size(); ++i) {
+                    for (size_t i = _limits.size(); carry && i-- > 0;) {
                         ++_current[ i ];
-
                         carry = ( _current[ i ] >= _limits[ i ] );
-
                         if (carry) {
                             _current[ i ] = 0;
                         }
@@ -51,18 +42,23 @@ namespace NCPA {
                     if (carry) {
                         _done = true;
                     }
+                    return !_done;
+                }
 
+                std::vector<size_t> tap() {
+                    if (_done) {
+                        return max_reading();
+                    }
+
+                    std::vector<size_t> result = _current;
+                    advance();
                     return result;
                 }
 
-                std::vector<size_t> reverse(
-                    const std::vector<size_t> in ) const {
-                    std::vector<size_t> out = in;
-                    std::reverse( out.begin(), out.end() );
-                    return out;
-                }
-
                 std::vector<size_t> max_reading() const {
+                    if (!ready()) {
+                        return {};
+                    }
                     std::vector<size_t> v = _limits;
                     for (auto& val : v) {
                         --val;
@@ -70,23 +66,27 @@ namespace NCPA {
                     return v;
                 }
 
-                bool done() const { return _done; }
+                bool done() const noexcept { return _done; }
 
-                bool ready() const { return !( _limits.empty() ); }
+                bool ready() const noexcept {
+                    return !_limits.empty()
+                        && std::all_of( _limits.begin(), _limits.end(),
+                                        []( size_t n ) { return n > 0; } );
+                }
 
                 explicit operator bool() const noexcept {
-                    return ( ready() && !_done );
+                    return ready() && !_done;
                 }
 
                 void reset() {
-                    _current.resize( _limits.size(), 0 );
-                    _done = false;
+                    _current.assign( _limits.size(), 0 );
+                    _done = !ready();
                 }
 
             private:
                 std::vector<size_t> _limits;
                 std::vector<size_t> _current;
-                bool _done;
+                bool _done = true;
         };
     }  // namespace arrays
 }  // namespace NCPA

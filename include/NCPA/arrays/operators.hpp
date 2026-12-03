@@ -1,30 +1,14 @@
 #pragma once
 
 #include "NCPA/arrays/declarations.hpp"
+#include "NCPA/arrays/functions.hpp"
+#include "NCPA/constants.hpp"
 
+#include <algorithm>
+#include <functional>
+#include <ostream>
+#include <type_traits>
 #include <vector>
-
-namespace NCPA {
-    namespace arrays {
-        template<typename T>
-        bool operator==( const std::vector<T>& a, const std::vector<T>& b ) {
-            if (a.size() != b.size()) return false;
-            auto ait = a.begin();
-            auto bit = b.begin();
-            while (ait != a.end() && bit != b.end()) {
-                if (*ait != *bit) return false;
-                ++ait;
-                ++bit;
-            }
-            return true;
-        }
-
-        template<typename T>
-        bool operator!=( const std::vector<T>& a, const std::vector<T>& b ) {
-            return !( a == b );
-        }
-    }  // namespace arrays
-}  // namespace NCPA
 
 /**
  * @brief Operator overload for vector-vector addition.
@@ -79,8 +63,17 @@ std::vector<T> operator*( const std::vector<T>& a, const T& b ) {
  */
 template<typename T>
 std::vector<T> operator/( const std::vector<T>& a, const T& b ) {
-    return NCPA::arrays::scale_vector<std::vector<T>>( a,
-                                                       std::pow( b, -1.0 ) );
+    if constexpr (std::is_integral_v<T>) {
+        std::vector<T> out;
+        out.reserve( a.size() );
+        for (const auto& elem : a) {
+            out.push_back( elem / b );
+        }
+        return out;
+    } else {
+        return NCPA::arrays::scale_vector<std::vector<T>>(
+            a, NCPA::constants::one<T>() / b );
+    }
 }
 
 /**
@@ -88,8 +81,9 @@ std::vector<T> operator/( const std::vector<T>& a, const T& b ) {
  */
 template<typename T>
 std::vector<T> operator-( const std::vector<T>& a ) {
-    return NCPA::arrays::scale_vector<std::vector<T>>(
-        a, -NCPA::constants::one<T>() );
+    std::vector<T> out( a.size() );
+    std::transform( a.begin(), a.end(), out.begin(), std::negate<> {} );
+    return out;
 }
 
 /**

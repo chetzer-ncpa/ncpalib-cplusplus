@@ -22,7 +22,9 @@ namespace NCPA {
          */
         template<typename T,
                  std::enable_if_t<std::is_floating_point_v<T>, int> ENABLER>
-        class Vector2DWithUnits : public NCPA::arrays::vector2d_t<T> {
+        class [[deprecated(
+            "Use NCPA::units::WithUnits<NCPA::arrays::SmartArray<2, T>>" )]]
+        Vector2DWithUnits : public NCPA::arrays::vector2d_t<T> {
             public:
                 using NCPA::arrays::vector2d_t<T>::dim;
 

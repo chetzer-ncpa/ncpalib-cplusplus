@@ -2,11 +2,18 @@
 
 #include "NCPA/arrays/declarations.hpp"
 #include "NCPA/constants.hpp"
-#include "NCPA/defines.hpp"
 #include "NCPA/types.hpp"
 
+#include <algorithm>
+#include <cmath>
+#include <cstddef>
+#include <functional>
 #include <iostream>
+#include <iterator>
 #include <numeric>
+#include <stdexcept>
+#include <string>
+#include <string_view>
 #include <type_traits>
 #include <vector>
 
@@ -52,8 +59,7 @@ namespace NCPA {
          */
         template<typename T>
         T *zeros( size_t n ) {
-            T *out = new T[ n ]();
-            return out;
+            return new T[ n ]();
         }
 
         /**
@@ -65,9 +71,8 @@ namespace NCPA {
          */
         template<typename T>
         T **zeros( size_t nr, size_t nc ) {
-            T **v;
-            v = new T *[ nr ];
-            for (size_t i = 0; i < nr; i++) {
+            T **v = new T *[ nr ];
+            for (size_t i = 0; i < nr; ++i) {
                 v[ i ] = new T[ nc ]();
             }
             return v;
@@ -83,11 +88,10 @@ namespace NCPA {
          */
         template<typename T>
         T ***zeros( size_t nr, size_t nc, size_t nd ) {
-            T ***v;
-            v = new T **[ nr ];
-            for (size_t i = 0; i < nr; i++) {
+            T ***v = new T **[ nr ];
+            for (size_t i = 0; i < nr; ++i) {
                 v[ i ] = new T *[ nc ];
-                for (size_t j = 0; j < nc; j++) {
+                for (size_t j = 0; j < nc; ++j) {
                     v[ i ][ j ] = new T[ nd ]();
                 }
             }
@@ -101,10 +105,15 @@ namespace NCPA {
          */
         template<typename T>
         void free_array( T *& v, size_t nr ) {
+            if (v == nullptr) {
+                return;
+            }
             if constexpr (std::is_pointer_v<T>) {
                 for (size_t i = 0; i < nr; ++i) {
                     delete v[ i ];
                 }
+            } else {
+                (void)nr;
             }
 
             delete[] v;
@@ -116,15 +125,22 @@ namespace NCPA {
          * @param v The array to free.
          * @param nr The first dimension of the array.
          * @param nc The second dimension of the array.
-         * @param ENABLER SFINAE enabler for non-deletable types.
          */
         template<typename T>
         void free_array( T **& v, size_t nr, size_t nc ) {
+            if (v == nullptr) {
+                return;
+            }
             for (size_t i = 0; i < nr; ++i) {
+                if (v[ i ] == nullptr) {
+                    continue;
+                }
                 if constexpr (std::is_pointer_v<T>) {
                     for (size_t j = 0; j < nc; ++j) {
                         delete v[ i ][ j ];
                     }
+                } else {
+                    (void)nc;
                 }
 
                 delete[] v[ i ];
@@ -142,20 +158,27 @@ namespace NCPA {
          * @param nd1 The first dimension of the array.
          * @param nd2 The second dimension of the array.
          * @param nd3 The third dimension of the array.
-         * @param ENABLER SFINAE enabler for non-deletable types.
          */
         template<typename T>
         void free_array( T ***& data, size_t nd1, size_t nd2, size_t nd3 ) {
+            if (data == nullptr) {
+                return;
+            }
             for (size_t i = 0; i < nd1; ++i) {
                 if (data[ i ] == nullptr) {
                     continue;
                 }
 
                 for (size_t j = 0; j < nd2; ++j) {
+                    if (data[ i ][ j ] == nullptr) {
+                        continue;
+                    }
                     if constexpr (std::is_pointer_v<T>) {
                         for (size_t k = 0; k < nd3; ++k) {
                             delete data[ i ][ j ][ k ];
                         }
+                    } else {
+                        (void)nd3;
                     }
 
                     delete[] data[ i ][ j ];
@@ -182,35 +205,22 @@ namespace NCPA {
          */
         template<typename T>
         void circshift( T *X, size_t N, int K, T *& out ) {
-            while (std::abs( K ) > (int)N) {
-                K -= ( (int)N ) * ( K < 0 ? -1 : 1 );
+            if (N == 0) {
+                return;
             }
-            size_t i;
-            T *tempvec = zeros<T>( N );
-            if (K < 0) {
-                size_t negshift = (size_t)( -K );
-                for (i = 0; i < negshift; i++) {
-                    tempvec[ i ] = X[ N - negshift + i ];
-                }
-                for (i = negshift; i < N; i++) {
-                    tempvec[ i ] = X[ i - negshift ];
-                }
-            } else if (K > 0) {
-                for (i = 0; i < (size_t)K; i++) {
-                    tempvec[ N - K + i ] = X[ i ];
-                }
-                for (i = (size_t)K; i < N; i++) {
-                    tempvec[ i - K ] = X[ i ];
-                }
-            } else {
-                std::memcpy( tempvec, X, N * sizeof( T ) );
-            }
-
             if (out == nullptr) {
                 out = zeros<T>( N );
             }
-            std::memcpy( out, tempvec, N * sizeof( T ) );
-            delete[] tempvec;
+            const std::ptrdiff_t n = static_cast<std::ptrdiff_t>( N );
+            std::ptrdiff_t shift   = static_cast<std::ptrdiff_t>( K ) % n;
+            if (shift < 0) {
+                shift += n;
+            }
+            if (out == X) {
+                std::rotate( X, X + shift, X + N );
+            } else {
+                std::rotate_copy( X, X + shift, X + N, out );
+            }
         }
 
         /**
@@ -233,7 +243,7 @@ namespace NCPA {
          */
         template<typename T>
         void fill( T **v, size_t nr, size_t nc, const T& val ) {
-            for (size_t i = 0; i < nr; i++) {
+            for (size_t i = 0; i < nr; ++i) {
                 fill( v[ i ], nc, val );
             }
         }
@@ -249,7 +259,7 @@ namespace NCPA {
          */
         template<typename T>
         void fill( T ***v, size_t nr, size_t nc, size_t nz, const T& val ) {
-            for (size_t i = 0; i < nr; i++) {
+            for (size_t i = 0; i < nr; ++i) {
                 fill( v[ i ], nc, nz, val );
             }
         }
@@ -261,7 +271,7 @@ namespace NCPA {
          * @param to The array to copy into.
          */
         template<typename T>
-        void copy( const T *from, size_t n, T *to ) {
+        void copy( const T *from, size_t n, T *& to ) {
             if (from != nullptr) {
                 std::copy( from, from + n, to );
             } else if (to != nullptr) {
@@ -277,9 +287,9 @@ namespace NCPA {
          * @param to The destination array.
          */
         template<typename T>
-        void copy( const T **from, size_t n1, size_t n2, T **to ) {
+        void copy( const T **from, size_t n1, size_t n2, T **& to ) {
             if (from != nullptr) {
-                for (size_t i = 0; i < n1; i++) {
+                for (size_t i = 0; i < n1; ++i) {
                     copy( from[ i ], n2, to[ i ] );
                 }
             } else if (to != nullptr) {
@@ -297,9 +307,9 @@ namespace NCPA {
          */
         template<typename T>
         void copy( const T ***from, size_t n1, size_t n2, size_t n3,
-                   T ***to ) {
+                   T ***& to ) {
             if (from != nullptr) {
-                for (size_t i = 0; i < n1; i++) {
+                for (size_t i = 0; i < n1; ++i) {
                     copy( from[ i ], n2, n3, to[ i ] );
                 }
             } else if (to != nullptr) {
@@ -316,11 +326,10 @@ namespace NCPA {
          * @return A vector containing the index values.
          */
         template<typename T>
+        [[deprecated( "Use std::iota" )]]
         std::vector<T> index_vector( size_t n, T a = 0 ) {
             std::vector<T> inds( n );
-            for (size_t i = 0; i < n; i++) {
-                inds[ i ] = (T)i + a;
-            }
+            std::iota( inds.begin(), inds.end(), a );
             return inds;
         }
 
@@ -332,13 +341,17 @@ namespace NCPA {
          */
         template<typename T>
         void reverse( T *in, size_t N, T *& out ) {
-            T *tempvec = zeros<T>( N );
-            size_t j;
-            for (j = 0; j < N; j++) {
-                tempvec[ N - 1 - j ] = in[ j ];
+            if (N == 0) {
+                return;
             }
-            std::memcpy( out, tempvec, N * sizeof( T ) );
-            delete[] tempvec;
+            if (out == nullptr) {
+                out = zeros<T>( N );
+            }
+            if (out == in) {
+                std::reverse( in, in + N );
+            } else {
+                std::reverse_copy( in, in + N, out );
+            }
         }
 
         /**
@@ -449,9 +462,13 @@ namespace NCPA {
         template<typename T>
         std::vector<T> apply_permutation( const std::vector<T>& vec,
                                           const std::vector<std::size_t>& p ) {
+            if (p.size() != vec.size()) {
+                throw std::invalid_argument(
+                    "Permutation size must match vector size!" );
+            }
             std::vector<T> sorted_vec( vec.size() );
             std::transform( p.begin(), p.end(), sorted_vec.begin(),
-                            [ & ]( std::size_t i ) { return vec[ i ]; } );
+                            [ & ]( std::size_t i ) { return vec.at( i ); } );
             return sorted_vec;
         }
 
@@ -463,7 +480,11 @@ namespace NCPA {
         template<typename T>
         void apply_permutation_in_place( std::vector<T>& vec,
                                          const std::vector<std::size_t>& p ) {
-            std::vector<bool> done( vec.size() );
+            if (p.size() != vec.size()) {
+                throw std::invalid_argument(
+                    "Permutation size must match vector size!" );
+            }
+            std::vector<bool> done( vec.size(), false );
             for (std::size_t i = 0; i < vec.size(); ++i) {
                 if (done[ i ]) {
                     continue;
@@ -487,8 +508,8 @@ namespace NCPA {
          * @param separator String to place between elements.
          */
         template<typename T>
-        void write( std::ostream& os, const std::vector<T> basevec,
-                    const std::string& separator = ", " ) {
+        void write( std::ostream& os, const std::vector<T>& basevec,
+                    std::string_view separator = ", " ) {
             for (size_t i = 0; i < basevec.size(); ++i) {
                 if (i > 0) {
                     os << separator;
@@ -505,53 +526,41 @@ namespace NCPA {
          * @param separator Delimiter.
          */
         template<typename T, typename U>
-        void write( std::ostream& os, const std::vector<T> basevec,
+        void write( std::ostream& os, const std::vector<T>& basevec,
                     const std::vector<std::vector<U>>& items,
-                    const std::string& separator = " " ) {
-            for (size_t i = 0; i < basevec.size(); i++) {
+                    std::string_view separator = " " ) {
+            for (size_t i = 0; i < basevec.size(); ++i) {
                 os << basevec[ i ];
-                for (size_t j = 0; j < items.size(); j++) {
+                for (size_t j = 0; j < items.size(); ++j) {
                     os << separator << items[ j ][ i ];
                 }
-                os << std::endl;
+                os << '\n';
             }
         }
 
         /**
-         * @brief Writes two vectors as coordinate pairs for arithmetic types.
+         * @brief Writes two vectors as coordinate pairs (splits real/imag for
+         * complex types).
          * @param os Output stream.
          * @param basevec X-axis vector.
          * @param depvec Y-axis vector.
          * @param separator Delimiter.
-         * @param ENABLER SFINAE for arithmetic types.
          */
-        template<typename T, typename U>
-        void write( std::ostream& os, const std::vector<T> basevec,
-                    const std::vector<U> depvec,
-                    const std::string& separator = " ",
-                    ENABLE_FUNCTION_IF_ARITHMETIC( U ) ) {
-            for (size_t i = 0; i < basevec.size(); i++) {
-                os << basevec[ i ] << separator << depvec[ i ] << std::endl;
-            }
-        }
-
-        /**
-         * @brief Writes two vectors as coordinate pairs for complex types
-         * (splits real/imag).
-         * @param os Output stream.
-         * @param basevec X-axis vector.
-         * @param depvec Complex Y-axis vector.
-         * @param separator Delimiter.
-         * @param ENABLER SFINAE for complex types.
-         */
-        template<typename T, typename U>
-        void write( std::ostream& os, const std::vector<T> basevec,
-                    const std::vector<U> depvec,
-                    const std::string& separator = " ",
-                    ENABLE_FUNCTION_IF_COMPLEX( U ) ) {
-            for (size_t i = 0; i < basevec.size(); i++) {
-                os << basevec[ i ] << separator << depvec[ i ].real()
-                   << separator << depvec[ i ].imag() << std::endl;
+        template<typename T, typename U,
+                 typename = std::enable_if_t<std::is_arithmetic_v<U>
+                                             || NCPA::types::is_complex_v<U>>>
+        void write( std::ostream& os, const std::vector<T>& basevec,
+                    const std::vector<U>& depvec,
+                    std::string_view separator = " " ) {
+            if constexpr (NCPA::types::is_complex_v<U>) {
+                for (size_t i = 0; i < basevec.size(); ++i) {
+                    os << basevec[ i ] << separator << depvec[ i ].real()
+                       << separator << depvec[ i ].imag() << '\n';
+                }
+            } else {
+                for (size_t i = 0; i < basevec.size(); ++i) {
+                    os << basevec[ i ] << separator << depvec[ i ] << '\n';
+                }
             }
         }
 
@@ -561,13 +570,14 @@ namespace NCPA {
          * @param v2 The second vector to add.
          * @return The vector holding the sum.
          */
-        template<typename T>
-        T add_vectors( const T& v1, const T& v2,
-                       ENABLE_FUNCTION_IF_ITERABLE( T ) ) {
+        template<typename T,
+                 typename = std::enable_if_t<NCPA::types::is_iterable_v<T>>>
+        T add_vectors( const T& v1, const T& v2 ) {
             size_t N = std::min<size_t>( v1.size(), v2.size() );
             T v3     = v1.size() >= v2.size() ? v1 : v2;
-            std::transform( v1.cbegin(), v1.cbegin() + N, v2.cbegin(),
-                            v3.begin(), std::plus<typename T::value_type> {} );
+            std::transform( v1.cbegin(), std::next( v1.cbegin(), N ),
+                            v2.cbegin(), v3.begin(),
+                            std::plus<typename T::value_type> {} );
             return v3;
         }
 
@@ -581,12 +591,12 @@ namespace NCPA {
          */
         template<typename T>
         void add_arrays( size_t N, const T *v1, const T *v2, T *& v12 ) {
-            T *tempvec = NCPA::arrays::zeros<T>( N );
-            for (size_t i = 0; i < N; i++) {
-                tempvec[ i ] = v1[ i ] + v2[ i ];
+            if (v12 == nullptr) {
+                v12 = zeros<T>( N );
             }
-            std::memcpy( v12, tempvec, N * sizeof( T ) );
-            delete[] tempvec;
+            for (size_t i = 0; i < N; ++i) {
+                v12[ i ] = v1[ i ] + v2[ i ];
+            }
         }
 
         /**
@@ -598,15 +608,14 @@ namespace NCPA {
          * @param v2 The array to divide by.
          * @return The array holding the quotient.
          */
-        template<typename T>
-        T divide_vectors( const T& v1, const T& v2,
-                          ENABLE_FUNCTION_IF_ITERABLE( T ) ) {
-            T v3 = T( std::max<size_t>( v1.size(), v2.size() ), 0.0 );
-            std::transform( v1.cbegin(),
-                            v1.cbegin()
-                                + std::min<size_t>( v1.size(), v2.size() ),
-                            v2.cbegin(), v3.begin(),
-                            std::divides<typename T::value_type> {} );
+        template<typename T,
+                 typename = std::enable_if_t<NCPA::types::is_iterable_v<T>>>
+        T divide_vectors( const T& v1, const T& v2 ) {
+            using val_t = typename T::value_type;
+            size_t N    = std::min<size_t>( v1.size(), v2.size() );
+            T v3( std::max<size_t>( v1.size(), v2.size() ), val_t {} );
+            std::transform( v1.cbegin(), std::next( v1.cbegin(), N ),
+                            v2.cbegin(), v3.begin(), std::divides<val_t> {} );
             return v3;
         }
 
@@ -621,12 +630,12 @@ namespace NCPA {
          */
         template<typename T>
         void divide_arrays( size_t N, const T *v1, const T *v2, T *& v12 ) {
-            T *tempvec = NCPA::arrays::zeros<T>( N );
-            for (size_t i = 0; i < N; i++) {
-                tempvec[ i ] = v1[ i ] / v2[ i ];
+            if (v12 == nullptr) {
+                v12 = zeros<T>( N );
             }
-            std::memcpy( v12, tempvec, N * sizeof( T ) );
-            delete[] tempvec;
+            for (size_t i = 0; i < N; ++i) {
+                v12[ i ] = v1[ i ] / v2[ i ];
+            }
         }
 
         /**
@@ -636,15 +645,15 @@ namespace NCPA {
          * @param v2 The second array to multiply.
          * @return The array holding the product.
          */
-        template<typename T>
-        T multiply_vectors( const T& v1, const T& v2,
-                            ENABLE_FUNCTION_IF_ITERABLE( T ) ) {
-            T v3 = T( std::max<size_t>( v1.size(), v2.size() ), 0.0 );
-            std::transform( v1.cbegin(),
-                            v1.cbegin()
-                                + std::min<size_t>( v1.size(), v2.size() ),
+        template<typename T,
+                 typename = std::enable_if_t<NCPA::types::is_iterable_v<T>>>
+        T multiply_vectors( const T& v1, const T& v2 ) {
+            using val_t = typename T::value_type;
+            size_t N    = std::min<size_t>( v1.size(), v2.size() );
+            T v3( std::max<size_t>( v1.size(), v2.size() ), val_t {} );
+            std::transform( v1.cbegin(), std::next( v1.cbegin(), N ),
                             v2.cbegin(), v3.begin(),
-                            std::multiplies<typename T::value_type> {} );
+                            std::multiplies<val_t> {} );
             return v3;
         }
 
@@ -658,12 +667,12 @@ namespace NCPA {
          */
         template<typename T>
         void multiply_arrays( size_t N, const T *v1, const T *v2, T *& v12 ) {
-            T *tempvec = NCPA::arrays::zeros<T>( N );
-            for (size_t i = 0; i < N; i++) {
-                tempvec[ i ] = v1[ i ] * v2[ i ];
+            if (v12 == nullptr) {
+                v12 = zeros<T>( N );
             }
-            std::memcpy( v12, tempvec, N * sizeof( T ) );
-            delete[] tempvec;
+            for (size_t i = 0; i < N; ++i) {
+                v12[ i ] = v1[ i ] * v2[ i ];
+            }
         }
 
         /**
@@ -676,12 +685,13 @@ namespace NCPA {
          */
         template<typename T, typename U>
         void scale_array( size_t N, const U *in, T factor, U *& out ) {
-            U *tempvec = NCPA::arrays::zeros<U>( N );
-            for (size_t i = 0; i < N; i++) {
-                tempvec[ i ] = in[ i ] * (U)factor;
+            if (out == nullptr) {
+                out = zeros<U>( N );
             }
-            std::memcpy( out, tempvec, N * sizeof( U ) );
-            delete[] tempvec;
+            const U cast_factor = static_cast<U>( factor );
+            for (size_t i = 0; i < N; ++i) {
+                out[ i ] = in[ i ] * cast_factor;
+            }
         }
 
         /**
@@ -689,20 +699,25 @@ namespace NCPA {
          * @brief Performs container scaling.
          * @param v1 The array to multiply.
          * @param scalar The scalar to multiply by.
-         * @param ENABLER SFINAE for iterable types.
          * @return The scaled container.
          */
-        template<typename T, typename U>
-        T scale_vector(
-            const T& v1, U scalar,
-            typename std::enable_if<NCPA::types::is_iterable_of<T, U>::value,
-                                    int>::type ENABLER = 0 ) {
+        template<typename T, typename U,
+                 typename = std::enable_if_t<
+                     NCPA::types::is_iterable_v<T>
+                     && ( NCPA::types::is_iterable_of_v<T, U>
+                          || std::is_convertible_v<U,
+                                                   typename T::value_type> )>>
+        T scale_vector( const T& v1, U scalar ) {
             if (scalar == NCPA::constants::one<U>()) {
                 return v1;
             }
-            T v3 = v1;
+            using val_t        = typename T::value_type;
+            const val_t factor = static_cast<val_t>( scalar );
+            T v3               = v1;
             std::transform( v3.begin(), v3.end(), v3.begin(),
-                            [ scalar ]( U num ) { return num * scalar; } );
+                            [ factor ]( const val_t& num ) {
+                                return num * factor;
+                            } );
             return v3;
         }
 
@@ -715,8 +730,9 @@ namespace NCPA {
         template<typename T, typename U>
         void scale_array( size_t N, U *in, T factor ) {
             if (factor != NCPA::constants::one<T>()) {
-                for (size_t i = 0; i < N; i++) {
-                    in[ i ] *= factor;
+                const U cast_factor = static_cast<U>( factor );
+                for (size_t i = 0; i < N; ++i) {
+                    in[ i ] *= cast_factor;
                 }
             }
         }
@@ -726,20 +742,23 @@ namespace NCPA {
          * @brief Performs array offset.
          * @param v1 The container.
          * @param scalar The scalar to add.
-         * @param ENABLER SFINAE for iterable types.
          * @return The offset container.
          */
-        template<typename T, typename U>
-        T offset_vector(
-            const T& v1, U scalar,
-            typename std::enable_if<NCPA::types::is_iterable_of<T, U>::value,
-                                    int>::type ENABLER = 0 ) {
+        template<typename T, typename U,
+                 typename = std::enable_if_t<
+                     NCPA::types::is_iterable_v<T>
+                     && ( NCPA::types::is_iterable_of_v<T, U>
+                          || std::is_convertible_v<U,
+                                                   typename T::value_type> )>>
+        T offset_vector( const T& v1, U scalar ) {
             if (NCPA::constants::is_zero<U>( scalar )) {
                 return v1;
             }
-            T v3 = v1;
-            for (size_t i = 0; i < v1.size(); i++) {
-                v3[ i ] += scalar;
+            using val_t        = typename T::value_type;
+            const val_t offset = static_cast<val_t>( scalar );
+            T v3               = v1;
+            for (auto& elem : v3) {
+                elem += offset;
             }
             return v3;
         }
@@ -753,8 +772,9 @@ namespace NCPA {
         template<typename T, typename U>
         void offset_array( size_t N, U *in, T factor ) {
             if (!NCPA::constants::is_zero<T>( factor )) {
-                for (size_t i = 0; i < N; i++) {
-                    in[ i ] += factor;
+                const U cast_factor = static_cast<U>( factor );
+                for (size_t i = 0; i < N; ++i) {
+                    in[ i ] += cast_factor;
                 }
             }
         }
@@ -763,16 +783,25 @@ namespace NCPA {
          * @brief Performs element-wise container subtraction.
          * @param v1 The first container.
          * @param v2 The second container.
-         * @param ENABLER SFINAE for iterable types.
          * @return Resulting container.
          */
-        template<typename T>
-        T subtract_vectors(
-            const T& v1, const T& v2,
-            typename std::enable_if<NCPA::types::is_iterable<T>::value,
-                                    int>::type ENABLER = 0 ) {
-            T v3 = scale_vector( v2, -1.0 );
-            return add_vectors( v1, v3 );
+        template<typename T,
+                 typename = std::enable_if_t<NCPA::types::is_iterable_v<T>>>
+        T subtract_vectors( const T& v1, const T& v2 ) {
+            using val_t    = typename T::value_type;
+            const size_t n = std::min<size_t>( v1.size(), v2.size() );
+            T v3( std::max<size_t>( v1.size(), v2.size() ) );
+            std::transform( v1.cbegin(), std::next( v1.cbegin(), n ),
+                            v2.cbegin(), v3.begin(), std::minus<val_t> {} );
+            if (v1.size() > n) {
+                std::copy( std::next( v1.cbegin(), n ), v1.cend(),
+                           std::next( v3.begin(), n ) );
+            } else if (v2.size() > n) {
+                std::transform( std::next( v2.cbegin(), n ), v2.cend(),
+                                std::next( v3.begin(), n ),
+                                std::negate<val_t> {} );
+            }
+            return v3;
         }
 
         /**
@@ -785,12 +814,12 @@ namespace NCPA {
          */
         template<typename T>
         void subtract_arrays( size_t N, const T *v1, const T *v2, T *& v12 ) {
-            T *tempvec = NCPA::arrays::zeros<T>( N );
-            for (size_t i = 0; i < N; i++) {
-                tempvec[ i ] = v1[ i ] - v2[ i ];
+            if (v12 == nullptr) {
+                v12 = zeros<T>( N );
             }
-            std::memcpy( v12, tempvec, N * sizeof( T ) );
-            delete[] tempvec;
+            for (size_t i = 0; i < N; ++i) {
+                v12[ i ] = v1[ i ] - v2[ i ];
+            }
         }
 
         /**

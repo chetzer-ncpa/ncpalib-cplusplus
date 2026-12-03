@@ -17,9 +17,12 @@
 #include "NCPA/cloneable.hpp"
 #include "NCPA/constants.hpp"
 
+#include <cmath>
 #include <complex>
+#include <initializer_list>
 #include <memory>
 #include <stdexcept>
+#include <string>
 #include <vector>
 
 namespace NCPA {
@@ -124,6 +127,9 @@ namespace NCPA {
                  */
                 FFT( FFT&& other ) noexcept = default;
 
+                FFT& operator=( const FFT& other )     = default;
+                FFT& operator=( FFT&& other ) noexcept = default;
+
                 /**
                  * @brief Destructor.
                  */
@@ -151,7 +157,7 @@ namespace NCPA {
                 virtual FFT& set( const std::vector<double>& in ) {
                     _input.resize( in.size() );
                     for (size_t i = 0; i < in.size(); ++i) {
-                        _input.at( i ).real( in.at( i ) );
+                        _input[ i ] = { in[ i ], 0.0 };
                     }
                     return *this;
                 }
@@ -277,10 +283,15 @@ namespace NCPA {
                                               size_t NFFT ) {
                     if (scaling_type == fft_scaling_t::NONE) {
                         return 1.0;
-                    } else if (scaling_type == fft_scaling_t::FULL) {
-                        return 1.0 / (double)NFFT;
+                    }
+                    if (NFFT == 0) {
+                        throw std::invalid_argument(
+                            "FFT scaling_factor: NFFT must be non-zero" );
+                    }
+                    if (scaling_type == fft_scaling_t::FULL) {
+                        return 1.0 / static_cast<double>( NFFT );
                     } else if (scaling_type == fft_scaling_t::HALF) {
-                        return 2.0 / (double)NFFT;
+                        return 2.0 / static_cast<double>( NFFT );
                     } else {
                         throw std::out_of_range( "Unrecognized or unsupported "
                                                  "scaling type requested" );
@@ -314,7 +325,7 @@ namespace NCPA {
                  * overwritten.
                  */
                 static void mirror( std::complex<double> *in, size_t nfft ) {
-                    for (size_t i = 1; i < nfft / 2; ++i) {
+                    for (size_t i = 1; i < ( nfft + 1 ) / 2; ++i) {
                         in[ nfft - i ] = std::conj( in[ i ] );
                     }
                 }
@@ -323,7 +334,7 @@ namespace NCPA {
                 std::vector<std::complex<double>> _input;
         };
 
-        typedef std::unique_ptr<FFT> fft_ptr_t;
+        using fft_ptr_t = std::unique_ptr<FFT>;
 
 #ifdef NCPA_HAVE_POCKETFFT
         /**
@@ -364,6 +375,9 @@ namespace NCPA {
                  * @brief Move constructor.
                  */
                 PocketFFT( PocketFFT&& other ) noexcept = default;
+
+                PocketFFT& operator=( const PocketFFT& other )     = default;
+                PocketFFT& operator=( PocketFFT&& other ) noexcept = default;
 
                 /**
                  * @brief Destructor.
@@ -468,6 +482,9 @@ namespace NCPA {
                  */
                 FFTW( FFTW&& other ) noexcept = default;
 
+                FFTW& operator=( const FFTW& other )     = default;
+                FFTW& operator=( FFTW&& other ) noexcept = default;
+
                 /**
                  * @brief Destructor.
                  */
@@ -529,14 +546,24 @@ namespace NCPA {
                                       fft_scaling_t scaling
                                       = fft_scaling_t::NONE ) override {
                     fftw_plan p = fftw_plan_dft_r2c_1d(
-                        (int)NFFT, in, reinterpret_cast<fftw_complex *>( out ),
+                        static_cast<int>( NFFT ), in,
+                        reinterpret_cast<fftw_complex *>( out ),
                         FFTW_ESTIMATE );
                     fftw_execute( p );
                     fftw_destroy_plan( p );
-                    if (scaling != fft_scaling_t::NONE) {
-                        double scale = FFT::scaling_factor( scaling, NFFT );
+                    const double scale
+                        = ( scaling != fft_scaling_t::NONE )
+                            ? FFT::scaling_factor( scaling, NFFT )
+                            : 1.0;
+                    const bool conjugate = ( sign == fft_sign_t::POSITIVE );
+                    if (conjugate || scaling != fft_scaling_t::NONE) {
                         for (size_t i = 0; i <= NFFT / 2; ++i) {
-                            out[ i ] *= scale;
+                            if (conjugate) {
+                                out[ i ] = std::conj( out[ i ] );
+                            }
+                            if (scaling != fft_scaling_t::NONE) {
+                                out[ i ] *= scale;
+                            }
                         }
                     }
                     FFT::mirror( out, NFFT );
@@ -564,13 +591,11 @@ namespace NCPA {
 #ifdef NCPA_HAVE_FFTW3
                         case fft_t::FFTW:
                         case fft_t::FFTW3:
-                            return fft_ptr_t( new FFTW() );
-                            break;
+                            return std::make_unique<FFTW>();
 #endif
 #ifdef NCPA_HAVE_POCKETFFT
                         case fft_t::POCKETFFT:
-                            return fft_ptr_t( new PocketFFT() );
-                            break;
+                            return std::make_unique<PocketFFT>();
 #endif
                         default:
                             throw std::out_of_range(
@@ -628,13 +653,14 @@ namespace NCPA {
 
                 _window( size_t n, const T& val = 1.0 ) { _init( n, val ); }
 
-                _window( const _window<T>& other ) { _vals = other._vals; }
+                _window( const _window<T>& other ) = default;
 
-                _window( _window<T>&& other ) noexcept : _window<T>() {
-                    swap( *this, other );
-                }
+                _window( _window<T>&& other ) noexcept = default;
 
-                virtual ~_window() {}
+                _window<T>& operator=( const _window<T>& other )     = default;
+                _window<T>& operator=( _window<T>&& other ) noexcept = default;
+
+                virtual ~_window() = default;
 
                 friend void swap( _window<T>& a, _window<T>& b ) noexcept {
                     using std::swap;
@@ -684,7 +710,7 @@ namespace NCPA {
                     bool size_matches = ( signal.size() == this->size() );
                     for (size_t n = 0; n < signal.size(); ++n) {
                         if (size_matches) {
-                            signal[ n ] *= _vals.at( n );
+                            signal[ n ] *= _vals[ n ];
                         } else {
                             this->apply( signal.size(), n, signal[ n ] );
                         }
@@ -693,9 +719,9 @@ namespace NCPA {
                 }
 
                 virtual _window& build( size_t npts ) {
-                    _vals.resize( npts, 1.0 );
+                    _vals.resize( npts );
                     for (size_t i = 0; i < npts; ++i) {
-                        _vals.at( i ) *= this->value( npts, i );
+                        _vals[ i ] = this->value( npts, i );
                     }
                     return *this;
                 }
@@ -739,18 +765,17 @@ namespace NCPA {
                     this->build( N );
                 }
 
-                CosineWindow( size_t N, std::initializer_list<T>& a ) :
+                CosineWindow( size_t N, std::initializer_list<T> a ) :
                     CosineWindow<T>( N, std::vector<T> { a } ) {}
 
-                CosineWindow( const CosineWindow<T>& other ) :
-                    _window<T>( other ), _a { other._a } {}
+                CosineWindow( const CosineWindow<T>& other )     = default;
+                CosineWindow( CosineWindow<T>&& other ) noexcept = default;
+                CosineWindow<T>& operator=( const CosineWindow<T>& other )
+                    = default;
+                CosineWindow<T>& operator=( CosineWindow<T>&& other ) noexcept
+                    = default;
 
-                CosineWindow( CosineWindow<T>&& other ) noexcept :
-                    CosineWindow<T>() {
-                    swap( *this, other );
-                }
-
-                virtual ~CosineWindow() {}
+                virtual ~CosineWindow() = default;
 
                 friend void swap( CosineWindow<T>& a,
                                   CosineWindow<T>& b ) noexcept {
@@ -761,13 +786,19 @@ namespace NCPA {
                 }
 
                 virtual T value( size_t winsize, size_t n ) const override {
-                    T w       = 0;
-                    T kfactor = 1.0;
+                    if (winsize <= 1) {
+                        return T { 1 };
+                    }
+                    T w       = T { 0 };
+                    T kfactor = T { 1 };
+                    const double base_angle
+                        = 2.0 * NCPA::constants::pi_v<double>
+                        * static_cast<double>( n )
+                        / static_cast<double>( winsize - 1 );
                     for (size_t k = 0; k < _a.size(); ++k) {
                         w += kfactor * _a[ k ]
-                           * std::cos( 2.0 * NCPA::constants::pi_v<double> * k
-                                       * static_cast<T>( n )
-                                       / static_cast<T>( this->size() - 1 ) );
+                           * static_cast<T>( std::cos(
+                               static_cast<double>( k ) * base_angle ) );
                         kfactor = -kfactor;
                     }
                     return w;
@@ -780,19 +811,18 @@ namespace NCPA {
         template<typename T>
         class HannWindow : public CosineWindow<T> {
             public:
-                HannWindow() : CosineWindow<T>() {}
+                HannWindow() : CosineWindow<T>( 0, { 0.5, 0.5 } ) {}
 
                 HannWindow( size_t n ) : CosineWindow<T>( n, { 0.5, 0.5 } ) {}
 
-                HannWindow( const HannWindow<T>& other ) :
-                    CosineWindow<T>( other ) {}
+                HannWindow( const HannWindow<T>& other )     = default;
+                HannWindow( HannWindow<T>&& other ) noexcept = default;
+                HannWindow<T>& operator=( const HannWindow<T>& other )
+                    = default;
+                HannWindow<T>& operator=( HannWindow<T>&& other ) noexcept
+                    = default;
 
-                HannWindow( HannWindow<T>&& other ) noexcept :
-                    HannWindow<T>() {
-                    swap( *this, other );
-                }
-
-                virtual ~HannWindow() {}
+                virtual ~HannWindow() = default;
 
                 friend void swap( HannWindow<T>& a,
                                   HannWindow<T>& b ) noexcept {
@@ -807,20 +837,19 @@ namespace NCPA {
         template<typename T>
         class HammingWindow : public CosineWindow<T> {
             public:
-                HammingWindow() : CosineWindow<T>() {}
+                HammingWindow() : CosineWindow<T>( 0, { 0.54, 0.46 } ) {}
 
                 HammingWindow( size_t n ) :
                     CosineWindow<T>( n, { 0.54, 0.46 } ) {}
 
-                HammingWindow( const HammingWindow<T>& other ) :
-                    CosineWindow<T>( other ) {}
+                HammingWindow( const HammingWindow<T>& other )     = default;
+                HammingWindow( HammingWindow<T>&& other ) noexcept = default;
+                HammingWindow<T>& operator=( const HammingWindow<T>& other )
+                    = default;
+                HammingWindow<T>& operator=( HammingWindow<T>&& other ) noexcept
+                    = default;
 
-                HammingWindow( HammingWindow<T>&& other ) noexcept :
-                    HammingWindow<T>() {
-                    swap( *this, other );
-                }
-
-                virtual ~HammingWindow() {}
+                virtual ~HammingWindow() = default;
 
                 friend void swap( HammingWindow<T>& a,
                                   HammingWindow<T>& b ) noexcept {

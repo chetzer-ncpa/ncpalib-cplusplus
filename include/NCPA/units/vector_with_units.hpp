@@ -21,7 +21,8 @@ namespace NCPA {
          */
         template<typename T,
                  std::enable_if_t<std::is_floating_point_v<T>, int> ENABLER>
-        class VectorWithUnits : public std::vector<T> {
+        class [[deprecated( "Use NCPA::units::WithUnits<std::vector<T>>" )]]
+        VectorWithUnits : public std::vector<T> {
             public:
                 // constructors
                 VectorWithUnits( const Unit *units = nullptr ) :

@@ -5,8 +5,14 @@
 #include "NCPA/arrays/exceptions.hpp"
 #include "NCPA/arrays/SmartViewIterator.hpp"
 
+#include <algorithm>
 #include <array>
+#include <cassert>
+#include <initializer_list>
+#include <iterator>
 #include <memory>
+#include <type_traits>
+#include <utility>
 #include <vector>
 
 namespace NCPA {
@@ -28,36 +34,50 @@ namespace NCPA {
                     = typename std::vector<T>::const_reverse_iterator;
                 using value_type = T;
 
-                template<typename... Dims>
-                explicit SmartArray( Dims... dims ) {
+                SmartArray() :
+                    _storage( std::make_shared<details::_ndstorage<T>>() ) {}
+
+                template<typename... Dims,
+                         typename = std::enable_if_t<
+                             ( sizeof...( Dims ) > 0 )
+                             && ( std::is_integral_v<Dims> && ... )>>
+                explicit SmartArray( Dims... dims ) :
+                    _storage( std::make_shared<details::_ndstorage<T>>() ) {
                     this->resize( dims... );
                 }
 
-                SmartArray( std::vector<size_t> dims ) {
+                explicit SmartArray( const std::vector<size_t>& dims ) :
+                    _storage( std::make_shared<details::_ndstorage<T>>() ) {
                     this->resize( dims );
                 }
 
-                SmartArray( std::array<size_t, N> dims ) {
+                explicit SmartArray( const std::array<size_t, N>& dims ) :
+                    _storage( std::make_shared<details::_ndstorage<T>>() ) {
                     this->resize( dims );
                 }
 
-                SmartArray( std::initializer_list<size_t> dims ) {
+                SmartArray( std::initializer_list<size_t> dims ) :
+                    _storage( std::make_shared<details::_ndstorage<T>>() ) {
                     this->resize( dims );
                 }
 
-                SmartArray( const SmartArray<N, T>& other ) {
+                SmartArray( const SmartArray<N, T>& other ) :
+                    _storage( std::make_shared<details::_ndstorage<T>>() ) {
                     this->copy( other );
                 }
 
-                SmartArray( const SmartArrayView<N, T>& other ) {
+                SmartArray( const SmartArrayView<N, T>& other ) :
+                    _storage( std::make_shared<details::_ndstorage<T>>() ) {
                     this->copy( other );
                 }
 
-                SmartArray( const SmartVector<T>& other ) {
+                SmartArray( const SmartVector<T>& other ) :
+                    _storage( std::make_shared<details::_ndstorage<T>>() ) {
                     this->copy( other );
                 }
 
-                SmartArray( const SmartVectorView<T>& other ) {
+                SmartArray( const SmartVectorView<T>& other ) :
+                    _storage( std::make_shared<details::_ndstorage<T>>() ) {
                     this->copy( other );
                 }
 
@@ -84,52 +104,38 @@ namespace NCPA {
                     return *this;
                 }
 
-                template<typename... Indices>
-                typename std::enable_if<( sizeof...( Indices ) > 1 ), T&>::type
-                    at( Indices... indices ) {
+                template<typename... Indices,
+                         typename = std::enable_if_t<
+                             ( std::is_integral_v<Indices> && ... )>>
+                T& at( Indices... indices ) {
                     static_assert( sizeof...( Indices ) == N,
                                    "Wrong number of indices" );
 
-                    std::array<size_t, N> idx
-                        = { { static_cast<size_t>( indices )... } };
+                    std::array<size_t, N> idx {
+                        static_cast<size_t>( indices )...
+                    };
 
                     return _storage->data.at(
                         details::linear_index( idx, _shape, _strides ) );
                 }
 
-                template<typename... Indices>
-                typename std::enable_if<( sizeof...( Indices ) > 1 ),
-                                        const T&>::type
-                    at( Indices... indices ) const {
+                template<typename... Indices,
+                         typename = std::enable_if_t<
+                             ( std::is_integral_v<Indices> && ... )>>
+                const T& at( Indices... indices ) const {
                     static_assert( sizeof...( Indices ) == N,
                                    "Wrong number of indices" );
 
-                    std::array<size_t, N> idx
-                        = { { static_cast<size_t>( indices )... } };
+                    std::array<size_t, N> idx {
+                        static_cast<size_t>( indices )...
+                    };
 
                     return _storage->data.at(
                         details::linear_index( idx, _shape, _strides ) );
-                }
-
-                template<size_t M = N>
-                typename std::enable_if<M == 1, T&>::type at( size_t idx ) {
-                    return _storage->data.at( details::linear_index(
-                        shape_type { idx }, _shape, _strides ) );
-                }
-
-                template<size_t M = N>
-                typename std::enable_if<M == 1, const T&>::type at(
-                    size_t idx ) const {
-                    return _storage->data.at( details::linear_index(
-                        shape_type { idx }, _shape, _strides ) );
                 }
 
                 template<typename IntType>
-                T& at( std::vector<IntType> idx ) {
-                    // shape_type idx;
-                    // for (auto i = 0; i < rank(); ++i) {
-                    //     idx[ i ] = inds[ i ];
-                    // }
+                T& at( const std::vector<IntType>& idx ) {
                     if (idx.size() != rank()) {
                         throw InvalidRank(
                             "Array rank does not match number of indices" );
@@ -139,7 +145,7 @@ namespace NCPA {
                 }
 
                 template<typename IntType>
-                const T& at( std::vector<IntType> idx ) const {
+                const T& at( const std::vector<IntType>& idx ) const {
                     if (idx.size() != rank()) {
                         throw InvalidRank(
                             "Array rank does not match number of indices" );
@@ -149,21 +155,21 @@ namespace NCPA {
                 }
 
                 template<typename IntType>
-                T& at( std::array<IntType, N> idx ) {
+                T& at( const std::array<IntType, N>& idx ) {
                     return _storage->data.at(
                         details::linear_index( idx, _shape, _strides ) );
                 }
 
                 template<typename IntType>
-                const T& at( std::array<IntType, N> idx ) const {
+                const T& at( const std::array<IntType, N>& idx ) const {
                     return _storage->data.at(
                         details::linear_index( idx, _shape, _strides ) );
                 }
 
                 SmartArray<N, T>& clear() {
-                    if (_storage) {
-                        _storage->clear();
-                    }
+                    _storage = std::make_shared<details::_ndstorage<T>>();
+                    _shape.fill( 0 );
+                    _strides.fill( 0 );
                     return *this;
                 }
 
@@ -179,13 +185,12 @@ namespace NCPA {
 
                 bool empty() const { return ( this->size() == 0 ); }
 
-                SmartArray<N, T>& fill( T val ) { return this->set( val ); }
+                SmartArray<N, T>& fill( const T& val ) {
+                    return this->set( val );
+                }
 
                 std::vector<T> flatten() const {
-                    std::vector<T> target;
-                    std::copy( this->begin(), this->end(),
-                               std::back_inserter( target ) );
-                    return target;
+                    return _storage ? _storage->data : std::vector<T> {};
                 }
 
                 template<typename... Indices>
@@ -197,8 +202,21 @@ namespace NCPA {
                     return details::indices( *this );
                 }
 
-                SmartArrayView<N - 1, T> operator[]( size_t ind ) {
+                template<size_t M = N>
+                std::enable_if_t<( M > 1 ), SmartArrayView<N - 1, T>>
+                    operator[]( size_t ind ) {
                     return this->slice( 0, ind );
+                }
+
+                template<size_t M = N>
+                std::enable_if_t<M == 1, T&> operator[]( size_t ind ) {
+                    return this->at( ind );
+                }
+
+                template<size_t M = N>
+                std::enable_if_t<M == 1, const T&> operator[](
+                    size_t ind ) const {
+                    return this->at( ind );
                 }
 
                 template<typename... Indices>
@@ -220,60 +238,58 @@ namespace NCPA {
                     return this->resize( dims... );
                 }
 
-                template<typename... Dims>
+                template<typename... Dims,
+                         typename = std::enable_if_t<
+                             ( std::is_integral_v<Dims> && ... )>>
                 SmartArray<N, T>& resize( Dims... dims ) {
                     static_assert( sizeof...( Dims ) == N
                                        || sizeof...( Dims ) == 0,
                                    "Wrong number of dimensions" );
-                    return this->resize( std::vector<size_t> {
-                        static_cast<size_t>( dims )... } );
+                    if constexpr (sizeof...( Dims ) == 0) {
+                        return this->resize( shape_type {} );
+                    } else {
+                        return this->resize(
+                            shape_type { static_cast<size_t>( dims )... } );
+                    }
                 }
 
                 SmartArray<N, T>& resize(
                     std::initializer_list<size_t> dims ) {
-                    return this->resize( std::vector<size_t> { dims } );
-                }
-
-                SmartArray<N, T>& resize( std::array<size_t, N> dims ) {
-                    // size_t total = 1;
-                    size_t oldsize = this->size();
-                    for (size_t i = 0; i < N; ++i) {
-                        _shape[ i ] = dims[ i ];
-                        // total *= dims[i];
-                    }
-                    size_t total = details::total_size( _shape );
-                    details::compute_strides( _shape, _strides );
-                    // compute_strides();
-                    if (total != oldsize) {
-                        _storage.reset( new details::_ndstorage<T> );
-                        _storage->data.resize( total );
-                    }
-                    return *this;
-                }
-
-                SmartArray<N, T>& resize( std::vector<size_t> dims ) {
-                    if (dims.empty()) {
-                        dims.resize( N );
+                    if (dims.size() == 0) {
+                        return this->resize( shape_type {} );
                     }
                     if (dims.size() != N) {
                         throw InvalidRank(
                             "SmartArray cannot be redimensioned" );
                     }
-                    size_t oldsize = this->size();
-                    // size_t total = 1;
+                    shape_type arr {};
+                    std::copy( dims.begin(), dims.end(), arr.begin() );
+                    return this->resize( arr );
+                }
 
-                    for (size_t i = 0; i < N; ++i) {
-                        _shape[ i ] = dims[ i ];
-                        // total *= dims[i];
-                    }
-                    size_t total = details::total_size( _shape );
+                SmartArray<N, T>& resize( const std::array<size_t, N>& dims ) {
+                    size_t oldsize = this->size();
+                    _shape         = dims;
+                    size_t total   = details::total_size( _shape );
                     details::compute_strides( _shape, _strides );
-                    // compute_strides();
-                    if (total != oldsize) {
-                        _storage.reset( new details::_ndstorage<T> );
+                    if (!_storage || total != oldsize) {
+                        _storage = std::make_shared<details::_ndstorage<T>>();
                         _storage->data.resize( total );
                     }
                     return *this;
+                }
+
+                SmartArray<N, T>& resize( const std::vector<size_t>& dims ) {
+                    if (dims.empty()) {
+                        return this->resize( shape_type {} );
+                    }
+                    if (dims.size() != N) {
+                        throw InvalidRank(
+                            "SmartArray cannot be redimensioned" );
+                    }
+                    shape_type arr {};
+                    std::copy( dims.begin(), dims.end(), arr.begin() );
+                    return this->resize( arr );
                 }
 
                 template<typename ContainerB>
@@ -281,11 +297,9 @@ namespace NCPA {
                     return details::same_shape( *this, b );
                 }
 
-                SmartArray<N, T>& set( T val ) {
+                SmartArray<N, T>& set( const T& val ) {
                     if (this->size() > 0) {
-                        for (auto it = begin(); it != end(); ++it) {
-                            *it = val;
-                        }
+                        std::fill( begin(), end(), val );
                     }
                     return *this;
                 }
@@ -295,14 +309,17 @@ namespace NCPA {
                     return *this;
                 }
 
+                SmartArray<N, T>& zero() { return this->set( T {} ); }
+
                 const std::array<size_t, N>& shape() const { return _shape; }
 
                 size_t size() const {
                     return ( _storage ? _storage->data.size() : 0 );
                 }
 
-                SmartArrayView<N - 1, T> slice( size_t dim,
-                                                size_t fixed_index ) {
+                template<size_t M = N>
+                std::enable_if_t<( M > 1 ), SmartArrayView<N - 1, T>> slice(
+                    size_t dim, size_t fixed_index ) {
                     if (dim >= N)
                         throw DimensionOutOfRange(
                             "Dimension too high to slice" );
@@ -350,10 +367,18 @@ namespace NCPA {
                     return _storage->data.rbegin();
                 }
 
+                const_reverse_iterator crbegin() const {
+                    return _storage->data.crbegin();
+                }
+
                 reverse_iterator rend() { return _storage->data.rend(); }
 
                 const_reverse_iterator rend() const {
                     return _storage->data.rend();
+                }
+
+                const_reverse_iterator crend() const {
+                    return _storage->data.crend();
                 }
 
 
@@ -362,8 +387,8 @@ namespace NCPA {
 
                 std::shared_ptr<details::_ndstorage<T>> _storage;
 
-                shape_type _shape;
-                shape_type _strides;
+                shape_type _shape {};
+                shape_type _strides {};
         };
 
         template<size_t N, typename T>
@@ -387,11 +412,12 @@ namespace NCPA {
                     std::shared_ptr<details::_ndstorage<T>> storage,
                     size_t offset, const std::array<size_t, N>& shape,
                     const std::array<size_t, N>& strides ) :
-                    _storage( storage ),
+                    _storage( std::move( storage ) ),
                     _offset( offset ),
                     _shape( shape ),
                     _strides( strides ) {}
 
+                SmartArrayView( const SmartArrayView<N, T>& other ) = default;
                 SmartArrayView( SmartArrayView<N, T>&& other ) noexcept
                     = default;
 
@@ -413,45 +439,38 @@ namespace NCPA {
                     return *this;
                 }
 
-                template<typename... Indices>
+                template<typename... Indices,
+                         typename = std::enable_if_t<
+                             ( std::is_integral_v<Indices> && ... )>>
                 T& at( Indices... indices ) {
                     static_assert( sizeof...( Indices ) == N,
                                    "Wrong number of indices" );
 
-                    std::array<size_t, N> idx
-                        = { { static_cast<size_t>( indices )... } };
+                    std::array<size_t, N> idx {
+                        static_cast<size_t>( indices )...
+                    };
 
                     return _storage->data.at( details::linear_index(
                         idx, _shape, _strides, _offset ) );
                 }
 
-                template<size_t M = N>
-                typename std::enable_if<M == 1, T&>::type at( size_t idx ) {
-                    return _storage->data.at( details::linear_index(
-                        shape_type { idx }, _shape, _strides, _offset ) );
-                }
-
-                template<typename... Indices>
+                template<typename... Indices,
+                         typename = std::enable_if_t<
+                             ( std::is_integral_v<Indices> && ... )>>
                 const T& at( Indices... indices ) const {
                     static_assert( sizeof...( Indices ) == N,
                                    "Wrong number of indices" );
 
-                    std::array<size_t, N> idx
-                        = { { static_cast<size_t>( indices )... } };
+                    std::array<size_t, N> idx {
+                        static_cast<size_t>( indices )...
+                    };
 
                     return _storage->data.at( details::linear_index(
                         idx, _shape, _strides, _offset ) );
                 }
 
-                template<size_t M = N>
-                typename std::enable_if<M == 1, const T&>::type at(
-                    size_t idx ) const {
-                    return _storage->data.at( details::linear_index(
-                        shape_type { idx }, _shape, _strides, _offset ) );
-                }
-
                 SmartArrayView<N, T>& clear() {
-                    return _storage ? this->set( 0 ) : *this;
+                    return _storage ? this->zero() : *this;
                 }
 
                 size_t dim( size_t n ) const {
@@ -461,7 +480,7 @@ namespace NCPA {
 
                 bool empty() const { return ( this->size() == 0 ); }
 
-                SmartArrayView<N, T>& fill( T val ) {
+                SmartArrayView<N, T>& fill( const T& val ) {
                     return this->set( val );
                 }
 
@@ -475,20 +494,18 @@ namespace NCPA {
                 }
 
                 template<size_t M = N>
-                typename std::enable_if<( M > 1 ),
-                                        SmartArrayView<N - 1, T>>::type
+                std::enable_if_t<( M > 1 ), SmartArrayView<N - 1, T>>
                     operator[]( size_t ind ) {
                     return this->slice( 0, ind );
                 }
 
                 template<size_t M = N>
-                typename std::enable_if<M == 1, T&>::type operator[](
-                    size_t i ) {
+                std::enable_if_t<M == 1, T&> operator[]( size_t i ) {
                     return this->at( i );
                 }
 
                 template<size_t M = N>
-                typename std::enable_if<M == 1, const T&>::type operator[](
+                std::enable_if_t<M == 1, const T&> operator[](
                     size_t i ) const {
                     return this->at( i );
                 }
@@ -512,10 +529,8 @@ namespace NCPA {
                     return details::same_shape( *this, b );
                 }
 
-                SmartArrayView<N, T>& set( T val ) {
-                    for (auto it = begin(); it != end(); ++it) {
-                        *it = val;
-                    }
+                SmartArrayView<N, T>& set( const T& val ) {
+                    std::fill( begin(), end(), val );
                     return *this;
                 }
 
@@ -524,14 +539,15 @@ namespace NCPA {
                     return *this;
                 }
 
+                SmartArrayView<N, T>& zero() { return this->set( T {} ); }
+
                 const std::array<size_t, N>& shape() const { return _shape; }
 
                 size_t size() const { return details::total_size( _shape ); }
 
                 template<size_t M = N>
-                typename std::enable_if<( M > 1 ),
-                                        SmartArrayView<N - 1, T>>::type
-                    slice( size_t dim, size_t fixed_index ) {
+                std::enable_if_t<( M > 1 ), SmartArrayView<N - 1, T>> slice(
+                    size_t dim, size_t fixed_index ) {
                     if (dim >= N) {
                         throw DimensionOutOfRange(
                             "Dimension too high to slice" );
