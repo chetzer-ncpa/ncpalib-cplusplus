@@ -5,7 +5,7 @@
 #include "NCPA/interpolation/builders.hpp"
 #include "NCPA/interpolation/defines.hpp"
 #include "NCPA/interpolation/Extrapolator1D.hpp"
-#include "NCPA/interpolation/types.hpp"
+#include "NCPA/interpolation/declarations.hpp"
 #include "NCPA/math.hpp"
 #include "NCPA/types.hpp"
 
