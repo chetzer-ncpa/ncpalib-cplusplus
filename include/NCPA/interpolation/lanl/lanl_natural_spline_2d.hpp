@@ -46,9 +46,9 @@ claus@olemiss.edu
 #include "NCPA/defines.hpp"
 #include "NCPA/interpolation/abstract_spline_2d.hpp"
 #include "NCPA/interpolation/defines.hpp"
-#include "NCPA/interpolation/lanl/lanl_common.hpp"
+#include "NCPA/interpolation/lanl/Common.hpp"
 #include "NCPA/interpolation/lanl/lanl_declarations.hpp"
-#include "NCPA/interpolation/types.hpp"
+#include "NCPA/interpolation/declarations.hpp"
 #include "NCPA/math.hpp"
 #include "NCPA/types.hpp"
 #include <array>

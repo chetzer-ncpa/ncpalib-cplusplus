@@ -1,21 +1,30 @@
 #pragma once
 
+// new API
+#include "NCPA/interpolation/abstract_spline.hpp"
+#include "NCPA/interpolation/declarations.hpp"
+#include "NCPA/interpolation/exceptions.hpp"
+#include "NCPA/interpolation/Interpolator.hpp"
+#include "NCPA/interpolation/NearestNeighborSpline.hpp"
+#include "NCPA/interpolation/NearestNeighborSpline2D.hpp"
 
+// old API
 #include "NCPA/interpolation/abstract_spline_1d.hpp"
 #include "NCPA/interpolation/abstract_spline_2d.hpp"
 #include "NCPA/interpolation/abstract_spline_3d.hpp"
-#include "NCPA/interpolation/builders.hpp"
 #include "NCPA/interpolation/defines.hpp"
 #include "NCPA/interpolation/Extrapolator1D.hpp"
-#include "NCPA/interpolation/gsl.hpp"
 #include "NCPA/interpolation/Interpolator1D.hpp"
 #include "NCPA/interpolation/Interpolator2D.hpp"
 #include "NCPA/interpolation/Interpolator3D.hpp"
-#include "NCPA/interpolation/lanl.hpp"
 #include "NCPA/interpolation/nearest_neighbor_spline_1d.hpp"
 #include "NCPA/interpolation/nearest_neighbor_spline_2d.hpp"
 #include "NCPA/interpolation/stratified_spline_2d.hpp"
-#include "NCPA/interpolation/types.hpp"
+
+// both APIs
+#include "NCPA/interpolation/builders.hpp"
+#include "NCPA/interpolation/gsl.hpp"
+#include "NCPA/interpolation/lanl.hpp"
 
 #ifndef NCPA_INTERPOLATION_DEFAULT_1D
 #  ifdef NCPA_INTERPOLATION_GSL_INTERPOLATION_AVAILABLE

@@ -240,7 +240,7 @@ namespace NCPA {
         inline const Unit KELVIN( "K", { "Kelvin", "degK" } );
         inline const Unit METERS_PER_SECOND( "m/s",
                                              { "meters per second", "mps",
-                                               "meters/second", "m/sec" } );
+                                               "meters/second", "m/sec", "m s-1" } );
         inline const Unit PASCALS( "Pa", { "Pascals" } );
         inline const Unit KILOGRAMS_PER_CUBIC_METER(
             "kg/m3", { "kilograms per cubic meter", "kgpm3" } );

@@ -10,16 +10,13 @@ namespace NCPA {
         namespace details {
 
 
-
             template<typename T>
             struct _ndstorage {
                     std::vector<T> data;
-                    void clear() {
-                        data.clear();
-                    }
-                    bool empty() const {
-                        return data.empty();
-                    }
+
+                    void clear() { data.clear(); }
+
+                    bool empty() const { return data.empty(); }
             };
 
             template<typename Shape>
@@ -79,6 +76,31 @@ namespace NCPA {
                 return idx;
             }
 
+            template<typename Shape>
+            std::vector<size_t> unravel_index( size_t linear,
+                                               const Shape& shape,
+                                               const Shape& strides,
+                                               size_t offset = 0 ) {
+                if (linear < offset) {
+                    throw std::out_of_range( "linear index before offset" );
+                }
+
+                linear -= offset;
+
+                std::vector<size_t> indices( shape.size() );
+
+                for (size_t i = 0; i < shape.size(); ++i) {
+                    indices[ i ]  = linear / strides[ i ];
+                    linear       %= strides[ i ];
+
+                    if (indices[ i ] >= shape[ i ]) {
+                        throw std::out_of_range( "invalid linear index" );
+                    }
+                }
+
+                return indices;
+            }
+
             template<typename ShapeIn, typename ShapeOut>
             void remove_dimension( const ShapeIn& shape,
                                    const ShapeIn& strides, size_t dim,
@@ -98,8 +120,8 @@ namespace NCPA {
             template<typename IteratorFrom, typename IteratorTo>
             void iterate_into( IteratorFrom abegin, IteratorFrom aend,
                                IteratorTo bbegin
-                            //    , IteratorTo bend 
-                            ) {
+                               //    , IteratorTo bend
+            ) {
                 IteratorFrom ait = abegin;
                 IteratorTo bit   = bbegin;
                 while (ait != aend) {
@@ -137,8 +159,6 @@ namespace NCPA {
                 }
             }
 
-            
-
             template<typename ContainerA, typename ContainerB>
             bool same_shape( const ContainerA& a, const ContainerB& b ) {
                 if (a.rank() != b.rank()) return false;
@@ -161,6 +181,8 @@ namespace NCPA {
                 } while (increment_digits( digits, shape ));
                 return out;
             }
+
+            
         }  // namespace details
     }  // namespace arrays
 }  // namespace NCPA

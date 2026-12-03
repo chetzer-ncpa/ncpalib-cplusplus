@@ -6,7 +6,7 @@
 #  ifdef NCPA_INTERPOLATION_GSL_INTERPOLATION_AVAILABLE
 #    include "gsl/gsl_interp.h"
 #    include "gsl/gsl_spline.h"
-#    include "NCPA/interpolation/types.hpp"
+#    include "NCPA/interpolation/declarations.hpp"
 
 namespace NCPA {
     namespace interpolation {

@@ -2,15 +2,29 @@
 
 #include "NCPA/arrays.hpp"
 #include "NCPA/defines.hpp"
+
+
+
+// new API
+#include "NCPA/interpolation/abstract_spline.hpp"
+#include "NCPA/interpolation/declarations.hpp"
+#include "NCPA/interpolation/exceptions.hpp"
+#include "NCPA/interpolation/Interpolator.hpp"
+#include "NCPA/interpolation/NearestNeighborSpline.hpp"
+#include "NCPA/interpolation/NearestNeighborSpline2D.hpp"
+
+// old API
 #include "NCPA/interpolation/abstract_spline_1d.hpp"
 #include "NCPA/interpolation/defines.hpp"
 #include "NCPA/interpolation/Extrapolator1D.hpp"
-#include "NCPA/interpolation/gsl.hpp"
 #include "NCPA/interpolation/Interpolator1D.hpp"
-#include "NCPA/interpolation/lanl.hpp"
 #include "NCPA/interpolation/nearest_neighbor_spline_1d.hpp"
 #include "NCPA/interpolation/stratified_spline_2d.hpp"
-#include "NCPA/interpolation/types.hpp"
+
+// both APIs
+#include "NCPA/interpolation/gsl.hpp"
+#include "NCPA/interpolation/lanl.hpp"
+
 #include "NCPA/math.hpp"
 #include "NCPA/types.hpp"
 
@@ -19,6 +33,82 @@
 
 namespace NCPA {
     namespace interpolation {
+
+        class NewInterpolatorFactory {
+            public:
+                static bool can_build( interpolator_type_t interptype ) {
+                    switch (interptype) {
+                        case interpolator_type_t::NEAREST_NEIGHBOR:
+                        case interpolator_type_t::NEAREST_NEIGHBOR_2D:
+                        case interpolator_type_t::STRATIFIED_2D:
+                        case interpolator_type_t::LANL_LINEAR:
+                        case interpolator_type_t::LANL_CUBIC:
+                        case interpolator_type_t::LANL_NATURAL_2D:
+                        case interpolator_type_t::LANL_BICUBIC_2D:
+                            // case interpolator_type_t::LANL_HYBRID_3D:
+#ifdef NCPA_INTERPOLATION_GSL_INTERPOLATION_AVAILABLE
+                        case interpolator_type_t::GSL_LINEAR:
+                        case interpolator_type_t::GSL_POLYNOMIAL:
+                        case interpolator_type_t::GSL_CUBIC:
+                        case interpolator_type_t::GSL_CUBIC_PERIODIC:
+                        case interpolator_type_t::GSL_AKIMA:
+                        case interpolator_type_t::GSL_AKIMA_PERIODIC:
+#  if GSL_MAJOR_VERSION >= 2
+                        case interpolator_type_t::GSL_STEFFEN:
+#  endif
+#endif
+                            return true;
+                        default:
+                            return false;
+                    }
+                }
+
+                template<typename FloatType = double>
+                static spline_ptr_t<FloatType> build(
+                    interpolator_type_t interptype ) {
+                    switch (interptype) {
+                        case interpolator_type_t::NEAREST_NEIGHBOR:
+                            return spline_ptr_t<FloatType>(
+                                new NearestNeighborSpline<FloatType>() );
+                        case interpolator_type_t::LANL_LINEAR:
+                            return spline_ptr_t<FloatType>(
+                                new LANL::LinearSpline1D<FloatType>() );
+                        case interpolator_type_t::LANL_CUBIC:
+                            return spline_ptr_t<FloatType>(
+                                new LANL::NaturalCubicSpline1D<FloatType>() );
+                        case interpolator_type_t::LANL_NATURAL_2D:
+                            return spline_ptr_t<FloatType>(
+                                new LANL::NaturalSpline2D<FloatType>() );
+                        case interpolator_type_t::LANL_BICUBIC_2D:
+                            return spline_ptr_t<FloatType>(
+                                new LANL::BicubicSpline2D<FloatType>() );
+                        case interpolator_type_t::NEAREST_NEIGHBOR_2D:
+                            return spline_ptr_t<FloatType>(
+                                new NearestNeighborSpline2D<FloatType>() );
+#if NCPA_USE_GSL_INTERPOLATION
+                        case interpolator_type_t::GSL_LINEAR:
+                        case interpolator_type_t::GSL_AKIMA:
+                        case interpolator_type_t::GSL_AKIMA_PERIODIC:
+                        case interpolator_type_t::GSL_CUBIC_PERIODIC:
+                        case interpolator_type_t::GSL_CUBIC:
+                        case interpolator_type_t::GSL_POLYNOMIAL:
+                        case interpolator_type_t::GSL_STEFFEN:
+                            return spline_ptr_t<FloatType>(
+                                new GSL::GSLSpline<FloatType>(
+                                    GSL::gsl_interpolator_type(
+                                        interptype ) ) );
+#endif
+                        default:
+                            throw UnsupportedInterpolator(
+                                "Requested interpolator type "
+                                "unrecognized; either it is undefined, not "
+                                "applicable, or you don't have the libraries "
+                                "available." );
+                    }
+                }
+        };
+
+        // old API
         template<typename INDEPTYPE, typename DEPTYPE>
         class InterpolatorFactory {
             public:
@@ -204,7 +294,7 @@ namespace NCPA {
                                 "unrecognized; either it is undefined, not "
                                 "applicable, you don't have the libraries "
                                 "available, or you need to use a different "
-                                "build() method."  );
+                                "build() method." );
                     }
                     return interp;
                 }

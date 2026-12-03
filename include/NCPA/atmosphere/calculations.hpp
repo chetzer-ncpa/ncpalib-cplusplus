@@ -1,11 +1,22 @@
 #pragma once
 
 // #include "NCPA/atmosphere/constants.hpp"
-#include "NCPA/atmosphere/declarations.hpp"
 #include "NCPA/arrays.hpp"
+#include "NCPA/atmosphere/declarations.hpp"
 #include "NCPA/units.hpp"
 
 #include <cmath>
+
+// units for tp2d calculations
+#define NCPA_ATMOS_TP2D_T_UNITS_STR "K"
+#define NCPA_ATMOS_TP2D_P_UNITS_STR "Pa"
+#define NCPA_ATMOS_TP2D_D_UNITS_STR "kg/m3"
+#define NCPA_ATMOS_TP2D_T_UNITS \
+    NCPA::units::Units::from_string( NCPA_ATMOS_TP2D_T_UNITS_STR )
+#define NCPA_ATMOS_TP2D_P_UNITS \
+    NCPA::units::Units::from_string( NCPA_ATMOS_TP2D_P_UNITS_STR )
+#define NCPA_ATMOS_TP2D_D_UNITS \
+    NCPA::units::Units::from_string( NCPA_ATMOS_TP2D_D_UNITS_STR )
 
 // Units for t2c() calculations
 #define NCPA_ATMOS_T2C_T_UNITS_STR "K"
@@ -68,6 +79,17 @@
 
 namespace NCPA {
     namespace atmos {
+
+        // temperature and pressure to density
+        static scalar_u_t tp2d( const scalar_u_t& t, const scalar_u_t& p ) {
+            return scalar_u_t( t.get_as( NCPA_ATMOS_TP2D_T_UNITS )
+                               / p.get_as( NCPA_ATMOS_TP2D_P_UNITS )
+                               / constants::R() );
+        }
+
+        static scalar_u_t tp2d( double t, const units_ptr_t t_units, double p, const units_ptr_t p_units ) {
+            return tp2d( scalar_u_t( t, t_units ), scalar_u_t( p, p_units ) );
+        }
 
         // temperature to sound speed
         static scalar_u_t t2c( const scalar_u_t& t ) {
@@ -297,8 +319,9 @@ namespace NCPA {
             double vv = v.get_as( uout );
             return scalar_u_t( std::sqrt( uu * uu + vv * vv ), uout );
             // return ( units_out == nullptr
-            //              ? scalar_u_t( std::sqrt( uu * uu + vv * vv ), uout )
-            //              : scalar_u_t( std::sqrt( uu * uu + vv * vv ), u.get_units())
+            //              ? scalar_u_t( std::sqrt( uu * uu + vv * vv ), uout
+            //              ) : scalar_u_t( std::sqrt( uu * uu + vv * vv ),
+            //              u.get_units())
             //                    .as( units_out ) );
         }
 
@@ -756,7 +779,7 @@ namespace NCPA {
                 a_vib_c[ m ] = ( A_max / c_snd_z )
                              * ( ( 2 * ( pow( freq, 2 ) ) / f_vib[ m ] )
                                  / ( 1 + pow( freq / f_vib[ m ], 2 ) ) );
-                a_vib = a_vib + a_vib_c[ m ];
+                a_vib        = a_vib + a_vib_c[ m ];
             }
 
             scalar_u_t alpha(
