@@ -30,8 +30,8 @@ namespace NCPA {
     namespace logging {
         namespace details {
             constexpr char _default_logger_name[] = "default";
-#ifdef NCPA_DEBUG_ON
-            constexpr log_level_t _default_log_level = log_level_t::DEBUG;
+#ifdef NCPA_DEFAULT_LOG_LEVEL
+            constexpr log_level_t _default_log_level = NCPA_DEFAULT_LOG_LEVEL;
 #else
             constexpr log_level_t _default_log_level = log_level_t::INFO;
 #endif
