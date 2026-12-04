@@ -20,11 +20,17 @@ namespace NCPA {
             HELP_REQUESTED,
             UNKNOWN_ARGUMENT,
             REQUIRED_ARGUMENT_MISSING,
+            INVALID_MODE_ARGUMENT,
             PARSE_ERROR,
             VALIDATION_FAILED
         };
 
         class Argument;
+        struct ArgumentGroup;
+        struct ModeMember;
+        struct ArgumentMode;
+        class ArgumentGroupBuilder;
+        class ArgumentModeBuilder;
         class ArgumentSet;
         struct ArgumentParseResult;
         class CommandLineParser;

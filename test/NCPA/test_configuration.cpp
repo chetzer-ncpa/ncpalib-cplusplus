@@ -706,3 +706,403 @@ TEST_F( _TEST_TITLE_, TwoColumnHelpScalesAndCapsFlagColumn ) {
     EXPECT_TRUE( found_long_spec );
     EXPECT_TRUE( found_long_desc );
 }
+
+///////////////////////////////////////////////////
+// Argument groups and operation modes tests
+
+TEST_F( _TEST_TITLE_, ArgumentGroupsOrganizeHelpTextAndAlignColumns ) {
+    auto split_lines = []( const std::string& s ) {
+        std::vector<std::string> out;
+        std::istringstream iss( s );
+        std::string line;
+        while (std::getline( iss, line )) {
+            out.push_back( line );
+        }
+        return out;
+    };
+
+    ArgumentSet args;
+    args.add_flag( "verbose", "Enable verbose output" );
+
+    // Style 1: build directly through group() handle
+    auto range_grp = args.group( "Range Parameters" );
+    range_grp.add_optional<double>( "maxrange", "Maximum range for calculation" )
+        .parameter()
+        .set_units( KILOMETERS );
+    range_grp.add_optional<double>( "range_step", "Range step" )
+        .parameter()
+        .set_units( KILOMETERS );
+
+    // Style 2: group already-defined arguments via add_group()
+    args.add_optional<std::string>( "outfile", "Output file path" );
+    args.add_group( "Output Parameters", "Controls where results are written.",
+                    { "outfile" } );
+
+    // Duplicate add is idempotent; nonexistent tag throws
+    args.add_to_group( "Range Parameters", "maxrange" );
+    EXPECT_EQ( args.find_group( "Range Parameters" ).arguments.size(), 2u );
+    EXPECT_THROW( { args.add_to_group( "Range Parameters", "nope" ); },
+                  ArgumentNotDefined );
+
+    EXPECT_TRUE( args.has_groups() );
+    EXPECT_TRUE( args.has_group( "Range Parameters" ) );
+    EXPECT_TRUE( args.is_in_any_group( "maxrange" ) );
+    EXPECT_FALSE( args.is_in_any_group( "verbose" ) );
+    ASSERT_EQ( args.ungrouped_keys().size(), 1u );
+    EXPECT_EQ( args.ungrouped_keys()[ 0 ], "verbose" );
+
+    HelpOptions opts;
+    opts.line_width   = 90;
+    opts.indent       = 2;
+    opts.column_gap   = 2;
+    opts.show_default = false;
+
+    std::string help = HelpFormatter( opts ).format( args );
+    auto lines       = split_lines( help );
+
+    // Verify order: ungrouped --verbose, blank line, Range Parameters,
+    // --maxrange, --range_step, blank line, Output Parameters, description,
+    // --outfile
+    ASSERT_EQ( lines.size(), 9u );
+    EXPECT_NE( lines[ 0 ].find( "  --verbose" ), std::string::npos );
+    EXPECT_TRUE( lines[ 1 ].empty() );
+    EXPECT_EQ( lines[ 2 ], "Range Parameters" );
+    EXPECT_NE( lines[ 3 ].find( "  --maxrange <double> [units: km]" ),
+               std::string::npos );
+    EXPECT_NE( lines[ 4 ].find( "  --range_step <double> [units: km]" ),
+               std::string::npos );
+    EXPECT_TRUE( lines[ 5 ].empty() );
+    EXPECT_EQ( lines[ 6 ], "Output Parameters" );
+    EXPECT_EQ( lines[ 7 ], "Controls where results are written." );
+    EXPECT_NE( lines[ 8 ].find( "  --outfile <string>" ), std::string::npos );
+
+    // Unified description column across ungrouped and all groups
+    size_t desc_col = lines[ 3 ].find( "Maximum range for calculation" );
+    ASSERT_NE( desc_col, std::string::npos );
+    EXPECT_EQ( lines[ 0 ].find( "Enable verbose output" ), desc_col );
+    EXPECT_EQ( lines[ 4 ].find( "Range step" ), desc_col );
+    EXPECT_EQ( lines[ 8 ].find( "Output file path" ), desc_col );
+
+    // Optional group title underline
+    HelpOptions ul_opts            = opts;
+    ul_opts.underline_group_titles = true;
+    std::string ul_help            = HelpFormatter( ul_opts ).format( args );
+    EXPECT_NE( ul_help.find( "Range Parameters\n----------------\n" ),
+               std::string::npos );
+
+    // HelpSection::add_group pulls a single group cleanly
+    HelpSection sec( "Subset" );
+    sec.add_group( args, "Range Parameters" );
+    std::string sec_help = HelpFormatter( opts ).format( sec );
+    EXPECT_NE( sec_help.find( "Range Parameters" ), std::string::npos );
+    EXPECT_NE( sec_help.find( "--maxrange" ), std::string::npos );
+    EXPECT_EQ( sec_help.find( "--outfile" ), std::string::npos );
+}
+
+TEST_F( _TEST_TITLE_, OperationModeParsingAndValidationWork ) {
+    ArgumentSet base;
+    base.add_optional<double>( "maxrange", "Maximum range", 100.0 );
+
+    auto bb = base.mode( "broadband", "Activate broadband mode" );
+    bb.add_required<double>( "f_min", "Minimum frequency" );
+    bb.add_required<double>( "f_max", "Maximum frequency" );
+    bb.add_optional<double>( "f_step", "Frequency step", 0.1 );
+    bb.add_optional<double>( "r_step", "Broadband range step" )
+        .parameter()
+        .set_units( KILOMETERS );
+
+    // Non-flag cannot be a mode trigger; self-cycle rejected
+    EXPECT_THROW( { base.add_mode( "maxrange", { "f_step" } ); },
+                  std::invalid_argument );
+    EXPECT_THROW( { base.add_to_mode( "broadband", "broadband" ); },
+                  std::invalid_argument );
+
+    // 1. Empty CLI: --broadband inactive, so f_min/f_max are NOT required
+    {
+        ArgumentSet a = base;
+        auto res      = CommandLineParser( std::vector<std::string> {} ).parse( a );
+        EXPECT_EQ( res.status, parse_result_t::NO_ARGUMENTS );
+        EXPECT_TRUE( a.validate().passed );
+    }
+
+    // 2. Non-mode argument only: succeeds without --broadband
+    {
+        ArgumentSet a = base;
+        auto res      = CommandLineParser( { "--maxrange", "250" } ).parse( a );
+        EXPECT_TRUE( res.ok() );
+        EXPECT_DOUBLE_EQ( a.argument( "maxrange" ).as<double>(), 250.0 );
+        EXPECT_FALSE( a.is_mode_active( "broadband" ) );
+    }
+
+    // 3. Mode sub-argument WITHOUT --broadband -> INVALID_MODE_ARGUMENT
+    {
+        ArgumentSet a = base;
+        auto res = CommandLineParser( { "--f_min", "0.1" } ).parse( a );
+        EXPECT_EQ( res.status, parse_result_t::INVALID_MODE_ARGUMENT );
+        EXPECT_FALSE( res.ok() );
+        EXPECT_NE( res.summary().find( "--f_min" ), std::string::npos );
+        EXPECT_NE( res.summary().find( "--broadband" ), std::string::npos );
+        EXPECT_FALSE( a.validate().passed );
+    }
+
+    // 4. Tag-unit suffix on mode sub-argument without --broadband -> rejected
+    {
+        ArgumentSet a = base;
+        auto res      = CommandLineParser( { "--r_step_m", "500" } ).parse( a );
+        EXPECT_EQ( res.status, parse_result_t::INVALID_MODE_ARGUMENT );
+        EXPECT_NE( res.summary().find( "--r_step" ), std::string::npos );
+        EXPECT_NE( res.summary().find( "--broadband" ), std::string::npos );
+    }
+
+    // 5. Explicit --broadband=false with --f_min -> rejected
+    {
+        ArgumentSet a = base;
+        auto res      = CommandLineParser(
+                       { "--broadband=false", "--f_min", "0.1" } )
+                       .parse( a );
+        EXPECT_EQ( res.status, parse_result_t::INVALID_MODE_ARGUMENT );
+    }
+
+    // 6. --broadband active, missing required sub-arguments ->
+    // REQUIRED_ARGUMENT_MISSING
+    {
+        ArgumentSet a = base;
+        auto res      = CommandLineParser( { "--broadband", "--f_min", "0.1" } )
+                       .parse( a );
+        EXPECT_EQ( res.status, parse_result_t::REQUIRED_ARGUMENT_MISSING );
+        EXPECT_NE( res.summary().find( "--f_max" ), std::string::npos );
+        EXPECT_NE( res.summary().find( "--broadband" ), std::string::npos );
+        EXPECT_FALSE( a.validate().passed );
+    }
+
+    // 7. --broadband with all required sub-arguments (even in reverse order)
+    {
+        ArgumentSet a = base;
+        auto res
+            = CommandLineParser( { "--f_min", "0.1", "--f_max", "2.5",
+                                   "--r_step_m", "500", "--broadband" } )
+                  .parse( a );
+        ASSERT_TRUE( res.ok() );
+        EXPECT_TRUE( a.is_mode_active( "broadband" ) );
+        EXPECT_DOUBLE_EQ( a.argument( "f_min" ).as<double>(), 0.1 );
+        EXPECT_DOUBLE_EQ( a.argument( "f_max" ).as<double>(), 2.5 );
+        EXPECT_DOUBLE_EQ( a.argument( "r_step" ).as<double>(), 500.0 );
+        EXPECT_EQ( a.argument( "r_step" ).parameter().units(), &METERS );
+        EXPECT_TRUE( a.validate().passed );
+    }
+
+    // 8. parse_and_apply does NOT mutate Configuration on INVALID_MODE_ARGUMENT
+    {
+        Configuration cfg;
+        cfg.set( "maxrange", 100.0 );
+        cfg.set( "f_min", 1.0 );
+        ArgumentSet a = base;
+        a.argument( "maxrange" ).bind_to_parameter( "maxrange" );
+        a.argument( "f_min" ).bind_to_parameter( "f_min" );
+        auto res = CommandLineParser( { "--maxrange", "999", "--f_min", "5" } )
+                       .parse_and_apply( a, cfg );
+        EXPECT_EQ( res.status, parse_result_t::INVALID_MODE_ARGUMENT );
+        EXPECT_DOUBLE_EQ( cfg.get<double>( "maxrange" ), 100.0 );
+        EXPECT_DOUBLE_EQ( cfg.get<double>( "f_min" ), 1.0 );
+    }
+
+    // 9. Mode flag defaulting to true requires its required sub-arguments on
+    // empty CLI unless disabled with --flag=false
+    {
+        ArgumentSet def_on;
+        def_on.add_flag( "broadband", "Activate broadband mode", true );
+        def_on.mode( "broadband" )
+            .add_required<double>( "f_min", "Minimum frequency" );
+
+        ArgumentSet a1 = def_on;
+        auto r1 = CommandLineParser( std::vector<std::string> {} ).parse( a1 );
+        EXPECT_EQ( r1.status, parse_result_t::REQUIRED_ARGUMENT_MISSING );
+
+        ArgumentSet a2 = def_on;
+        auto r2 = CommandLineParser( { "--broadband=false" } ).parse( a2 );
+        EXPECT_TRUE( r2.ok() );
+
+        ArgumentSet a3 = def_on;
+        auto r3        = CommandLineParser( { "--f_min", "1.0" } ).parse( a3 );
+        EXPECT_TRUE( r3.ok() );
+    }
+}
+
+TEST_F( _TEST_TITLE_, SharedArgumentAcrossMultipleModesAndHelpFormatting ) {
+    ArgumentSet base;
+    base.add_flag( "verbose", "Verbose logging" );
+
+    auto bb = base.mode( "broadband", "Activate broadband mode" );
+    bb.add_required<double>( "f_min", "Minimum frequency" );
+    bb.add_required<double>( "f_max", "Maximum frequency" );
+    bb.add_optional<double>( "f_step", "Frequency step" );
+
+    auto disp = base.mode( "dispersion", "Activate dispersion mode" );
+    disp.add( "f_min", false )  // optional in dispersion mode
+        .add( "f_max", true )   // required in dispersion mode
+        .add_optional<int>( "n_modes", "Maximum number of modes" );
+
+    // Shared args belong to both modes and are excluded from ungrouped keys
+    EXPECT_EQ( base.parent_modes( "f_min" ).size(), 2u );
+    EXPECT_TRUE( base.is_required_in_mode( "broadband", "f_min" ) );
+    EXPECT_FALSE( base.is_required_in_mode( "dispersion", "f_min" ) );
+    EXPECT_TRUE( base.is_required_in_mode( "dispersion", "f_max" ) );
+
+    auto ungrouped = base.ungrouped_keys();
+    ASSERT_EQ( ungrouped.size(), 3u );
+    EXPECT_EQ( ungrouped[ 0 ], "verbose" );
+    EXPECT_EQ( ungrouped[ 1 ], "broadband" );
+    EXPECT_EQ( ungrouped[ 2 ], "dispersion" );
+
+    // Neither mode active -> --f_min rejected naming both modes
+    {
+        ArgumentSet a = base;
+        auto res      = CommandLineParser( { "--f_min", "0.5" } ).parse( a );
+        EXPECT_EQ( res.status, parse_result_t::INVALID_MODE_ARGUMENT );
+        EXPECT_NE( res.summary().find( "--broadband" ), std::string::npos );
+        EXPECT_NE( res.summary().find( "--dispersion" ), std::string::npos );
+    }
+
+    // --dispersion active without --f_min (optional in dispersion), with --f_max
+    {
+        ArgumentSet a = base;
+        auto res = CommandLineParser( { "--dispersion", "--f_max", "10.0" } )
+                       .parse( a );
+        EXPECT_TRUE( res.ok() );
+        EXPECT_DOUBLE_EQ( a.argument( "f_max" ).as<double>(), 10.0 );
+    }
+
+    // --dispersion active with --f_min and --f_max -> ok
+    {
+        ArgumentSet a = base;
+        auto res      = CommandLineParser(
+                       { "--dispersion", "--f_min", "0.5", "--f_max", "10.0" } )
+                       .parse( a );
+        EXPECT_TRUE( res.ok() );
+        EXPECT_DOUBLE_EQ( a.argument( "f_min" ).as<double>(), 0.5 );
+    }
+
+    // --dispersion active with --f_step (broadband-only) -> rejected
+    {
+        ArgumentSet a = base;
+        auto res      = CommandLineParser( { "--dispersion", "--f_max", "10.0",
+                                             "--f_step", "0.1" } )
+                       .parse( a );
+        EXPECT_EQ( res.status, parse_result_t::INVALID_MODE_ARGUMENT );
+        EXPECT_NE( res.summary().find( "--f_step" ), std::string::npos );
+        EXPECT_NE( res.summary().find( "--broadband" ), std::string::npos );
+    }
+
+    // Both modes active: --f_min is required because --broadband is active
+    {
+        ArgumentSet a = base;
+        auto res      = CommandLineParser(
+                       { "--broadband", "--dispersion", "--f_max", "10.0" } )
+                       .parse( a );
+        EXPECT_EQ( res.status, parse_result_t::REQUIRED_ARGUMENT_MISSING );
+        EXPECT_NE( res.summary().find( "--f_min" ), std::string::npos );
+    }
+
+    // Help formatting: --f_min appears under BOTH modes (indented by
+    // mode_indent), with [required] under --broadband and without [required]
+    // under --dispersion, and NOT in the main top-level list
+    HelpOptions opts;
+    opts.line_width   = 90;
+    opts.indent       = 2;
+    opts.mode_indent  = 4;
+    opts.column_gap   = 2;
+    opts.show_default = false;
+
+    std::string help = HelpFormatter( opts ).format( base );
+    size_t pos_bb    = help.find( "  --broadband" );
+    size_t pos_disp  = help.find( "  --dispersion" );
+    ASSERT_NE( pos_bb, std::string::npos );
+    ASSERT_NE( pos_disp, std::string::npos );
+    EXPECT_LT( pos_bb, pos_disp );
+
+    std::string bb_block   = help.substr( pos_bb, pos_disp - pos_bb );
+    std::string disp_block = help.substr( pos_disp );
+
+    EXPECT_NE( bb_block.find( "      --f_min <double> [required]" ),
+               std::string::npos );
+    EXPECT_NE( bb_block.find( "      --f_max <double> [required]" ),
+               std::string::npos );
+    EXPECT_NE( bb_block.find( "      --f_step <double>" ), std::string::npos );
+
+    EXPECT_NE( disp_block.find( "      --f_min <double>  " ),
+               std::string::npos );
+    EXPECT_EQ( disp_block.find( "--f_min <double> [required]" ),
+               std::string::npos );
+    EXPECT_NE( disp_block.find( "      --f_max <double> [required]" ),
+               std::string::npos );
+    EXPECT_NE( disp_block.find( "      --n_modes <int>" ), std::string::npos );
+    EXPECT_EQ( disp_block.find( "--f_step" ), std::string::npos );
+
+    // Before --broadband, only --verbose appears (not --f_min)
+    std::string before_bb = help.substr( 0, pos_bb );
+    EXPECT_NE( before_bb.find( "  --verbose" ), std::string::npos );
+    EXPECT_EQ( before_bb.find( "--f_min" ), std::string::npos );
+}
+
+TEST_F( _TEST_TITLE_, ModesInsideTitledGroupsAndNestedModesWork ) {
+    ArgumentSet base;
+    auto range_grp = base.group( "Range Parameters" );
+    range_grp.add_optional<double>( "maxrange", "Maximum range" );
+
+    auto mode_grp = base.group( "Operation Modes" );
+    auto bb       = mode_grp.add_mode( "broadband", "Activate broadband mode" );
+    bb.add_optional<double>( "f_min", "Minimum frequency" );
+    auto win = bb.add_mode( "window", "Apply spectral window" );
+    win.add_required<double>( "alpha", "Window alpha" );
+
+    // Cycle check across nested modes
+    EXPECT_THROW( { base.add_to_mode( "window", "broadband" ); },
+                  std::invalid_argument );
+
+    // Nested mode parsing
+    {
+        ArgumentSet a = base;
+        auto res      = CommandLineParser( { "--broadband", "--window",
+                                             "--alpha", "0.5" } )
+                       .parse( a );
+        EXPECT_TRUE( res.ok() );
+        EXPECT_DOUBLE_EQ( a.argument( "alpha" ).as<double>(), 0.5 );
+    }
+    {
+        ArgumentSet a = base;
+        auto res      = CommandLineParser( { "--window", "--alpha", "0.5" } )
+                       .parse( a );
+        EXPECT_EQ( res.status, parse_result_t::INVALID_MODE_ARGUMENT );
+    }
+    {
+        ArgumentSet a = base;
+        auto res      = CommandLineParser( { "--broadband", "--window" } )
+                       .parse( a );
+        EXPECT_EQ( res.status, parse_result_t::REQUIRED_ARGUMENT_MISSING );
+    }
+
+    // Help text shows groups, mode indentation, and nested mode indentation in
+    // both TWO_COLUMN and STACKED layouts
+    HelpOptions opts;
+    opts.line_width   = 90;
+    opts.indent       = 2;
+    opts.mode_indent  = 4;
+    opts.show_default = false;
+
+    std::string help = HelpFormatter( opts ).format( base );
+    EXPECT_NE( help.find( "Range Parameters\n  --maxrange" ),
+               std::string::npos );
+    EXPECT_NE( help.find( "Operation Modes\n  --broadband" ),
+               std::string::npos );
+    EXPECT_NE( help.find( "\n      --f_min <double>" ), std::string::npos );
+    EXPECT_NE( help.find( "\n      --window" ), std::string::npos );
+    EXPECT_NE( help.find( "\n          --alpha <double> [required]" ),
+               std::string::npos );
+
+    HelpOptions stacked = opts;
+    stacked.layout      = help_layout_t::STACKED;
+    std::string shelp   = HelpFormatter( stacked ).format( base );
+    EXPECT_NE( shelp.find( "\n      --f_min <double>\n" ), std::string::npos );
+    EXPECT_NE( shelp.find( "\n          --alpha <double> [required]\n" ),
+               std::string::npos );
+}

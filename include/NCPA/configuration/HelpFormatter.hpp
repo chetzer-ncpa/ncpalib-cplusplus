@@ -52,7 +52,9 @@
 #include <algorithm>
 #include <cmath>
 #include <iterator>
+#include <optional>
 #include <ostream>
+#include <set>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -74,11 +76,13 @@ namespace NCPA {
             std::string short_prefix        = "-";
             size_t line_width               = 78;
             size_t indent                   = 2;
+            size_t mode_indent              = 4;
             size_t description_indent       = 6;
             size_t subsection_indent        = 2;
             size_t column_gap               = 2;
             double flag_column_max_fraction = 0.40;
             bool indent_subsections         = false;
+            bool underline_group_titles     = false;
             bool separate_required          = false;
             bool show_type                  = true;
             bool show_default               = true;
@@ -94,6 +98,18 @@ namespace NCPA {
             char box_horizontal             = '-';
             char box_vertical               = '|';
             char box_corner                 = '+';
+        };
+
+        struct HelpArgumentItem {
+            Argument argument;
+            std::optional<bool> required_override;
+            std::vector<HelpArgumentItem> children;
+        };
+
+        struct HelpArgumentGroup {
+            std::string title;
+            std::string description;
+            std::vector<HelpArgumentItem> items;
         };
 
         class HelpSection {
@@ -126,13 +142,29 @@ namespace NCPA {
                 }
 
                 HelpSection& add_argument( Argument arg ) {
-                    _arguments.push_back( std::move( arg ) );
+                    _arguments.push_back( arg );
+                    _items.push_back( HelpArgumentItem {
+                        std::move( arg ), std::nullopt, {} } );
                     return *this;
                 }
 
                 HelpSection& add_arguments( const ArgumentSet& argset ) {
-                    for (const auto& key : argset.keys()) {
+                    std::set<std::string> active_path;
+                    for (const auto& key : argset.ungrouped_keys()) {
                         _arguments.push_back( argset.argument( key ) );
+                        _items.push_back( _build_item( argset, key,
+                                                       std::nullopt,
+                                                       active_path ) );
+                    }
+                    for (const auto& grp : argset.groups()) {
+                        HelpArgumentGroup hgrp;
+                        hgrp.title       = grp.title;
+                        hgrp.description = grp.description;
+                        for (const auto& tag : grp.arguments) {
+                            hgrp.items.push_back( _build_item(
+                                argset, tag, std::nullopt, active_path ) );
+                        }
+                        _groups.push_back( std::move( hgrp ) );
                     }
                     return *this;
                 }
@@ -140,16 +172,35 @@ namespace NCPA {
                 HelpSection& add_arguments(
                     const ArgumentSet& argset,
                     const std::vector<std::string>& tags ) {
+                    std::set<std::string> active_path;
                     for (const auto& tag : tags) {
-                        _arguments.push_back( argset.argument( tag ) );
+                        std::string canonical = argset.resolve_name( tag );
+                        _arguments.push_back( argset.argument( canonical ) );
+                        _items.push_back( _build_item( argset, canonical,
+                                                       std::nullopt,
+                                                       active_path ) );
                     }
+                    return *this;
+                }
+
+                HelpSection& add_group( const ArgumentSet& argset,
+                                        std::string_view group_title ) {
+                    const ArgumentGroup& grp = argset.find_group( group_title );
+                    std::set<std::string> active_path;
+                    HelpArgumentGroup hgrp;
+                    hgrp.title       = grp.title;
+                    hgrp.description = grp.description;
+                    for (const auto& tag : grp.arguments) {
+                        hgrp.items.push_back( _build_item(
+                            argset, tag, std::nullopt, active_path ) );
+                    }
+                    _groups.push_back( std::move( hgrp ) );
                     return *this;
                 }
 
                 HelpSection& add_configuration( const Configuration& cfg ) {
                     for (const auto& kv : cfg) {
-                        _arguments.push_back(
-                            Argument::from_parameter( kv.second ) );
+                        add_argument( Argument::from_parameter( kv.second ) );
                     }
                     return *this;
                 }
@@ -158,7 +209,7 @@ namespace NCPA {
                     const Configuration& cfg,
                     const std::vector<std::string>& tags ) {
                     for (const auto& tag : tags) {
-                        _arguments.push_back(
+                        add_argument(
                             Argument::from_parameter( cfg.parameter( tag ) ) );
                     }
                     return *this;
@@ -166,6 +217,14 @@ namespace NCPA {
 
                 const std::vector<Argument>& arguments() const noexcept {
                     return _arguments;
+                }
+
+                const std::vector<HelpArgumentItem>& items() const noexcept {
+                    return _items;
+                }
+
+                const std::vector<HelpArgumentGroup>& groups() const noexcept {
+                    return _groups;
                 }
 
                 HelpSection& add_subsection( HelpSection sub ) {
@@ -205,7 +264,32 @@ namespace NCPA {
                 std::string _title;
                 std::vector<std::string> _paragraphs;
                 std::vector<Argument> _arguments;
+                std::vector<HelpArgumentItem> _items;
+                std::vector<HelpArgumentGroup> _groups;
                 std::vector<HelpSection> _subsections;
+
+                static HelpArgumentItem _build_item(
+                    const ArgumentSet& argset,
+                    const std::string& canonical_tag,
+                    std::optional<bool> required_override,
+                    std::set<std::string>& active_path ) {
+                    HelpArgumentItem item { argset.argument( canonical_tag ),
+                                            required_override,
+                                            {} };
+                    const ArgumentMode *mode
+                        = argset.find_mode( canonical_tag );
+                    if (mode != nullptr
+                        && active_path.insert( canonical_tag ).second) {
+                        for (const auto& mem : mode->arguments) {
+                            item.children.push_back(
+                                _build_item( argset, mem.tag,
+                                             mem.required_override,
+                                             active_path ) );
+                        }
+                        active_path.erase( canonical_tag );
+                    }
+                    return item;
+                }
         };
 
         namespace details {
@@ -375,8 +459,9 @@ namespace NCPA {
                 }
             }
 
-            inline std::string format_arg_spec( const Argument& arg,
-                                                const HelpOptions& opts ) {
+            inline std::string format_arg_spec(
+                const Argument& arg, const HelpOptions& opts,
+                std::optional<bool> required_override = std::nullopt ) {
                 std::string spec;
                 // Put short aliases first (e.g. "-a, --altitude"), long aliases
                 // after
@@ -411,7 +496,9 @@ namespace NCPA {
                 if (opts.show_units && p.has_units()) {
                     spec += " [units: " + p.units()->to_string() + "]";
                 }
-                if (opts.show_required && arg.required()) {
+                const bool is_req
+                    = required_override.value_or( arg.required() );
+                if (opts.show_required && is_req) {
                     spec += " [required]";
                 }
                 return spec;
@@ -457,14 +544,9 @@ namespace NCPA {
                 return lines;
             }
 
-            inline size_t compute_flag_column_width(
-                const std::vector<Argument>& args, size_t base_indent,
+            inline size_t compute_flag_column_width_from_max(
+                size_t longest_spec, size_t base_indent,
                 const HelpOptions& opts ) {
-                size_t longest_spec = 0;
-                for (const auto& a : args) {
-                    longest_spec = std::max(
-                        longest_spec, format_arg_spec( a, opts ).size() );
-                }
                 const double frac
                     = std::clamp( opts.flag_column_max_fraction, 0.0, 1.0 );
                 const size_t frac_cap = static_cast<size_t>(
@@ -483,10 +565,47 @@ namespace NCPA {
                 return std::min( longest_spec, max_flag_width );
             }
 
+            inline size_t longest_spec_in_items(
+                const std::vector<HelpArgumentItem>& items, size_t mode_depth,
+                const HelpOptions& opts ) {
+                size_t longest = 0;
+                const size_t rel_ind = mode_depth * opts.mode_indent;
+                for (const auto& item : items) {
+                    const size_t len
+                        = rel_ind
+                        + format_arg_spec( item.argument, opts,
+                                           item.required_override )
+                              .size();
+                    longest = std::max( longest, len );
+                    if (!item.children.empty()) {
+                        longest = std::max(
+                            longest,
+                            longest_spec_in_items( item.children,
+                                                   mode_depth + 1, opts ) );
+                    }
+                }
+                return longest;
+            }
+
+            inline size_t compute_flag_column_width(
+                const std::vector<Argument>& args, size_t base_indent,
+                const HelpOptions& opts ) {
+                size_t longest_spec = 0;
+                for (const auto& a : args) {
+                    longest_spec = std::max(
+                        longest_spec, format_arg_spec( a, opts ).size() );
+                }
+                return compute_flag_column_width_from_max(
+                    longest_spec, base_indent, opts );
+            }
+
             inline void write_argument_entry_two_column(
                 std::ostream& os, const Argument& arg, size_t base_indent,
-                size_t flag_col_width, const HelpOptions& opts ) {
-                const size_t tag_ind  = base_indent + opts.indent;
+                size_t flag_col_width, const HelpOptions& opts,
+                size_t mode_depth                     = 0,
+                std::optional<bool> required_override = std::nullopt ) {
+                const size_t tag_ind = base_indent + opts.indent;
+                const size_t rel_ind = mode_depth * opts.mode_indent;
                 const size_t desc_col
                     = tag_ind + flag_col_width + opts.column_gap;
                 const size_t desc_width
@@ -494,9 +613,11 @@ namespace NCPA {
                         ? ( opts.line_width - desc_col )
                         : 10;
 
-                const std::string tag_pad( tag_ind, ' ' );
+                const std::string tag_pad( tag_ind + rel_ind, ' ' );
                 const std::string desc_pad( desc_col, ' ' );
-                const std::string spec = format_arg_spec( arg, opts );
+                const std::string spec
+                    = format_arg_spec( arg, opts, required_override );
+                const size_t eff_len = rel_ind + spec.size();
                 const std::vector<std::string> right_lines
                     = format_arg_description_lines( arg, desc_width, opts );
 
@@ -506,10 +627,10 @@ namespace NCPA {
                 }
 
                 size_t start_idx = 0;
-                if (spec.size() <= flag_col_width) {
+                if (eff_len <= flag_col_width) {
                     os << tag_pad << spec;
                     if (!right_lines[ 0 ].empty()) {
-                        os << std::string( flag_col_width - spec.size()
+                        os << std::string( flag_col_width - eff_len
                                                + opts.column_gap,
                                            ' ' )
                            << right_lines[ 0 ];
@@ -530,19 +651,21 @@ namespace NCPA {
                 }
             }
 
-            inline void write_argument_entry( std::ostream& os,
-                                              const Argument& arg,
-                                              size_t base_indent,
-                                              const HelpOptions& opts ) {
-                const size_t tag_ind  = base_indent + opts.indent;
-                const size_t desc_ind = base_indent + opts.description_indent;
+            inline void write_argument_entry(
+                std::ostream& os, const Argument& arg, size_t base_indent,
+                const HelpOptions& opts, size_t mode_depth = 0,
+                std::optional<bool> required_override = std::nullopt ) {
+                const size_t rel_ind  = mode_depth * opts.mode_indent;
+                const size_t tag_ind  = base_indent + opts.indent + rel_ind;
+                const size_t desc_ind
+                    = base_indent + opts.description_indent + rel_ind;
                 const size_t desc_width
                     = ( opts.line_width > desc_ind + 10 )
                         ? ( opts.line_width - desc_ind )
                         : 10;
 
                 os << std::string( tag_ind, ' ' )
-                   << format_arg_spec( arg, opts ) << '\n';
+                   << format_arg_spec( arg, opts, required_override ) << '\n';
 
                 const std::string desc_pad( desc_ind, ' ' );
                 for (const auto& ln :
@@ -555,46 +678,55 @@ namespace NCPA {
                 }
             }
 
-            inline void write_argument_list(
-                std::ostream& os, const std::vector<Argument>& args,
-                size_t base_indent, const HelpOptions& opts ) {
-                if (args.empty()) {
+            inline void write_argument_item( std::ostream& os,
+                                             const HelpArgumentItem& item,
+                                             size_t base_indent,
+                                             size_t flag_col_width,
+                                             bool two_col,
+                                             const HelpOptions& opts,
+                                             size_t mode_depth = 0 ) {
+                if (two_col) {
+                    write_argument_entry_two_column(
+                        os, item.argument, base_indent, flag_col_width, opts,
+                        mode_depth, item.required_override );
+                } else {
+                    write_argument_entry( os, item.argument, base_indent, opts,
+                                          mode_depth, item.required_override );
+                }
+                for (const auto& child : item.children) {
+                    write_argument_item( os, child, base_indent,
+                                         flag_col_width, two_col, opts,
+                                         mode_depth + 1 );
+                }
+            }
+
+            inline void write_item_list(
+                std::ostream& os, const std::vector<HelpArgumentItem>& items,
+                size_t base_indent, size_t flag_col_width, bool two_col,
+                const HelpOptions& opts ) {
+                if (items.empty()) {
                     return;
                 }
 
-                const bool two_col
-                    = ( opts.layout == help_layout_t::TWO_COLUMN );
-                const size_t flag_col_width
-                    = two_col
-                        ? compute_flag_column_width( args, base_indent, opts )
-                        : 0;
-
-                auto write_one = [ & ]( const Argument& a ) {
-                    if (two_col) {
-                        write_argument_entry_two_column( os, a, base_indent,
-                                                         flag_col_width,
-                                                         opts );
-                    } else {
-                        write_argument_entry( os, a, base_indent, opts );
-                    }
-                };
-
                 if (!opts.separate_required) {
-                    for (size_t i = 0; i < args.size(); ++i) {
+                    for (size_t i = 0; i < items.size(); ++i) {
                         if (i > 0 && opts.blank_line_between_entries) {
                             os << '\n';
                         }
-                        write_one( args[ i ] );
+                        write_argument_item( os, items[ i ], base_indent,
+                                             flag_col_width, two_col, opts );
                     }
                     return;
                 }
 
-                std::vector<const Argument *> req, opt;
-                for (const auto& a : args) {
-                    if (a.required()) {
-                        req.push_back( &a );
+                std::vector<const HelpArgumentItem *> req, opt;
+                for (const auto& item : items) {
+                    bool is_req = item.required_override.value_or(
+                        item.argument.required() );
+                    if (is_req) {
+                        req.push_back( &item );
                     } else {
-                        opt.push_back( &a );
+                        opt.push_back( &item );
                     }
                 }
                 const std::string pad( base_indent, ' ' );
@@ -604,7 +736,8 @@ namespace NCPA {
                         if (i > 0 && opts.blank_line_between_entries) {
                             os << '\n';
                         }
-                        write_one( *req[ i ] );
+                        write_argument_item( os, *req[ i ], base_indent,
+                                             flag_col_width, two_col, opts );
                     }
                 }
                 if (!opt.empty()) {
@@ -616,8 +749,56 @@ namespace NCPA {
                         if (i > 0 && opts.blank_line_between_entries) {
                             os << '\n';
                         }
-                        write_one( *opt[ i ] );
+                        write_argument_item( os, *opt[ i ], base_indent,
+                                             flag_col_width, two_col, opts );
                     }
+                }
+            }
+
+            inline void write_argument_list(
+                std::ostream& os, const std::vector<Argument>& args,
+                size_t base_indent, const HelpOptions& opts ) {
+                if (args.empty()) {
+                    return;
+                }
+                std::vector<HelpArgumentItem> items;
+                items.reserve( args.size() );
+                for (const auto& a : args) {
+                    items.push_back(
+                        HelpArgumentItem { a, std::nullopt, {} } );
+                }
+                const bool two_col
+                    = ( opts.layout == help_layout_t::TWO_COLUMN );
+                const size_t flag_col_width
+                    = two_col
+                        ? compute_flag_column_width( args, base_indent, opts )
+                        : 0;
+                write_item_list( os, items, base_indent, flag_col_width,
+                                 two_col, opts );
+            }
+
+            inline void write_group_title( std::ostream& os,
+                                           std::string_view title,
+                                           size_t base_indent,
+                                           const HelpOptions& opts ) {
+                if (title.empty()) {
+                    return;
+                }
+                const std::string pad( base_indent, ' ' );
+                const size_t avail
+                    = ( opts.line_width > base_indent )
+                        ? ( opts.line_width - base_indent )
+                        : title.size();
+                std::string aligned
+                    = align_line( title, avail, opts.section_title_align );
+                os << pad << aligned << '\n';
+                if (opts.underline_group_titles) {
+                    size_t lead = aligned.find_first_not_of( ' ' );
+                    if (lead == std::string::npos) {
+                        lead = 0;
+                    }
+                    os << pad << std::string( lead, ' ' )
+                       << std::string( title.size(), '-' ) << '\n';
                 }
             }
 
@@ -644,12 +825,48 @@ namespace NCPA {
                     wrote_body = true;
                 }
 
-                if (!section.arguments().empty()) {
+                const bool two_col
+                    = ( opts.layout == help_layout_t::TWO_COLUMN );
+                size_t flag_col_width = 0;
+                if (two_col
+                    && ( !section.items().empty()
+                         || !section.groups().empty() )) {
+                    size_t longest
+                        = longest_spec_in_items( section.items(), 0, opts );
+                    for (const auto& grp : section.groups()) {
+                        longest = std::max(
+                            longest,
+                            longest_spec_in_items( grp.items, 0, opts ) );
+                    }
+                    flag_col_width = compute_flag_column_width_from_max(
+                        longest, base_indent, opts );
+                }
+
+                if (!section.items().empty()) {
                     if (wrote_body) {
                         os << '\n';
                     }
-                    write_argument_list( os, section.arguments(), base_indent,
-                                         opts );
+                    write_item_list( os, section.items(), base_indent,
+                                     flag_col_width, two_col, opts );
+                    wrote_body = true;
+                }
+
+                for (const auto& grp : section.groups()) {
+                    if (grp.items.empty() && grp.description.empty()) {
+                        continue;
+                    }
+                    if (wrote_body || !section.title().empty()) {
+                        os << '\n';
+                    }
+                    write_group_title( os, grp.title, base_indent, opts );
+                    if (!grp.description.empty()) {
+                        write_wrapped( os, grp.description, base_indent,
+                                       opts.line_width );
+                    }
+                    if (!grp.items.empty()) {
+                        write_item_list( os, grp.items, base_indent,
+                                         flag_col_width, two_col, opts );
+                    }
                     wrote_body = true;
                 }
 

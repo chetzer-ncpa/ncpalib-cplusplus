@@ -96,14 +96,7 @@ namespace NCPA {
 
                     if (_tokens.empty()) {
                         // Still check whether required arguments exist
-                        for (const auto& key : argset.keys()) {
-                            const Argument& a = argset.argument( key );
-                            if (a.required() && !a.was_set()) {
-                                result.messages.push_back(
-                                    "Required argument \"--" + key
-                                    + "\" is missing" );
-                            }
-                        }
+                        _check_required_arguments( argset, result );
                         if (!result.messages.empty()) {
                             result.status
                                 = parse_result_t::REQUIRED_ARGUMENT_MISSING;
@@ -217,15 +210,17 @@ namespace NCPA {
                         }
                     }
 
-                    // Check required arguments
-                    for (const auto& key : argset.keys()) {
-                        const Argument& a = argset.argument( key );
-                        if (a.required() && !a.was_set()) {
-                            result.messages.push_back(
-                                "Required argument \"--" + key
-                                + "\" is missing" );
-                        }
+                    // Check that mode-scoped arguments have an active parent
+                    // mode
+                    _check_mode_arguments( argset, result );
+                    if (!result.messages.empty()) {
+                        result.status = parse_result_t::INVALID_MODE_ARGUMENT;
+                        return result;
                     }
+
+                    // Check required arguments (respecting active operation
+                    // modes)
+                    _check_required_arguments( argset, result );
                     if (!result.messages.empty()) {
                         result.status
                             = parse_result_t::REQUIRED_ARGUMENT_MISSING;
@@ -279,6 +274,73 @@ namespace NCPA {
 
             private:
                 std::vector<std::string> _tokens;
+
+                static void _check_mode_arguments(
+                    const ArgumentSet& argset, ArgumentParseResult& result ) {
+                    for (const auto& key : argset.keys()) {
+                        const Argument& a = argset.argument( key );
+                        if (!a.was_set() || !argset.is_mode_argument( key )
+                            || argset.is_argument_allowed( key )) {
+                            continue;
+                        }
+                        auto parents = argset.parent_modes( key );
+                        if (parents.size() == 1) {
+                            result.messages.push_back(
+                                "Argument \"--" + key + "\" requires \"--"
+                                + parents[ 0 ] + "\"" );
+                        } else {
+                            std::string msg = "Argument \"--" + key
+                                            + "\" requires one of: ";
+                            for (size_t idx = 0; idx < parents.size(); ++idx) {
+                                if (idx > 0) {
+                                    msg += ", ";
+                                }
+                                msg += "--" + parents[ idx ];
+                            }
+                            result.messages.push_back( std::move( msg ) );
+                        }
+                    }
+                }
+
+                static void _check_required_arguments(
+                    const ArgumentSet& argset, ArgumentParseResult& result ) {
+                    for (const auto& key : argset.keys()) {
+                        const Argument& a = argset.argument( key );
+                        if (a.was_set()) {
+                            continue;
+                        }
+                        if (!argset.is_mode_argument( key )) {
+                            if (a.required()) {
+                                result.messages.push_back(
+                                    "Required argument \"--" + key
+                                    + "\" is missing" );
+                            }
+                            continue;
+                        }
+                        auto req_modes = argset.active_requiring_modes( key );
+                        if (req_modes.empty()) {
+                            continue;
+                        }
+                        if (req_modes.size() == 1) {
+                            result.messages.push_back(
+                                "Required argument \"--" + key
+                                + "\" (for mode \"--" + req_modes[ 0 ]
+                                + "\") is missing" );
+                        } else {
+                            std::string msg = "Required argument \"--" + key
+                                            + "\" (for active modes: ";
+                            for (size_t idx = 0; idx < req_modes.size();
+                                 ++idx) {
+                                if (idx > 0) {
+                                    msg += ", ";
+                                }
+                                msg += "--" + req_modes[ idx ];
+                            }
+                            msg += ") is missing";
+                            result.messages.push_back( std::move( msg ) );
+                        }
+                    }
+                }
 
                 // Recognizes:
                 //   --name, --long-name, --name=val

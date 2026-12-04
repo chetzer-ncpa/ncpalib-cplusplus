@@ -59,8 +59,11 @@
 #include "NCPA/strings.hpp"
 #include "NCPA/types.hpp"
 
+#include <algorithm>
 #include <functional>
 #include <map>
+#include <optional>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -527,6 +530,22 @@ namespace NCPA {
                 }
         };
 
+        struct ArgumentGroup {
+            std::string title;
+            std::string description;
+            std::vector<std::string> arguments;
+        };
+
+        struct ModeMember {
+            std::string tag;
+            std::optional<bool> required_override;
+        };
+
+        struct ArgumentMode {
+            std::string flag_tag;
+            std::vector<ModeMember> arguments;
+        };
+
         class ArgumentSet {
             public:
                 using map_type = std::map<std::string, Argument, std::less<>>;
@@ -631,6 +650,297 @@ namespace NCPA {
                     return *this;
                 }
 
+                // ---------------------------------------------------------
+                // Organizational groups
+                // ---------------------------------------------------------
+                ArgumentSet& add_to_group( std::string_view title,
+                                           std::string_view tag ) {
+                    std::string canonical = resolve_name( tag );
+                    ArgumentGroup& grp    = _get_or_create_group( title );
+                    if (std::find( grp.arguments.begin(), grp.arguments.end(),
+                                   canonical )
+                        == grp.arguments.end()) {
+                        grp.arguments.push_back( std::move( canonical ) );
+                    }
+                    return *this;
+                }
+
+                ArgumentSet& add_group(
+                    std::string_view title,
+                    const std::vector<std::string>& tags ) {
+                    (void)_get_or_create_group( title );
+                    for (const auto& tag : tags) {
+                        add_to_group( title, tag );
+                    }
+                    return *this;
+                }
+
+                ArgumentSet& add_group(
+                    std::string_view title, std::string_view description,
+                    const std::vector<std::string>& tags ) {
+                    ArgumentGroup& grp = _get_or_create_group( title );
+                    if (!description.empty()) {
+                        grp.description = std::string( description );
+                    }
+                    for (const auto& tag : tags) {
+                        add_to_group( title, tag );
+                    }
+                    return *this;
+                }
+
+                inline ArgumentGroupBuilder group(
+                    std::string_view title, std::string_view description = "" );
+
+                const std::vector<ArgumentGroup>& groups() const noexcept {
+                    return _groups;
+                }
+
+                bool has_groups() const noexcept { return !_groups.empty(); }
+
+                bool has_group( std::string_view title ) const {
+                    for (const auto& grp : _groups) {
+                        if (grp.title == title) {
+                            return true;
+                        }
+                    }
+                    return false;
+                }
+
+                const ArgumentGroup& find_group(
+                    std::string_view title ) const {
+                    for (const auto& grp : _groups) {
+                        if (grp.title == title) {
+                            return grp;
+                        }
+                    }
+                    throw std::out_of_range( "Argument group \""
+                                             + std::string( title )
+                                             + "\" not defined" );
+                }
+
+                bool is_in_any_group( std::string_view name ) const {
+                    if (!contains( name )) {
+                        return false;
+                    }
+                    std::string canonical = resolve_name( name );
+                    for (const auto& grp : _groups) {
+                        if (std::find( grp.arguments.begin(),
+                                       grp.arguments.end(), canonical )
+                            != grp.arguments.end()) {
+                            return true;
+                        }
+                    }
+                    return false;
+                }
+
+                // ---------------------------------------------------------
+                // Operation modes
+                // ---------------------------------------------------------
+                ArgumentSet& add_to_mode(
+                    std::string_view flag_tag, std::string_view sub_tag,
+                    std::optional<bool> required_override = std::nullopt ) {
+                    std::string canonical_flag = resolve_name( flag_tag );
+                    if (!_args.at( canonical_flag ).is_flag()) {
+                        throw std::invalid_argument(
+                            "Mode trigger \"--" + canonical_flag
+                            + "\" must be a flag argument" );
+                    }
+                    std::string canonical_sub = resolve_name( sub_tag );
+                    if (canonical_flag == canonical_sub
+                        || _is_descendant_mode( canonical_sub,
+                                                canonical_flag )) {
+                        throw std::invalid_argument(
+                            "Cyclic mode dependency between \"--"
+                            + canonical_flag + "\" and \"--" + canonical_sub
+                            + "\"" );
+                    }
+                    ArgumentMode& m = _get_or_create_mode( canonical_flag );
+                    for (auto& mem : m.arguments) {
+                        if (mem.tag == canonical_sub) {
+                            if (required_override.has_value()) {
+                                mem.required_override = required_override;
+                            }
+                            return *this;
+                        }
+                    }
+                    m.arguments.push_back(
+                        ModeMember { std::move( canonical_sub ),
+                                     required_override } );
+                    return *this;
+                }
+
+                ArgumentSet& add_mode(
+                    std::string_view flag_tag,
+                    const std::vector<std::string>& sub_tags ) {
+                    std::string canonical_flag = resolve_name( flag_tag );
+                    if (!_args.at( canonical_flag ).is_flag()) {
+                        throw std::invalid_argument(
+                            "Mode trigger \"--" + canonical_flag
+                            + "\" must be a flag argument" );
+                    }
+                    (void)_get_or_create_mode( canonical_flag );
+                    for (const auto& sub : sub_tags) {
+                        add_to_mode( canonical_flag, sub );
+                    }
+                    return *this;
+                }
+
+                ArgumentSet& add_mode(
+                    std::string_view flag_tag, std::string_view description,
+                    const std::vector<std::string>& sub_tags ) {
+                    std::string canonical_flag;
+                    if (contains( flag_tag )) {
+                        canonical_flag = resolve_name( flag_tag );
+                        if (!_args.at( canonical_flag ).is_flag()) {
+                            throw std::invalid_argument(
+                                "Mode trigger \"--" + canonical_flag
+                                + "\" must be a flag argument" );
+                        }
+                        if (!description.empty()) {
+                            _args.at( canonical_flag )
+                                .set_description( description );
+                        }
+                    } else {
+                        canonical_flag
+                            = add_flag( flag_tag, description ).tag();
+                    }
+                    (void)_get_or_create_mode( canonical_flag );
+                    for (const auto& sub : sub_tags) {
+                        add_to_mode( canonical_flag, sub );
+                    }
+                    return *this;
+                }
+
+                inline ArgumentModeBuilder mode(
+                    std::string_view flag_tag,
+                    std::string_view description = "" );
+
+                const std::vector<ArgumentMode>& modes() const noexcept {
+                    return _modes;
+                }
+
+                bool has_modes() const noexcept { return !_modes.empty(); }
+
+                const ArgumentMode *find_mode(
+                    std::string_view flag_tag ) const {
+                    if (!contains( flag_tag )) {
+                        return nullptr;
+                    }
+                    std::string canonical = resolve_name( flag_tag );
+                    for (const auto& m : _modes) {
+                        if (m.flag_tag == canonical) {
+                            return &m;
+                        }
+                    }
+                    return nullptr;
+                }
+
+                bool is_mode_flag( std::string_view name ) const {
+                    return find_mode( name ) != nullptr;
+                }
+
+                bool is_mode_active( std::string_view flag_tag ) const {
+                    std::string canonical = resolve_name( flag_tag );
+                    if (!_args.at( canonical ).is_flag()) {
+                        return false;
+                    }
+                    if (!_args.at( canonical ).as<bool>()) {
+                        return false;
+                    }
+                    return is_argument_allowed( canonical );
+                }
+
+                std::vector<std::string> parent_modes(
+                    std::string_view name ) const {
+                    std::vector<std::string> out;
+                    if (!contains( name )) {
+                        return out;
+                    }
+                    std::string canonical = resolve_name( name );
+                    for (const auto& m : _modes) {
+                        for (const auto& mem : m.arguments) {
+                            if (mem.tag == canonical) {
+                                out.push_back( m.flag_tag );
+                                break;
+                            }
+                        }
+                    }
+                    return out;
+                }
+
+                bool is_mode_argument( std::string_view name ) const {
+                    return !parent_modes( name ).empty();
+                }
+
+                bool is_required_in_mode( std::string_view flag_tag,
+                                          std::string_view arg_name ) const {
+                    const ArgumentMode *m = find_mode( flag_tag );
+                    if (m == nullptr || !contains( arg_name )) {
+                        return false;
+                    }
+                    std::string canonical = resolve_name( arg_name );
+                    for (const auto& mem : m->arguments) {
+                        if (mem.tag == canonical) {
+                            return mem.required_override.value_or(
+                                _args.at( canonical ).required() );
+                        }
+                    }
+                    return false;
+                }
+
+                bool is_argument_allowed( std::string_view name ) const {
+                    std::string canonical = resolve_name( name );
+                    auto parents          = parent_modes( canonical );
+                    if (parents.empty()) {
+                        return true;
+                    }
+                    for (const auto& p : parents) {
+                        if (is_mode_active( p )) {
+                            return true;
+                        }
+                    }
+                    return false;
+                }
+
+                std::vector<std::string> active_requiring_modes(
+                    std::string_view name ) const {
+                    std::vector<std::string> out;
+                    std::string canonical = resolve_name( name );
+                    for (const auto& m : _modes) {
+                        for (const auto& mem : m.arguments) {
+                            if (mem.tag == canonical) {
+                                bool req = mem.required_override.value_or(
+                                    _args.at( canonical ).required() );
+                                if (req && is_mode_active( m.flag_tag )) {
+                                    out.push_back( m.flag_tag );
+                                }
+                                break;
+                            }
+                        }
+                    }
+                    return out;
+                }
+
+                bool is_argument_required( std::string_view name ) const {
+                    std::string canonical = resolve_name( name );
+                    if (!is_mode_argument( canonical )) {
+                        return _args.at( canonical ).required();
+                    }
+                    return !active_requiring_modes( canonical ).empty();
+                }
+
+                std::vector<std::string> ungrouped_keys() const {
+                    std::vector<std::string> out;
+                    out.reserve( _key_order.size() );
+                    for (const auto& key : _key_order) {
+                        if (!is_in_any_group( key )
+                            && !is_mode_argument( key )) {
+                            out.push_back( key );
+                        }
+                    }
+                    return out;
+                }
+
                 bool contains( std::string_view name ) const {
                     if (_args.find( name ) != _args.end()) {
                         return true;
@@ -708,7 +1018,58 @@ namespace NCPA {
                 ValidationResult validate() const {
                     ValidationResult result = ValidationResult::pass();
                     for (const auto& key : _key_order) {
-                        result.merge( _args.at( key ).validate() );
+                        const Argument& a = _args.at( key );
+                        if (!is_mode_argument( key )) {
+                            result.merge( a.validate() );
+                            continue;
+                        }
+                        if (a.was_set() && !is_argument_allowed( key )) {
+                            auto parents = parent_modes( key );
+                            if (parents.size() == 1) {
+                                result.merge( ValidationResult::fail(
+                                    "Argument \"--" + key + "\" requires \"--"
+                                    + parents[ 0 ] + "\"" ) );
+                            } else {
+                                std::string msg = "Argument \"--" + key
+                                                + "\" requires one of: ";
+                                for (size_t i = 0; i < parents.size(); ++i) {
+                                    if (i > 0) {
+                                        msg += ", ";
+                                    }
+                                    msg += "--" + parents[ i ];
+                                }
+                                result.merge( ValidationResult::fail( msg ) );
+                            }
+                            continue;
+                        }
+                        auto req_modes = active_requiring_modes( key );
+                        if (!req_modes.empty() && !a.was_set()) {
+                            if (req_modes.size() == 1) {
+                                result.merge( ValidationResult::fail(
+                                    "Required argument \"--" + key
+                                    + "\" (for mode \"--" + req_modes[ 0 ]
+                                    + "\") was not provided" ) );
+                            } else {
+                                std::string msg = "Required argument \"--"
+                                                + key
+                                                + "\" (for active modes: ";
+                                for (size_t i = 0; i < req_modes.size(); ++i) {
+                                    if (i > 0) {
+                                        msg += ", ";
+                                    }
+                                    msg += "--" + req_modes[ i ];
+                                }
+                                msg += ") was not provided";
+                                result.merge( ValidationResult::fail( msg ) );
+                            }
+                            continue;
+                        }
+                        if (!a.was_set() && !is_argument_allowed( key )) {
+                            continue;
+                        }
+                        if (a.was_set() || a.has_default()) {
+                            result.merge( a.parameter().validate() );
+                        }
                     }
                     return result;
                 }
@@ -717,7 +1078,298 @@ namespace NCPA {
                 map_type _args;
                 std::map<std::string, std::string, std::less<>> _alias_map;
                 std::vector<std::string> _key_order;
+                std::vector<ArgumentGroup> _groups;
+                std::vector<ArgumentMode> _modes;
+
+                ArgumentGroup& _get_or_create_group( std::string_view title ) {
+                    for (auto& grp : _groups) {
+                        if (grp.title == title) {
+                            return grp;
+                        }
+                    }
+                    _groups.push_back(
+                        ArgumentGroup { std::string( title ), "", {} } );
+                    return _groups.back();
+                }
+
+                ArgumentMode& _get_or_create_mode(
+                    const std::string& canonical_flag ) {
+                    for (auto& m : _modes) {
+                        if (m.flag_tag == canonical_flag) {
+                            return m;
+                        }
+                    }
+                    _modes.push_back( ArgumentMode { canonical_flag, {} } );
+                    return _modes.back();
+                }
+
+                bool _is_descendant_mode( const std::string& start,
+                                          const std::string& target ) const {
+                    std::set<std::string> visited;
+                    std::vector<std::string> stack { start };
+                    while (!stack.empty()) {
+                        std::string cur = std::move( stack.back() );
+                        stack.pop_back();
+                        if (!visited.insert( cur ).second) {
+                            continue;
+                        }
+                        const ArgumentMode *m = find_mode( cur );
+                        if (m == nullptr) {
+                            continue;
+                        }
+                        for (const auto& mem : m->arguments) {
+                            if (mem.tag == target) {
+                                return true;
+                            }
+                            stack.push_back( mem.tag );
+                        }
+                    }
+                    return false;
+                }
         };
+
+        class ArgumentModeBuilder {
+            public:
+                ArgumentModeBuilder( ArgumentSet *set,
+                                     std::string flag_tag ) :
+                    _set { set }, _flag_tag { std::move( flag_tag ) } {}
+
+                const std::string& flag_tag() const noexcept {
+                    return _flag_tag;
+                }
+
+                ArgumentModeBuilder& add(
+                    std::string_view tag,
+                    std::optional<bool> required_override = std::nullopt ) {
+                    _set->add_to_mode( _flag_tag, tag, required_override );
+                    return *this;
+                }
+
+                ArgumentModeBuilder& add(
+                    const std::vector<std::string>& tags,
+                    std::optional<bool> required_override = std::nullopt ) {
+                    for (const auto& tag : tags) {
+                        _set->add_to_mode( _flag_tag, tag, required_override );
+                    }
+                    return *this;
+                }
+
+                Argument& add_argument(
+                    Argument arg,
+                    std::optional<bool> required_override = std::nullopt ) {
+                    Argument& a = _set->add_argument( std::move( arg ) );
+                    _set->add_to_mode( _flag_tag, a.tag(), required_override );
+                    return a;
+                }
+
+                Argument& add_flag( std::string_view tag,
+                                    std::string_view description = "",
+                                    bool default_val             = false ) {
+                    Argument& a
+                        = _set->add_flag( tag, description, default_val );
+                    _set->add_to_mode( _flag_tag, a.tag(), false );
+                    return a;
+                }
+
+                template<typename T>
+                Argument& add_optional( std::string_view tag,
+                                        std::string_view description = "" ) {
+                    Argument& a = _set->add_optional<T>( tag, description );
+                    _set->add_to_mode( _flag_tag, a.tag(), false );
+                    return a;
+                }
+
+                template<typename T>
+                Argument& add_optional( std::string_view tag,
+                                        std::string_view description,
+                                        T default_val ) {
+                    Argument& a = _set->add_optional<T>(
+                        tag, description, std::move( default_val ) );
+                    _set->add_to_mode( _flag_tag, a.tag(), false );
+                    return a;
+                }
+
+                template<typename T>
+                Argument& add_required( std::string_view tag,
+                                        std::string_view description = "" ) {
+                    Argument& a = _set->add_required<T>( tag, description );
+                    _set->add_to_mode( _flag_tag, a.tag(), true );
+                    return a;
+                }
+
+                template<typename Elem>
+                Argument& add_multivalue( std::string_view tag,
+                                          std::string_view description = "",
+                                          bool required = false ) {
+                    Argument& a = _set->add_multivalue<Elem>( tag, description,
+                                                              required );
+                    _set->add_to_mode( _flag_tag, a.tag(), required );
+                    return a;
+                }
+
+                template<typename Elem>
+                Argument& add_multivalue( std::string_view tag,
+                                          std::string_view description,
+                                          std::vector<Elem> default_vals,
+                                          bool required = false ) {
+                    Argument& a = _set->add_multivalue<Elem>(
+                        tag, description, std::move( default_vals ),
+                        required );
+                    _set->add_to_mode( _flag_tag, a.tag(), required );
+                    return a;
+                }
+
+                ArgumentModeBuilder add_mode(
+                    std::string_view nested_flag_tag,
+                    std::string_view description = "" ) {
+                    ArgumentModeBuilder child
+                        = _set->mode( nested_flag_tag, description );
+                    _set->add_to_mode( _flag_tag, child.flag_tag(), false );
+                    return child;
+                }
+
+            private:
+                ArgumentSet *_set;
+                std::string _flag_tag;
+        };
+
+        class ArgumentGroupBuilder {
+            public:
+                ArgumentGroupBuilder( ArgumentSet *set, std::string title ) :
+                    _set { set }, _title { std::move( title ) } {}
+
+                const std::string& title() const noexcept { return _title; }
+
+                ArgumentGroupBuilder& set_description(
+                    std::string_view description ) {
+                    _set->add_group( _title, description, {} );
+                    return *this;
+                }
+
+                ArgumentGroupBuilder& add( std::string_view tag ) {
+                    _set->add_to_group( _title, tag );
+                    return *this;
+                }
+
+                ArgumentGroupBuilder& add(
+                    const std::vector<std::string>& tags ) {
+                    _set->add_group( _title, tags );
+                    return *this;
+                }
+
+                Argument& add_argument( Argument arg ) {
+                    Argument& a = _set->add_argument( std::move( arg ) );
+                    _set->add_to_group( _title, a.tag() );
+                    return a;
+                }
+
+                Argument& add_flag( std::string_view tag,
+                                    std::string_view description = "",
+                                    bool default_val             = false ) {
+                    Argument& a
+                        = _set->add_flag( tag, description, default_val );
+                    _set->add_to_group( _title, a.tag() );
+                    return a;
+                }
+
+                template<typename T>
+                Argument& add_optional( std::string_view tag,
+                                        std::string_view description = "" ) {
+                    Argument& a = _set->add_optional<T>( tag, description );
+                    _set->add_to_group( _title, a.tag() );
+                    return a;
+                }
+
+                template<typename T>
+                Argument& add_optional( std::string_view tag,
+                                        std::string_view description,
+                                        T default_val ) {
+                    Argument& a = _set->add_optional<T>(
+                        tag, description, std::move( default_val ) );
+                    _set->add_to_group( _title, a.tag() );
+                    return a;
+                }
+
+                template<typename T>
+                Argument& add_required( std::string_view tag,
+                                        std::string_view description = "" ) {
+                    Argument& a = _set->add_required<T>( tag, description );
+                    _set->add_to_group( _title, a.tag() );
+                    return a;
+                }
+
+                template<typename Elem>
+                Argument& add_multivalue( std::string_view tag,
+                                          std::string_view description = "",
+                                          bool required = false ) {
+                    Argument& a = _set->add_multivalue<Elem>( tag, description,
+                                                              required );
+                    _set->add_to_group( _title, a.tag() );
+                    return a;
+                }
+
+                template<typename Elem>
+                Argument& add_multivalue( std::string_view tag,
+                                          std::string_view description,
+                                          std::vector<Elem> default_vals,
+                                          bool required = false ) {
+                    Argument& a = _set->add_multivalue<Elem>(
+                        tag, description, std::move( default_vals ),
+                        required );
+                    _set->add_to_group( _title, a.tag() );
+                    return a;
+                }
+
+                ArgumentModeBuilder add_mode(
+                    std::string_view flag_tag,
+                    std::string_view description = "" ) {
+                    ArgumentModeBuilder m
+                        = _set->mode( flag_tag, description );
+                    _set->add_to_group( _title, m.flag_tag() );
+                    return m;
+                }
+
+                ArgumentGroupBuilder& add_mode(
+                    std::string_view flag_tag,
+                    const std::vector<std::string>& sub_tags ) {
+                    _set->add_mode( flag_tag, sub_tags );
+                    _set->add_to_group( _title, flag_tag );
+                    return *this;
+                }
+
+            private:
+                ArgumentSet *_set;
+                std::string _title;
+        };
+
+        inline ArgumentGroupBuilder ArgumentSet::group(
+            std::string_view title, std::string_view description ) {
+            ArgumentGroup& grp = _get_or_create_group( title );
+            if (!description.empty()) {
+                grp.description = std::string( description );
+            }
+            return ArgumentGroupBuilder( this, grp.title );
+        }
+
+        inline ArgumentModeBuilder ArgumentSet::mode(
+            std::string_view flag_tag, std::string_view description ) {
+            std::string canonical_flag;
+            if (contains( flag_tag )) {
+                canonical_flag = resolve_name( flag_tag );
+                if (!_args.at( canonical_flag ).is_flag()) {
+                    throw std::invalid_argument(
+                        "Mode trigger \"--" + canonical_flag
+                        + "\" must be a flag argument" );
+                }
+                if (!description.empty()) {
+                    _args.at( canonical_flag ).set_description( description );
+                }
+            } else {
+                canonical_flag = add_flag( flag_tag, description ).tag();
+            }
+            (void)_get_or_create_mode( canonical_flag );
+            return ArgumentModeBuilder( this, canonical_flag );
+        }
 
     }  // namespace config
 }  // namespace NCPA
