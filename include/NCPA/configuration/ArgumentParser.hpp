@@ -142,7 +142,13 @@ namespace NCPA {
                                 return result;
                             }
 
-                            if (!argset.contains( opt_name )) {
+                            std::string canonical;
+                            std::string tag_unit;
+                            if (argset.contains( opt_name )) {
+                                canonical = argset.resolve_name( opt_name );
+                            } else if (!_try_split_tag_unit( argset, opt_name,
+                                                             canonical,
+                                                             tag_unit )) {
                                 result.status
                                     = parse_result_t::UNKNOWN_ARGUMENT;
                                 result.messages.push_back(
@@ -150,8 +156,6 @@ namespace NCPA {
                                 return result;
                             }
 
-                            std::string canonical
-                                = argset.resolve_name( opt_name );
                             Argument& arg = argset.argument( canonical );
                             ++i;
 
@@ -176,9 +180,11 @@ namespace NCPA {
                                     // For single-value non-unit types, stop
                                     // after 1 token so trailing positional args
                                     // are not swallowed. For floating/complex,
-                                    // allow an optional trailing unit token.
+                                    // allow an optional trailing unit token
+                                    // unless units were specified on the tag.
                                     if (!arg.is_multivalue()) {
-                                        if (arg.parameter().supports_units()
+                                        if (tag_unit.empty()
+                                            && arg.parameter().supports_units()
                                             && values.size() == 1
                                             && i < _tokens.size()
                                             && _looks_like_unit(
@@ -189,6 +195,10 @@ namespace NCPA {
                                         break;
                                     }
                                 }
+                            }
+
+                            if (!tag_unit.empty() && !values.empty()) {
+                                values.push_back( tag_unit );
                             }
 
                             try {
@@ -328,6 +338,69 @@ namespace NCPA {
                     }
 
                     return false;
+                }
+
+                static constexpr std::string_view _excluded_tag_unit_chars
+                    = " _-/=";
+
+                static bool _is_valid_tag_unit( std::string_view suffix ) {
+                    if (suffix.empty()) {
+                        return false;
+                    }
+                    for (char c : suffix) {
+                        if (!std::isalnum( static_cast<unsigned char>( c ) )) {
+                            return false;
+                        }
+                    }
+                    const std::string upper_suffix
+                        = NCPA::strings::to_upper( std::string { suffix } );
+                    const auto valid = NCPA::units::Units::valid_strings(
+                        _excluded_tag_unit_chars );
+                    for (const auto& u : valid) {
+                        bool alnum_only = true;
+                        for (char c : u) {
+                            if (!std::isalnum(
+                                    static_cast<unsigned char>( c ) )) {
+                                alnum_only = false;
+                                break;
+                            }
+                        }
+                        if (!alnum_only) {
+                            continue;
+                        }
+                        if (NCPA::strings::to_upper( u ) == upper_suffix) {
+                            return true;
+                        }
+                    }
+                    return false;
+                }
+
+                static bool _try_split_tag_unit( const ArgumentSet& argset,
+                                                 std::string_view opt_name,
+                                                 std::string& canonical_out,
+                                                 std::string& unit_out ) {
+                    size_t us = opt_name.rfind( '_' );
+                    if (us == std::string_view::npos || us == 0
+                        || us + 1 >= opt_name.size()) {
+                        return false;
+                    }
+                    std::string_view base   = opt_name.substr( 0, us );
+                    std::string_view suffix = opt_name.substr( us + 1 );
+                    if (!argset.contains( base )) {
+                        return false;
+                    }
+                    std::string resolved = argset.resolve_name( base );
+                    if (!argset.argument( resolved )
+                             .parameter()
+                             .supports_units()) {
+                        return false;
+                    }
+                    if (!_is_valid_tag_unit( suffix )) {
+                        return false;
+                    }
+                    canonical_out = std::move( resolved );
+                    unit_out.assign( suffix );
+                    return true;
                 }
 
                 static bool _looks_like_unit( std::string_view tok ) {

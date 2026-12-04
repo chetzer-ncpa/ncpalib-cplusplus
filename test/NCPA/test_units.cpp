@@ -857,3 +857,42 @@ TEST_F( _TEST_TITLE_, Conversion_DegreesAndRadians ) {
     EXPECT_DOUBLE_EQ(
         RADIANS.convert_to( NCPA::constants::pi_v<double>, DEGREES ), 180.0 );
 }
+
+TEST_F( _TEST_TITLE_, ValidStringsAllResolveAndRespectExclusions ) {
+    auto all = Units::valid_strings();
+    EXPECT_FALSE( all.empty() );
+    for (const auto& s : all) {
+        EXPECT_NO_THROW( {
+            const Unit *u = Units::from_string( s );
+            EXPECT_NE( u, nullptr );
+        } );
+    }
+    EXPECT_NE( std::find( all.begin(), all.end(), "m" ), all.end() );
+    EXPECT_NE( std::find( all.begin(), all.end(), "meters per second" ),
+               all.end() );
+    EXPECT_NE( std::find( all.begin(), all.end(), "m/s" ), all.end() );
+
+    auto no_spaces = Units::valid_strings( " " );
+    EXPECT_LT( no_spaces.size(), all.size() );
+    for (const auto& s : no_spaces) {
+        EXPECT_EQ( s.find( ' ' ), std::string::npos );
+        EXPECT_NO_THROW( Units::from_string( s ) );
+    }
+    EXPECT_EQ(
+        std::find( no_spaces.begin(), no_spaces.end(), "meters per second" ),
+        no_spaces.end() );
+    EXPECT_NE( std::find( no_spaces.begin(), no_spaces.end(), "m/s" ),
+               no_spaces.end() );
+
+    auto no_spaces_or_slashes = Units::valid_strings( " /" );
+    EXPECT_LT( no_spaces_or_slashes.size(), no_spaces.size() );
+    for (const auto& s : no_spaces_or_slashes) {
+        EXPECT_EQ( s.find_first_of( " /" ), std::string::npos );
+    }
+    EXPECT_EQ( std::find( no_spaces_or_slashes.begin(),
+                          no_spaces_or_slashes.end(), "m/s" ),
+               no_spaces_or_slashes.end() );
+    EXPECT_NE( std::find( no_spaces_or_slashes.begin(),
+                          no_spaces_or_slashes.end(), "km" ),
+               no_spaces_or_slashes.end() );
+}

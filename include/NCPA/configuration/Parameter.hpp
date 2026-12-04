@@ -352,7 +352,12 @@ namespace NCPA {
                         set( enum_from_string<T>( s ) );
                     } else if constexpr (std::is_floating_point_v<T>
                                          || is_complex_v<T>) {
-                        set( NCPA::units::WithUnits<T>::from_string( s ) );
+                        auto parsed = NCPA::units::WithUnits<T>::from_string( s );
+                        if (parsed.has_units()) {
+                            set( parsed );
+                        } else {
+                            set( parsed.get() );
+                        }
                     } else if constexpr (std::is_integral_v<T>) {
                         std::string trimmed = NCPA::strings::deblank( s );
                         size_t pos          = 0;
@@ -378,7 +383,13 @@ namespace NCPA {
                         using Elem = typename T::value_type;
                         if constexpr (std::is_floating_point_v<Elem>
                                       || is_complex_v<Elem>) {
-                            set( NCPA::units::WithUnits<T>::from_string( s ) );
+                            auto parsed
+                                = NCPA::units::WithUnits<T>::from_string( s );
+                            if (parsed.has_units()) {
+                                set( parsed );
+                            } else {
+                                set( parsed.get() );
+                            }
                         } else {
                             auto tokens = NCPA::strings::split(
                                 NCPA::strings::deblank( s ) );

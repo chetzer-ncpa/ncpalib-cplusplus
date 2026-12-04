@@ -363,6 +363,7 @@ namespace NCPA {
                         std::string capskey = NCPA::strings::to_upper( key );
                         if (this->find( capskey ) == this->end()) {
                             this->emplace( std::move( capskey ), u );
+                            _registered_strings.push_back( key );
                         } else {
                             std::ostringstream oss;
                             oss << "Unit with name or alias " << key
@@ -370,6 +371,14 @@ namespace NCPA {
                             throw std::invalid_argument( oss.str() );
                         }
                     }
+
+                    const std::vector<std::string>& registered_strings()
+                        const noexcept {
+                        return _registered_strings;
+                    }
+
+                private:
+                    std::vector<std::string> _registered_strings;
             };
 
             inline units_map_t& _units_map() {
@@ -423,6 +432,24 @@ namespace NCPA {
                                          std::string_view u2 ) {
                     return from_string( u1 )->is_convertible_to(
                         *from_string( u2 ) );
+                }
+
+                static std::vector<std::string> valid_strings(
+                    std::string_view exclude_chars = "" ) {
+                    const auto& all
+                        = details::_units_map().registered_strings();
+                    if (exclude_chars.empty()) {
+                        return all;
+                    }
+                    std::vector<std::string> result;
+                    result.reserve( all.size() );
+                    for (const auto& s : all) {
+                        if (s.find_first_of( exclude_chars )
+                            == std::string::npos) {
+                            result.push_back( s );
+                        }
+                    }
+                    return result;
                 }
         };
 

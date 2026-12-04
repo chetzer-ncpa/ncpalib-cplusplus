@@ -552,3 +552,157 @@ TEST_F( _TEST_TITLE_, StructuredHelpDocumentFormatsSectionsBoxesAndRequired ) {
                std::string::npos );
     EXPECT_NE( formatted.find( "Constraints:" ), std::string::npos );
 }
+
+TEST_F( _TEST_TITLE_, TagUnitSuffixParsesUnitsEquivalently ) {
+    ArgumentSet args;
+    args.add_optional<double>( "sourceheight", "Source height" );
+    args.add_optional<double>( "z_source", "Z source" );
+    args.add_optional<double>( "z_min", "Minimum Z" );
+    args.add_multivalue<double>( "depths", "Depth list" );
+    args.add_flag( "lossless", "Lossless flag" );
+    args.add_optional<std::string>( "name", "Name" );
+
+    // "--sourceheight_km 10" == "--sourceheight 10km"
+    ArgumentSet a1 = args;
+    auto r1 = CommandLineParser( { "--sourceheight_km", "10" } ).parse( a1 );
+    EXPECT_TRUE( r1.ok() );
+    EXPECT_DOUBLE_EQ( a1.argument( "sourceheight" ).as<double>(), 10.0 );
+    EXPECT_EQ( a1.argument( "sourceheight" ).parameter().units(),
+               &KILOMETERS );
+
+    ArgumentSet a2 = args;
+    auto r2 = CommandLineParser( { "--sourceheight", "10km" } ).parse( a2 );
+    EXPECT_TRUE( r2.ok() );
+    EXPECT_DOUBLE_EQ( a1.argument( "sourceheight" ).as<double>(),
+                      a2.argument( "sourceheight" ).as<double>() );
+    EXPECT_EQ( a1.argument( "sourceheight" ).parameter().units(),
+               a2.argument( "sourceheight" ).parameter().units() );
+
+    // Works with inline '=' and tags already containing '_'
+    ArgumentSet a3 = args;
+    auto r3 = CommandLineParser( { "--z_source_m=2500" } ).parse( a3 );
+    EXPECT_TRUE( r3.ok() );
+    EXPECT_DOUBLE_EQ( a3.argument( "z_source" ).as<double>(), 2500.0 );
+    EXPECT_EQ( a3.argument( "z_source" ).parameter().units(), &METERS );
+
+    // Works with multivalue arguments
+    ArgumentSet a4 = args;
+    auto r4
+        = CommandLineParser( { "--depths_km", "1", "2.5", "5" } ).parse( a4 );
+    EXPECT_TRUE( r4.ok() );
+    auto d = a4.argument( "depths" ).as<std::vector<double>>();
+    ASSERT_EQ( d.size(), 3u );
+    EXPECT_DOUBLE_EQ( d[ 0 ], 1.0 );
+    EXPECT_DOUBLE_EQ( d[ 1 ], 2.5 );
+    EXPECT_DOUBLE_EQ( d[ 2 ], 5.0 );
+    EXPECT_EQ( a4.argument( "depths" ).parameter().units(), &KILOMETERS );
+
+    // Exact argument match (e.g. z_min where "min" is a unit) wins over suffix
+    ArgumentSet a5 = args;
+    auto r5        = CommandLineParser( { "--z_min", "5" } ).parse( a5 );
+    EXPECT_TRUE( r5.ok() );
+    EXPECT_DOUBLE_EQ( a5.argument( "z_min" ).as<double>(), 5.0 );
+    EXPECT_EQ( a5.argument( "z_min" ).parameter().units(), nullptr );
+
+    // Non-unit parameters do not accept unit suffixes
+    ArgumentSet a6 = args;
+    auto r6        = CommandLineParser( { "--lossless_m" } ).parse( a6 );
+    EXPECT_EQ( r6.status, parse_result_t::UNKNOWN_ARGUMENT );
+    auto r7 = CommandLineParser( { "--name_m", "abc" } ).parse( a6 );
+    EXPECT_EQ( r7.status, parse_result_t::UNKNOWN_ARGUMENT );
+
+    // Invalid unit suffix or conflicting characters fail cleanly
+    auto r8 = CommandLineParser( { "--sourceheight_notunit", "10" } ).parse( a6 );
+    EXPECT_EQ( r8.status, parse_result_t::UNKNOWN_ARGUMENT );
+    auto r9 = CommandLineParser( { "--sourceheight_km", "10m" } ).parse( a6 );
+    EXPECT_EQ( r9.status, parse_result_t::PARSE_ERROR );
+
+    // Default units on Parameter are preserved when CLI omits units, and
+    // overridden when CLI provides units (inline or via tag suffix)
+    ArgumentSet a7;
+    a7.add_optional<double>( "r_max", "Max range", 500.0 )
+        .parameter()
+        .set_units( KILOMETERS );
+    auto r10 = CommandLineParser( { "--r_max", "250" } ).parse( a7 );
+    EXPECT_TRUE( r10.ok() );
+    EXPECT_DOUBLE_EQ( a7.argument( "r_max" ).as<double>(), 250.0 );
+    EXPECT_EQ( a7.argument( "r_max" ).parameter().units(), &KILOMETERS );
+
+    auto r11 = CommandLineParser( { "--r_max_m", "250000" } ).parse( a7 );
+    EXPECT_TRUE( r11.ok() );
+    EXPECT_DOUBLE_EQ( a7.argument( "r_max" ).as<double>(), 250000.0 );
+    EXPECT_EQ( a7.argument( "r_max" ).parameter().units(), &METERS );
+}
+
+TEST_F( _TEST_TITLE_, TwoColumnHelpScalesAndCapsFlagColumn ) {
+    auto split_lines = []( const std::string& s ) {
+        std::vector<std::string> out;
+        std::istringstream iss( s );
+        std::string line;
+        while (std::getline( iss, line )) {
+            out.push_back( line );
+        }
+        return out;
+    };
+
+    // Case 1: Longest entry is below 40% of line_width -> column scales to it.
+    ArgumentSet short_args;
+    short_args.add_flag( "a", "First flag" );
+    short_args.add_optional<int>( "count", "Total count", 5 );
+    // "--count <int>" has length 13 (< 40% of 80 = 32).
+    // With indent=2, column_gap=2 -> desc starts at column 2 + 13 + 2 = 17.
+    HelpOptions opts;
+    opts.line_width = 80;
+    opts.indent     = 2;
+    opts.column_gap = 2;
+
+    std::string out1 = HelpFormatter( opts ).format( short_args );
+    auto lines1      = split_lines( out1 );
+    ASSERT_EQ( lines1.size(), 4u );
+    EXPECT_EQ( lines1[ 0 ].find( "First flag" ), 17u );
+    EXPECT_EQ( lines1[ 1 ].find( "Default: false" ), 17u );
+    EXPECT_EQ( lines1[ 2 ].find( "Total count" ), 17u );
+    EXPECT_EQ( lines1[ 3 ].find( "Default: 5" ), 17u );
+
+    // Optional blank line between entries when enabled
+    HelpOptions spaced_opts                = opts;
+    spaced_opts.blank_line_between_entries = true;
+    auto spaced_lines = split_lines( HelpFormatter( spaced_opts ).format( short_args ) );
+    ASSERT_EQ( spaced_lines.size(), 5u );
+    EXPECT_TRUE( spaced_lines[ 2 ].empty() );
+    EXPECT_EQ( spaced_lines[ 3 ].find( "Total count" ), 17u );
+
+    // Case 2: Longest entry exceeds 40% of line_width -> capped at 40%.
+    ArgumentSet long_args;
+    long_args.add_flag( "fast", "Fast mode" );
+    long_args.add_optional<double>(
+        "very_long_atmospheric_parameter_name",
+        "Description that wraps onto the description column." );
+    // line_width = 80 -> 40% cap = 32.
+    // indent=2, flag_col=32, column_gap=2 -> desc starts at column 36.
+    std::string out2 = HelpFormatter( opts ).format( long_args );
+    auto lines2      = split_lines( out2 );
+
+    bool found_fast = false;
+    bool found_long_spec = false;
+    bool found_long_desc = false;
+    for (size_t i = 0; i < lines2.size(); ++i) {
+        if (lines2[ i ].find( "--fast" ) != std::string::npos) {
+            found_fast = true;
+            EXPECT_EQ( lines2[ i ].find( "Fast mode" ), 36u );
+        }
+        if (lines2[ i ].find( "--very_long_atmospheric_parameter_name" )
+            != std::string::npos) {
+            found_long_spec = true;
+            // Long spec is on its own line; description begins on the next line
+            // aligned to column 36.
+            EXPECT_EQ( lines2[ i ].find( "Description" ), std::string::npos );
+            ASSERT_LT( i + 1, lines2.size() );
+            EXPECT_EQ( lines2[ i + 1 ].find( "Description" ), 36u );
+            found_long_desc = true;
+        }
+    }
+    EXPECT_TRUE( found_fast );
+    EXPECT_TRUE( found_long_spec );
+    EXPECT_TRUE( found_long_desc );
+}

@@ -50,6 +50,8 @@
 #include "NCPA/configuration/Parameter.hpp"
 
 #include <algorithm>
+#include <cmath>
+#include <iterator>
 #include <ostream>
 #include <sstream>
 #include <stdexcept>
@@ -63,30 +65,35 @@ namespace NCPA {
 
         enum class help_align_t { LEFT, CENTER, RIGHT };
         enum class help_box_t { NONE, HEADER };
+        enum class help_layout_t { TWO_COLUMN, STACKED };
 
         struct HelpOptions {
-            std::string title             = "";
-            std::string preamble          = "";
-            std::string tag_prefix        = "--";
-            std::string short_prefix      = "-";
-            size_t line_width             = 78;
-            size_t indent                 = 2;
-            size_t description_indent     = 6;
-            size_t subsection_indent      = 2;
-            bool indent_subsections       = false;
-            bool separate_required        = false;
-            bool show_type                = true;
-            bool show_default             = true;
-            bool show_units               = true;
-            bool show_constraints         = true;
-            bool show_aliases             = true;
-            bool show_required            = true;
+            std::string title               = "";
+            std::string preamble            = "";
+            std::string tag_prefix          = "--";
+            std::string short_prefix        = "-";
+            size_t line_width               = 78;
+            size_t indent                   = 2;
+            size_t description_indent       = 6;
+            size_t subsection_indent        = 2;
+            size_t column_gap               = 2;
+            double flag_column_max_fraction = 0.40;
+            bool indent_subsections         = false;
+            bool separate_required          = false;
+            bool show_type                  = true;
+            bool show_default               = true;
+            bool show_units                 = true;
+            bool show_constraints           = true;
+            bool show_aliases               = true;
+            bool show_required              = true;
+            bool blank_line_between_entries = false;
+            help_layout_t layout            = help_layout_t::TWO_COLUMN;
             help_align_t title_align         = help_align_t::LEFT;
             help_align_t section_title_align = help_align_t::LEFT;
             help_box_t box_style             = help_box_t::NONE;
-            char box_horizontal           = '-';
-            char box_vertical             = '|';
-            char box_corner               = '+';
+            char box_horizontal             = '-';
+            char box_vertical               = '|';
+            char box_corner                 = '+';
         };
 
         class HelpSection {
@@ -215,13 +222,10 @@ namespace NCPA {
                 return std::string( left, ' ' ) + std::string( text );
             }
 
-            inline void write_wrapped( std::ostream& os,
-                                       std::string_view text, size_t indent,
-                                       size_t line_width ) {
-                const std::string pad( indent, ' ' );
-                const size_t max_content
-                    = ( line_width > indent + 10 ) ? ( line_width - indent )
-                                                   : 10;
+            inline std::vector<std::string> wrap_text_lines(
+                std::string_view text, size_t max_content ) {
+                std::vector<std::string> out;
+                const size_t limit = std::max<size_t>( max_content, 10 );
 
                 size_t start = 0;
                 while (start <= text.size()) {
@@ -232,7 +236,7 @@ namespace NCPA {
                             : text.substr( start, nl - start );
 
                     if (line.empty()) {
-                        os << '\n';
+                        out.emplace_back();
                     } else {
                         std::string current;
                         size_t pos = 0;
@@ -252,17 +256,17 @@ namespace NCPA {
                             if (current.empty()) {
                                 current.assign( word );
                             } else if (current.size() + 1 + word.size()
-                                       <= max_content) {
+                                       <= limit) {
                                 current.push_back( ' ' );
                                 current.append( word );
                             } else {
-                                os << pad << current << '\n';
+                                out.push_back( std::move( current ) );
                                 current.assign( word );
                             }
                             pos = end;
                         }
                         if (!current.empty()) {
-                            os << pad << current << '\n';
+                            out.push_back( std::move( current ) );
                         }
                     }
 
@@ -270,6 +274,24 @@ namespace NCPA {
                         break;
                     }
                     start = nl + 1;
+                }
+                return out;
+            }
+
+            inline void write_wrapped( std::ostream& os,
+                                       std::string_view text, size_t indent,
+                                       size_t line_width ) {
+                const std::string pad( indent, ' ' );
+                const size_t max_content
+                    = ( line_width > indent + 10 ) ? ( line_width - indent )
+                                                   : 10;
+
+                for (const auto& ln : wrap_text_lines( text, max_content )) {
+                    if (ln.empty()) {
+                        os << '\n';
+                    } else {
+                        os << pad << ln << '\n';
+                    }
                 }
             }
 
@@ -279,48 +301,77 @@ namespace NCPA {
                 if (title.empty()) {
                     return;
                 }
+                std::vector<std::string_view> lines;
+                size_t max_line_len = 0;
+                size_t start        = 0;
+                while (start <= title.size()) {
+                    size_t nl = title.find( '\n', start );
+                    std::string_view ln
+                        = ( nl == std::string_view::npos )
+                            ? title.substr( start )
+                            : title.substr( start, nl - start );
+                    if (!ln.empty() && ln.back() == '\r') {
+                        ln.remove_suffix( 1 );
+                    }
+                    max_line_len = std::max( max_line_len, ln.size() );
+                    lines.push_back( ln );
+                    if (nl == std::string_view::npos) {
+                        break;
+                    }
+                    start = nl + 1;
+                }
+
                 const std::string pad( base_indent, ' ' );
                 const size_t avail
                     = ( opts.line_width > base_indent )
                         ? ( opts.line_width - base_indent )
-                        : title.size();
+                        : max_line_len;
 
                 if (depth == 0 && opts.box_style == help_box_t::HEADER) {
-                    const size_t inner = std::max( title.size() + 2,
-                                                   std::min( avail,
-                                                             opts.line_width )
-                                                       - 2 );
+                    const size_t box_target = std::min( avail, opts.line_width );
+                    const size_t min_inner
+                        = ( box_target > 2 ) ? ( box_target - 2 ) : 0;
+                    const size_t inner
+                        = std::max( max_line_len + 2, min_inner );
                     std::string border
                         = std::string( 1, opts.box_corner )
                         + std::string( inner, opts.box_horizontal )
                         + std::string( 1, opts.box_corner );
-                    size_t text_space
-                        = ( inner >= 2 ) ? ( inner - 2 ) : title.size();
-                    std::string aligned
-                        = align_line( title, text_space, opts.title_align );
-                    if (aligned.size() < text_space) {
-                        aligned.append( text_space - aligned.size(), ' ' );
+                    const size_t text_space = inner - 2;
+
+                    os << pad << border << '\n';
+                    for (std::string_view ln : lines) {
+                        std::string aligned
+                            = align_line( ln, text_space, opts.title_align );
+                        if (aligned.size() < text_space) {
+                            aligned.append( text_space - aligned.size(), ' ' );
+                        }
+                        os << pad << opts.box_vertical << ' ' << aligned << ' '
+                           << opts.box_vertical << '\n';
                     }
-                    os << pad << border << '\n'
-                       << pad << opts.box_vertical << ' ' << aligned << ' '
-                       << opts.box_vertical << '\n'
-                       << pad << border << '\n';
+                    os << pad << border << '\n';
                     return;
                 }
 
                 help_align_t eff_align
                     = ( depth == 0 ) ? opts.title_align
                                      : opts.section_title_align;
-                std::string aligned = align_line( title, avail, eff_align );
-                os << pad << aligned << '\n';
+                size_t min_lead = std::string::npos;
+                for (std::string_view ln : lines) {
+                    std::string aligned = align_line( ln, avail, eff_align );
+                    os << pad << aligned << '\n';
+                    size_t lead = aligned.find_first_not_of( ' ' );
+                    if (lead != std::string::npos) {
+                        min_lead = std::min( min_lead, lead );
+                    }
+                }
                 if (depth <= 1) {
                     char rule = ( depth == 0 ) ? '=' : '-';
-                    size_t lead = aligned.find_first_not_of( ' ' );
-                    if (lead == std::string::npos) {
-                        lead = 0;
+                    if (min_lead == std::string::npos) {
+                        min_lead = 0;
                     }
-                    os << pad << std::string( lead, ' ' )
-                       << std::string( title.size(), rule ) << '\n';
+                    os << pad << std::string( min_lead, ' ' )
+                       << std::string( max_line_len, rule ) << '\n';
                 }
             }
 
@@ -366,24 +417,23 @@ namespace NCPA {
                 return spec;
             }
 
-            inline void write_argument_entry( std::ostream& os,
-                                              const Argument& arg,
-                                              size_t base_indent,
-                                              const HelpOptions& opts ) {
-                const Parameter& p    = arg.parameter();
-                const size_t tag_ind  = base_indent + opts.indent;
-                const size_t desc_ind = base_indent + opts.description_indent;
-
-                os << std::string( tag_ind, ' ' )
-                   << format_arg_spec( arg, opts ) << '\n';
+            inline std::vector<std::string> format_arg_description_lines(
+                const Argument& arg, size_t max_width,
+                const HelpOptions& opts ) {
+                const Parameter& p = arg.parameter();
+                std::vector<std::string> lines;
+                auto append_wrapped = [ & ]( std::string_view text ) {
+                    auto wrapped = wrap_text_lines( text, max_width );
+                    lines.insert( lines.end(),
+                                  std::make_move_iterator( wrapped.begin() ),
+                                  std::make_move_iterator( wrapped.end() ) );
+                };
 
                 if (!p.description().empty()) {
-                    write_wrapped( os, p.description(), desc_ind,
-                                   opts.line_width );
+                    append_wrapped( p.description() );
                 }
                 if (opts.show_default && arg.has_default()) {
-                    write_wrapped( os, "Default: " + arg.default_display(),
-                                   desc_ind, opts.line_width );
+                    append_wrapped( "Default: " + arg.default_display() );
                 }
                 if (opts.show_constraints && !p.validations().empty()) {
                     std::vector<std::string> descs;
@@ -401,7 +451,106 @@ namespace NCPA {
                             }
                             joined += descs[ i ];
                         }
-                        write_wrapped( os, joined, desc_ind, opts.line_width );
+                        append_wrapped( joined );
+                    }
+                }
+                return lines;
+            }
+
+            inline size_t compute_flag_column_width(
+                const std::vector<Argument>& args, size_t base_indent,
+                const HelpOptions& opts ) {
+                size_t longest_spec = 0;
+                for (const auto& a : args) {
+                    longest_spec = std::max(
+                        longest_spec, format_arg_spec( a, opts ).size() );
+                }
+                const double frac
+                    = std::clamp( opts.flag_column_max_fraction, 0.0, 1.0 );
+                const size_t frac_cap = static_cast<size_t>(
+                    std::floor( static_cast<double>( opts.line_width )
+                                * frac ) );
+                const size_t tag_ind        = base_indent + opts.indent;
+                const size_t min_desc_width = 10;
+                const size_t hard_cap
+                    = ( opts.line_width
+                        > tag_ind + opts.column_gap + min_desc_width )
+                        ? ( opts.line_width - tag_ind - opts.column_gap
+                            - min_desc_width )
+                        : 1;
+                const size_t max_flag_width
+                    = std::max<size_t>( 1, std::min( frac_cap, hard_cap ) );
+                return std::min( longest_spec, max_flag_width );
+            }
+
+            inline void write_argument_entry_two_column(
+                std::ostream& os, const Argument& arg, size_t base_indent,
+                size_t flag_col_width, const HelpOptions& opts ) {
+                const size_t tag_ind  = base_indent + opts.indent;
+                const size_t desc_col
+                    = tag_ind + flag_col_width + opts.column_gap;
+                const size_t desc_width
+                    = ( opts.line_width > desc_col + 10 )
+                        ? ( opts.line_width - desc_col )
+                        : 10;
+
+                const std::string tag_pad( tag_ind, ' ' );
+                const std::string desc_pad( desc_col, ' ' );
+                const std::string spec = format_arg_spec( arg, opts );
+                const std::vector<std::string> right_lines
+                    = format_arg_description_lines( arg, desc_width, opts );
+
+                if (right_lines.empty()) {
+                    os << tag_pad << spec << '\n';
+                    return;
+                }
+
+                size_t start_idx = 0;
+                if (spec.size() <= flag_col_width) {
+                    os << tag_pad << spec;
+                    if (!right_lines[ 0 ].empty()) {
+                        os << std::string( flag_col_width - spec.size()
+                                               + opts.column_gap,
+                                           ' ' )
+                           << right_lines[ 0 ];
+                    }
+                    os << '\n';
+                    start_idx = 1;
+                } else {
+                    os << tag_pad << spec << '\n';
+                    start_idx = 0;
+                }
+
+                for (size_t i = start_idx; i < right_lines.size(); ++i) {
+                    if (right_lines[ i ].empty()) {
+                        os << '\n';
+                    } else {
+                        os << desc_pad << right_lines[ i ] << '\n';
+                    }
+                }
+            }
+
+            inline void write_argument_entry( std::ostream& os,
+                                              const Argument& arg,
+                                              size_t base_indent,
+                                              const HelpOptions& opts ) {
+                const size_t tag_ind  = base_indent + opts.indent;
+                const size_t desc_ind = base_indent + opts.description_indent;
+                const size_t desc_width
+                    = ( opts.line_width > desc_ind + 10 )
+                        ? ( opts.line_width - desc_ind )
+                        : 10;
+
+                os << std::string( tag_ind, ' ' )
+                   << format_arg_spec( arg, opts ) << '\n';
+
+                const std::string desc_pad( desc_ind, ' ' );
+                for (const auto& ln :
+                     format_arg_description_lines( arg, desc_width, opts )) {
+                    if (ln.empty()) {
+                        os << '\n';
+                    } else {
+                        os << desc_pad << ln << '\n';
                     }
                 }
             }
@@ -412,13 +561,30 @@ namespace NCPA {
                 if (args.empty()) {
                     return;
                 }
+
+                const bool two_col
+                    = ( opts.layout == help_layout_t::TWO_COLUMN );
+                const size_t flag_col_width
+                    = two_col
+                        ? compute_flag_column_width( args, base_indent, opts )
+                        : 0;
+
+                auto write_one = [ & ]( const Argument& a ) {
+                    if (two_col) {
+                        write_argument_entry_two_column( os, a, base_indent,
+                                                         flag_col_width,
+                                                         opts );
+                    } else {
+                        write_argument_entry( os, a, base_indent, opts );
+                    }
+                };
+
                 if (!opts.separate_required) {
                     for (size_t i = 0; i < args.size(); ++i) {
-                        if (i > 0) {
+                        if (i > 0 && opts.blank_line_between_entries) {
                             os << '\n';
                         }
-                        write_argument_entry( os, args[ i ], base_indent,
-                                              opts );
+                        write_one( args[ i ] );
                     }
                     return;
                 }
@@ -435,11 +601,10 @@ namespace NCPA {
                 if (!req.empty()) {
                     os << pad << "Required:\n";
                     for (size_t i = 0; i < req.size(); ++i) {
-                        if (i > 0) {
+                        if (i > 0 && opts.blank_line_between_entries) {
                             os << '\n';
                         }
-                        write_argument_entry( os, *req[ i ], base_indent,
-                                              opts );
+                        write_one( *req[ i ] );
                     }
                 }
                 if (!opt.empty()) {
@@ -448,11 +613,10 @@ namespace NCPA {
                     }
                     os << pad << "Optional:\n";
                     for (size_t i = 0; i < opt.size(); ++i) {
-                        if (i > 0) {
+                        if (i > 0 && opts.blank_line_between_entries) {
                             os << '\n';
                         }
-                        write_argument_entry( os, *opt[ i ], base_indent,
-                                              opts );
+                        write_one( *opt[ i ] );
                     }
                 }
             }

@@ -114,8 +114,7 @@ namespace NCPA {
                     _spline { other._spline ? other._spline->clone()
                                             : nullptr } {}
 
-                Interpolator( Interpolator<FloatType>&& other ) noexcept
-                    = default;
+                Interpolator( Interpolator&& other ) noexcept = default;
 
                 Interpolator<FloatType>& operator=(
                     Interpolator<FloatType> other ) {
@@ -304,8 +303,7 @@ namespace NCPA {
                     _ispline { other_i._spline ? other_i._spline->clone()
                                                : nullptr } {}
 
-                Interpolator( Interpolator<ComplexType>&& other ) noexcept
-                    = default;
+                Interpolator( Interpolator&& other ) noexcept = default;
 
                 Interpolator<ComplexType>& operator=(
                     Interpolator<ComplexType> other ) {
