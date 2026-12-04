@@ -1,72 +1,64 @@
+/**
+ * @file dense_vector.hpp
+ * @brief Contiguous dense vector implementation of `abstract_vector`.
+ */
 #pragma once
 
 #include "NCPA/arrays.hpp"
 #include "NCPA/cloneable.hpp"
+#include "NCPA/constants.hpp"
 #include "NCPA/linearalgebra/abstract_vector.hpp"
 #include "NCPA/linearalgebra/declarations.hpp"
 #include "NCPA/linearalgebra/defines.hpp"
 #include "NCPA/math.hpp"
 #include "NCPA/types.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <complex>
-#include <cstring>
+#include <cstddef>
 #include <initializer_list>
 #include <map>
 #include <memory>
 #include <sstream>
+#include <stdexcept>
+#include <type_traits>
 #include <vector>
-
-// NCPA_LINEARALGEBRA_DECLARE_FRIEND_FUNCTIONS( NCPA::linear::dense_vector,
-//                                              ELEMENTTYPE );
 
 namespace NCPA {
     namespace linear {
+
         template<typename ELEMENTTYPE>
-        class dense_vector<ELEMENTTYPE, _ENABLE_IF_ELEMENTTYPE_IS_NUMERIC>
-            : // public abstract_vector<ELEMENTTYPE>,
-              public Cloneable<dense_vector<ELEMENTTYPE>,
+        class dense_vector<
+            ELEMENTTYPE,
+            std::enable_if_t<NCPA::types::is_numeric_v<ELEMENTTYPE>>>
+            : public Cloneable<dense_vector<ELEMENTTYPE>,
                                abstract_vector<ELEMENTTYPE>> {
             public:
-                dense_vector() {}
+                using abstract_vector<ELEMENTTYPE>::splice;
+
+                dense_vector() = default;
 
                 dense_vector( const std::vector<ELEMENTTYPE>& v ) :
-                    dense_vector<ELEMENTTYPE>() {
-                    set( v );
-                }
+                    _elements( v ) {}
 
-                dense_vector( size_t n ) : dense_vector<ELEMENTTYPE>() {
-                    if (n > 0) {
-                        resize( n );
-                    }
-                }
+                explicit dense_vector( size_t n ) :
+                    _elements( n, NCPA::constants::zero<ELEMENTTYPE>() ) {}
 
-                dense_vector( size_t n, const ELEMENTTYPE *vals ) :
-                    dense_vector<ELEMENTTYPE>() {
+                dense_vector( size_t n, const ELEMENTTYPE *vals ) {
                     set( n, vals );
                 }
 
                 dense_vector( const std::initializer_list<ELEMENTTYPE>& v ) :
-                    dense_vector<ELEMENTTYPE>() {
-                    set( std::vector<ELEMENTTYPE>( v ) );
-                }
+                    _elements( v ) {}
 
-                // copy constructor
                 dense_vector( const dense_vector<ELEMENTTYPE>& other ) :
-                    dense_vector<ELEMENTTYPE>() {
-                    set( other._elements );
-                }
+                    _elements( other._elements ) {}
 
-                /**
-                 * Move constructor.
-                 * @param source The vector to assimilate.
-                 */
                 dense_vector( dense_vector<ELEMENTTYPE>&& source ) noexcept :
-                    dense_vector<ELEMENTTYPE>() {
-                    swap( *this, source );
-                }
+                    _elements( std::move( source._elements ) ) {}
 
-                virtual ~dense_vector() {}
+                virtual ~dense_vector() = default;
 
                 friend void swap( dense_vector<ELEMENTTYPE>& a,
                                   dense_vector<ELEMENTTYPE>& b ) noexcept {
@@ -76,41 +68,34 @@ namespace NCPA {
                     swap( a._elements, b._elements );
                 }
 
-                /**
-                 * Assignment operator.
-                 * @param other The vector to assign to this.
-                 */
                 dense_vector<ELEMENTTYPE>& operator=(
                     dense_vector<ELEMENTTYPE> other ) {
                     swap( *this, other );
                     return *this;
                 }
 
+                ELEMENTTYPE *data() noexcept { return _elements.data(); }
+
+                const ELEMENTTYPE *data() const noexcept {
+                    return _elements.data();
+                }
+
                 virtual dense_vector<ELEMENTTYPE>& set(
                     size_t n, const ELEMENTTYPE *val ) override {
-                    resize( n );
-                    std::copy( val, val + n, begin() );
+                    _elements.assign( val, val + n );
                     return *this;
-                    // return *dynamic_cast<abstract_vector<ELEMENTTYPE> *>(
-                    //     this );
                 }
 
                 virtual dense_vector<ELEMENTTYPE>& set(
                     const std::vector<ELEMENTTYPE>& v ) override {
                     _elements = v;
                     return *this;
-                    // return *dynamic_cast<abstract_vector<ELEMENTTYPE> *>(
-                    //     this );
                 }
 
                 virtual dense_vector<ELEMENTTYPE>& set(
                     ELEMENTTYPE val ) override {
-                    for (size_t i = 0; i < size(); i++) {
-                        set( i, val );
-                    }
+                    std::fill( _elements.begin(), _elements.end(), val );
                     return *this;
-                    // return *dynamic_cast<abstract_vector<ELEMENTTYPE> *>(
-                    //     this );
                 }
 
                 virtual void qc() override {}
@@ -129,23 +114,23 @@ namespace NCPA {
 
                 virtual dense_vector<ELEMENTTYPE>& zero(
                     const std::vector<size_t>& n ) override {
-                    for (auto it = n.cbegin(); it != n.cend(); ++it) {
-                        _elements.at( *it ) = _zero;
+                    for (size_t idx : n) {
+                        _elements.at( idx ) = _zero;
                     }
                     return *this;
-                    // return *dynamic_cast<abstract_vector<ELEMENTTYPE> *>(
-                    //     this );
                 }
 
                 virtual dense_vector<ELEMENTTYPE>& zero(
                     std::initializer_list<size_t> n ) override {
-                    return zero( std::vector<size_t>( n ) );
+                    for (size_t idx : n) {
+                        _elements.at( idx ) = _zero;
+                    }
+                    return *this;
                 }
 
                 virtual bool is_zero() const override {
-                    for (auto it = _elements.cbegin(); it != _elements.cend();
-                         ++it) {
-                        if (!NCPA::math::is_zero( *it )) {
+                    for (const auto& v : _elements) {
+                        if (!NCPA::constants::is_zero( v )) {
                             return false;
                         }
                     }
@@ -153,15 +138,15 @@ namespace NCPA {
                 }
 
                 virtual bool is_zero( size_t ind ) const override {
-                    return ( NCPA::math::is_zero( _elements.at( ind ) ) );
+                    return NCPA::constants::is_zero( _elements.at( ind ) );
                 }
 
                 virtual std::map<size_t, ELEMENTTYPE> nonzero()
                     const override {
                     std::map<size_t, ELEMENTTYPE> nz;
-                    for (auto i = 0; i < size(); i++) {
-                        if (!NCPA::math::is_zero( _elements[ i ] )) {
-                            nz[ i ] = _elements[ i ];
+                    for (size_t i = 0; i < _elements.size(); ++i) {
+                        if (!NCPA::constants::is_zero( _elements[ i ] )) {
+                            nz.emplace_hint( nz.end(), i, _elements[ i ] );
                         }
                     }
                     return nz;
@@ -169,8 +154,8 @@ namespace NCPA {
 
                 virtual std::vector<size_t> nonzero_indices() const override {
                     std::vector<size_t> nz;
-                    for (auto i = 0; i < size(); i++) {
-                        if (!NCPA::math::is_zero( _elements[ i ] )) {
+                    for (size_t i = 0; i < _elements.size(); ++i) {
+                        if (!NCPA::constants::is_zero( _elements[ i ] )) {
                             nz.push_back( i );
                         }
                     }
@@ -179,18 +164,23 @@ namespace NCPA {
 
                 virtual dense_vector<ELEMENTTYPE>& clean(
                     ELEMENTTYPE tol ) override {
-                    auto atol = std::abs( tol );
-                    for (auto it = _elements.begin(); it != _elements.end();
-                         ++it) {
-                        if (std::abs( *it ) < atol) {
-                            *it = _zero;
+                    const auto atol = std::abs( tol );
+                    for (auto& v : _elements) {
+                        if (std::abs( v ) < atol) {
+                            v = _zero;
                         }
                     }
                     return *this;
                 }
 
                 virtual size_t count_nonzero_indices() const override {
-                    return nonzero_indices().size();
+                    size_t count = 0;
+                    for (const auto& v : _elements) {
+                        if (!NCPA::constants::is_zero( v )) {
+                            ++count;
+                        }
+                    }
+                    return count;
                 }
 
                 virtual const ELEMENTTYPE& get( size_t n ) const override {
@@ -202,62 +192,32 @@ namespace NCPA {
                 }
 
                 virtual std::vector<ELEMENTTYPE> as_std() const override {
-                    std::vector<ELEMENTTYPE> v( _elements );
-                    return v;
+                    return _elements;
                 }
-
-                // NCPA_CLONE_METHOD( dense_vector<ELEMENTTYPE>,
-                //                    abstract_vector<ELEMENTTYPE> )
-
-                // virtual std::unique_ptr<abstract_vector<ELEMENTTYPE>>
-                // clone()
-                //     override {
-                //     return std::unique_ptr<abstract_vector<ELEMENTTYPE>>(
-                //         new dense_vector( *this ) );
-                // }
-
-                // virtual std::unique_ptr<abstract_vector<ELEMENTTYPE>>
-                // fresh_clone()
-                //     override {
-                //     return std::unique_ptr<abstract_vector<ELEMENTTYPE>>(
-                //         new dense_vector() );
-                // }
-
 
                 virtual dense_vector<ELEMENTTYPE>& clear() override {
                     _elements.clear();
                     return *this;
-                    // return *dynamic_cast<abstract_vector<ELEMENTTYPE> *>(
-                    //     this );
                 }
 
                 virtual dense_vector<ELEMENTTYPE>& resize(
                     size_t n ) override {
-                    _elements.resize( n );
+                    _elements.resize( n, _zero );
                     return *this;
-                    // return *dynamic_cast<abstract_vector<ELEMENTTYPE> *>(
-                    //     this );
                 }
 
                 virtual dense_vector<ELEMENTTYPE>& as_array(
                     size_t& n, ELEMENTTYPE *& vals ) override {
                     if (n == 0) {
                         n = size();
-                        if (vals != nullptr) {
-                            delete[] vals;
-                            vals = nullptr;
-                        }
-                        vals = NCPA::arrays::zeros<ELEMENTTYPE>( n );
+                        delete[] vals;
+                        vals = new ELEMENTTYPE[ n ];
                     } else if (n != size()) {
                         throw std::invalid_argument(
-                            "Size mismatch between vector and target "
-                            "array" );
+                            "Size mismatch between vector and target array" );
                     }
-                    std::fill( vals, vals + n, _zero );
-                    std::copy( cbegin(), cend(), vals );
+                    std::copy( _elements.cbegin(), _elements.cend(), vals );
                     return *this;
-                    // return *dynamic_cast<abstract_vector<ELEMENTTYPE> *>(
-                    //     this );
                 }
 
                 virtual dense_vector<ELEMENTTYPE>& set(
@@ -271,61 +231,131 @@ namespace NCPA {
                     }
                     _elements[ n ] = val;
                     return *this;
-                    // return *dynamic_cast<abstract_vector<ELEMENTTYPE> *>(
-                    //     this );
                 }
 
                 virtual dense_vector<ELEMENTTYPE>& scale(
                     ELEMENTTYPE val ) override {
-                    for (auto it = begin(); it != end(); ++it) {
-                        *it *= val;
+                    if (NCPA::constants::is_zero( val )) {
+                        std::fill( _elements.begin(), _elements.end(), _zero );
+                    } else {
+                        for (auto& v : _elements) {
+                            v *= val;
+                        }
                     }
                     return *this;
-                    // return *dynamic_cast<abstract_vector<ELEMENTTYPE> *>(
-                    //     this );
                 }
 
                 virtual dense_vector<ELEMENTTYPE>& scale(
                     const abstract_vector<ELEMENTTYPE>& b ) override {
                     _check_same_size( b );
-                    for (auto i = 0; i < size(); i++) {
-                        _elements[ i ] *= b.get( i );
+                    if (const auto *db
+                        = dynamic_cast<const dense_vector<ELEMENTTYPE> *>(
+                            &b )) {
+                        for (size_t i = 0; i < _elements.size(); ++i) {
+                            _elements[ i ] *= db->_elements[ i ];
+                        }
+                    } else {
+                        for (size_t i = 0; i < _elements.size(); ++i) {
+                            _elements[ i ] *= b.get( i );
+                        }
                     }
                     return *this;
-                    // return *dynamic_cast<abstract_vector<ELEMENTTYPE> *>(
-                    //     this );
                 }
 
                 virtual ELEMENTTYPE dot(
                     const abstract_vector<ELEMENTTYPE>& b ) const override {
                     _check_same_size( b );
-                    ELEMENTTYPE product = 0.0;
-                    for (auto i = 0; i < size(); i++) {
-                        product += _elements[ i ] * b.get( i );
+                    ELEMENTTYPE product = _zero;
+                    if (const auto *db
+                        = dynamic_cast<const dense_vector<ELEMENTTYPE> *>(
+                            &b )) {
+                        for (size_t i = 0; i < _elements.size(); ++i) {
+                            product += _elements[ i ] * db->_elements[ i ];
+                        }
+                    } else {
+                        for (size_t i = 0; i < _elements.size(); ++i) {
+                            product += _elements[ i ] * b.get( i );
+                        }
                     }
                     return product;
+                }
+
+                virtual ELEMENTTYPE hermitian_dot(
+                    const abstract_vector<ELEMENTTYPE>& b ) const override {
+                    _check_same_size( b );
+                    ELEMENTTYPE product = _zero;
+                    if (const auto *db
+                        = dynamic_cast<const dense_vector<ELEMENTTYPE> *>(
+                            &b )) {
+                        for (size_t i = 0; i < _elements.size(); ++i) {
+                            if constexpr (NCPA::types::is_complex_v<
+                                              ELEMENTTYPE>) {
+                                product += std::conj( _elements[ i ] )
+                                         * db->_elements[ i ];
+                            } else {
+                                product += _elements[ i ] * db->_elements[ i ];
+                            }
+                        }
+                    } else {
+                        for (size_t i = 0; i < _elements.size(); ++i) {
+                            if constexpr (NCPA::types::is_complex_v<
+                                              ELEMENTTYPE>) {
+                                product += std::conj( _elements[ i ] )
+                                         * b.get( i );
+                            } else {
+                                product += _elements[ i ] * b.get( i );
+                            }
+                        }
+                    }
+                    return product;
+                }
+
+                virtual double norm() const override {
+                    double sum_sq = 0.0;
+                    for (const auto& elem : _elements) {
+                        if constexpr (NCPA::types::is_complex_v<ELEMENTTYPE>) {
+                            sum_sq += static_cast<double>( std::norm( elem ) );
+                        } else {
+                            double v = static_cast<double>( elem );
+                            sum_sq  += v * v;
+                        }
+                    }
+                    return std::sqrt( sum_sq );
+                }
+
+                virtual dense_vector<ELEMENTTYPE>& conjugate() override {
+                    if constexpr (NCPA::types::is_complex_v<ELEMENTTYPE>) {
+                        for (auto& elem : _elements) {
+                            elem = std::conj( elem );
+                        }
+                    }
+                    return *this;
                 }
 
                 virtual dense_vector<ELEMENTTYPE>& add(
                     const abstract_vector<ELEMENTTYPE>& b,
                     ELEMENTTYPE modifier = 1.0 ) override {
                     _check_same_size( b );
-                    for (auto i = 0; i < size(); i++) {
-                        _elements[ i ] += b.get( i ) * modifier;
+                    if (const auto *db
+                        = dynamic_cast<const dense_vector<ELEMENTTYPE> *>(
+                            &b )) {
+                        for (size_t i = 0; i < _elements.size(); ++i) {
+                            _elements[ i ] += db->_elements[ i ] * modifier;
+                        }
+                    } else {
+                        for (size_t i = 0; i < _elements.size(); ++i) {
+                            _elements[ i ] += b.get( i ) * modifier;
+                        }
                     }
                     return *this;
-                    // return *dynamic_cast<abstract_vector<ELEMENTTYPE> *>(
-                    //     this );
                 }
 
                 virtual dense_vector<ELEMENTTYPE>& add(
                     ELEMENTTYPE b ) override {
-                    for (auto it = begin(); it != end(); ++it) {
-                        *it += b;
+                    for (auto& v : _elements) {
+                        v += b;
                     }
                     return *this;
-                    // return *dynamic_cast<abstract_vector<ELEMENTTYPE> *>(
-                    //     this );
                 }
 
                 typename std::vector<ELEMENTTYPE>::iterator begin() noexcept {
@@ -360,24 +390,29 @@ namespace NCPA {
 
                 virtual std::unique_ptr<abstract_vector<ELEMENTTYPE>>
                     subvector( size_t start, size_t elements ) const override {
-                    if (start + elements > this->size()) {
+                    if (start > this->size()
+                        || elements > this->size() - start) {
                         throw std::range_error(
                             "Requested segment extends past end of vector" );
                     }
-                    return std::unique_ptr<abstract_vector<ELEMENTTYPE>>(
-                        new dense_vector<ELEMENTTYPE>(
-                            elements, _elements.data() + start ) );
+                    return std::make_unique<dense_vector<ELEMENTTYPE>>(
+                        elements, _elements.data() + start );
                 }
 
                 virtual dense_vector<ELEMENTTYPE>& splice(
                     const abstract_vector<ELEMENTTYPE>& v, size_t start,
                     size_t elements ) override {
-                    size_t last = start + elements;
+                    if (elements > v.size()) {
+                        throw std::out_of_range(
+                            "splice: requested elements exceed source vector "
+                            "size" );
+                    }
+                    const size_t last = start + elements;
                     if (last > this->size()) {
                         this->resize( last );
                     }
                     for (size_t i = 0; i < elements; ++i) {
-                        this->set( start + i, v.get( i ) );
+                        _elements[ start + i ] = v.get( i );
                     }
                     return *this;
                 }
@@ -387,14 +422,13 @@ namespace NCPA {
                     const abstract_vector<ELEMENTTYPE>& b ) const {
                     if (b.size() != size()) {
                         throw std::invalid_argument(
-                            "Dot product requires vectors to be the same "
-                            "size" );
+                            "Operation requires vectors to be the same size" );
                     }
                 }
 
-            protected:
                 std::vector<ELEMENTTYPE> _elements;
-                const ELEMENTTYPE _zero = 0;
+                const ELEMENTTYPE _zero = NCPA::constants::zero<ELEMENTTYPE>();
         };
+
     }  // namespace linear
 }  // namespace NCPA

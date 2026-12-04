@@ -1,5 +1,10 @@
 #pragma once
 
+/**
+ * @file basic_linear_system_solver.hpp
+ * @brief General dense linear system solver using pivoted LU decomposition.
+ */
+
 #include "NCPA/arrays.hpp"
 #include "NCPA/linearalgebra/abstract_linear_system_solver.hpp"
 #include "NCPA/linearalgebra/declarations.hpp"
@@ -11,17 +16,13 @@
 #include "NCPA/types.hpp"
 
 #include <cmath>
-#include <complex>
-#include <cstring>
-#include <initializer_list>
-#include <map>
 #include <memory>
 #include <sstream>
+#include <stdexcept>
 #include <vector>
 
 namespace NCPA {
     namespace linear {
-
 
         NCPA_LINEARALGEBRA_DECLARE_SPECIALIZED_TEMPLATE  //
             class basic_linear_system_solver<ELEMENTTYPE,
@@ -29,29 +30,26 @@ namespace NCPA {
             : public Cloneable<basic_linear_system_solver<ELEMENTTYPE>,
                                abstract_linear_system_solver<ELEMENTTYPE>> {
             public:
-                basic_linear_system_solver() {}
+                basic_linear_system_solver() = default;
 
-                // copy constructor
                 basic_linear_system_solver(
                     const basic_linear_system_solver<ELEMENTTYPE>& other ) :
                     Cloneable<basic_linear_system_solver<ELEMENTTYPE>,
                               abstract_linear_system_solver<ELEMENTTYPE>>(
-                        other ) {
-                    _mat = other._mat->clone();
-                    _lu  = other._lu;
+                        other ),
+                    _lu { other._lu } {
+                    if (other._mat) {
+                        _mat = other._mat->clone();
+                    }
                 }
 
-                /**
-                 * Move constructor.
-                 * @param source The vector to assimilate.
-                 */
                 basic_linear_system_solver(
                     basic_linear_system_solver<ELEMENTTYPE>&&
                         source ) noexcept {
                     swap( *this, source );
                 }
 
-                virtual ~basic_linear_system_solver() {}
+                virtual ~basic_linear_system_solver() = default;
 
                 friend void swap(
                     basic_linear_system_solver<ELEMENTTYPE>& a,
@@ -69,80 +67,99 @@ namespace NCPA {
                     swap( a._lu, b._lu );
                 }
 
-                /**
-                 * Assignment operator.
-                 * @param other The vector to assign to this.
-                 */
                 basic_linear_system_solver<ELEMENTTYPE>& operator=(
-                    basic_linear_system_solver<ELEMENTTYPE> other ) {
+                    basic_linear_system_solver<ELEMENTTYPE> other ) noexcept {
                     swap( *this, other );
                     return *this;
+                }
+
+                virtual bool ready() const override {
+                    return static_cast<bool>( _mat )
+                        && static_cast<bool>( _lu );
                 }
 
                 virtual abstract_linear_system_solver<ELEMENTTYPE>& clear()
                     override {
                     _mat.reset();
                     _lu.clear();
-                    return *static_cast<
-                        abstract_linear_system_solver<ELEMENTTYPE> *>( this );
+                    return *this;
                 }
 
                 virtual abstract_linear_system_solver<ELEMENTTYPE>&
                     set_system_matrix( const Matrix<ELEMENTTYPE>& M,
                                        bool check = true ) override {
+                    if (!M) {
+                        throw std::invalid_argument(
+                            "basic_linear_system_solver: System matrix is "
+                            "uninitialized!" );
+                    }
                     if (check && !M.is_square()) {
                         throw std::logic_error(
                             "System matrix must be square!" );
                     }
-                    _mat = std::unique_ptr<Matrix<ELEMENTTYPE>>(
-                        new Matrix<ELEMENTTYPE>( M ) );
-                    return *static_cast<
-                        abstract_linear_system_solver<ELEMENTTYPE> *>( this );
+                    _mat = std::make_unique<Matrix<ELEMENTTYPE>>( M );
+                    _lu.decompose( *_mat, true );
+                    return *this;
                 }
 
                 virtual NCPA::linear::Vector<ELEMENTTYPE> _solve_using_lu(
                     const NCPA::linear::Vector<ELEMENTTYPE>& b ) {
-                    size_t N                            = b.size();
-                    NCPA::linear::Vector<ELEMENTTYPE> x = b;
+                    const size_t N = b.size();
+                    Vector<ELEMENTTYPE> x = b;
                     x.resize( N ).zero();
-                    int i = 0, j = 0, iN = (int)N;
-
-                    // temporary vectors
-                    std::vector<ELEMENTTYPE> y(
-                        N, NCPA::math::zero<ELEMENTTYPE>() ),
-                        Pb( N, NCPA::math::zero<ELEMENTTYPE>() );
-
-                    // forward substitution
-                    for (i = 0; i < iN; i++) {
-                        // @todo is this loop necessary if no pivoting?
-                        for (j = 0; j < iN; j++) {
-                            Pb[ i ] += ( _mat->lu().permutation().get( i, j ) )
-                                     * b.get( j );
-                        }
-                        for (j = 0; j < i; j++) {
-                            Pb[ i ] -= _mat->lu().lower().get( i, j ) * y[ j ];
-                        }
-                        y[ i ] = Pb[ i ] / _mat->lu().lower().get( i, i );
+                    if (N == 0) {
+                        return x;
                     }
 
-                    for (i = iN - 1; i >= 0; i--) {
-                        for (j = i + 1; j < iN; j++) {
-                            y[ i ]
-                                -= _mat->lu().upper().get( i, j ) * x.get( j );
+                    const auto& perm    = _lu.permutation_indices();
+                    const auto& L       = _lu.lower();
+                    const auto& U       = _lu.upper();
+                    const double tol    = std::abs( _lu.tolerance() );
+                    const ELEMENTTYPE z = NCPA::math::zero<ELEMENTTYPE>();
+
+                    std::vector<ELEMENTTYPE> y( N, z );
+                    std::vector<ELEMENTTYPE> xv( N, z );
+
+                    // Forward substitution: L * y = P * b (L has unit
+                    // diagonal)
+                    for (size_t i = 0; i < N; ++i) {
+                        ELEMENTTYPE sum = b.get( perm[ i ] );
+                        for (size_t j = 0; j < i; ++j) {
+                            sum -= L.get( i, j ) * y[ j ];
                         }
-                        x.set( i, y[ i ] / _mat->lu().upper().get( i, i ) );
+                        y[ i ] = sum;
                     }
 
+                    // Back substitution: U * x = y
+                    for (size_t ii = N; ii > 0; --ii) {
+                        const size_t i = ii - 1;
+                        ELEMENTTYPE sum = y[ i ];
+                        for (size_t j = i + 1; j < N; ++j) {
+                            sum -= U.get( i, j ) * xv[ j ];
+                        }
+                        const ELEMENTTYPE diag = U.get( i, i );
+                        if (std::abs( diag ) <= tol) {
+                            throw std::runtime_error(
+                                "basic_linear_system_solver: Zero pivot in "
+                                "back-substitution" );
+                        }
+                        xv[ i ] = sum / diag;
+                    }
+
+                    x.set( xv );
                     return x;
                 }
 
                 virtual NCPA::linear::Vector<ELEMENTTYPE> solve(
                     const NCPA::linear::Vector<ELEMENTTYPE>& b ) override {
-                    size_t N = b.size();
-                    if (N != _mat->rows()) {
+                    if (!this->ready()) {
+                        throw std::logic_error(
+                            "basic_linear_system_solver: System matrix has "
+                            "not been set!" );
+                    }
+                    if (b.size() != _mat->rows()) {
                         std::ostringstream oss;
-                        oss << "solver: size mismatch between system "
-                               "matrix "
+                        oss << "solver: size mismatch between system matrix "
                                "size ["
                             << _mat->rows() << "x" << _mat->columns()
                             << "] and input vector size " << b.size();
@@ -157,13 +174,11 @@ namespace NCPA {
                         return solve( *b.get_column( 0 ) );
                     } else if (b.is_row_matrix()) {
                         return solve( *b.get_row( 0 ) );
-                    } else {
-                        throw std::logic_error(
-                            "solve(): input Matrix is neither a column "
-                            "matrix nor a row matrix!" );
                     }
+                    throw std::logic_error(
+                        "solve(): input Matrix is neither a column matrix nor "
+                        "a row matrix!" );
                 }
-
 
             private:
                 std::unique_ptr<NCPA::linear::Matrix<ELEMENTTYPE>> _mat;

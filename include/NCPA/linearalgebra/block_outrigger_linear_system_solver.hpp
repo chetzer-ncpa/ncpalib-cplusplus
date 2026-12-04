@@ -1,8 +1,16 @@
 #pragma once
 
+/**
+ * @file block_outrigger_linear_system_solver.hpp
+ * @brief Sherman-Morrison cyclic block-tridiagonal ("outrigger") linear system
+ *        solver for block matrices with diagonal blocks and periodic corners
+ *        at \f$(0, m-1)\f$ and \f$(m-1, 0)\f$.
+ */
+
 #include "NCPA/arrays.hpp"
 #include "NCPA/cloneable.hpp"
 #include "NCPA/linearalgebra/abstract_linear_system_solver.hpp"
+#include "NCPA/linearalgebra/band_diagonal_matrix.hpp"
 #include "NCPA/linearalgebra/BlockMatrix.hpp"
 #include "NCPA/linearalgebra/declarations.hpp"
 #include "NCPA/linearalgebra/defines.hpp"
@@ -12,12 +20,9 @@
 #include "NCPA/types.hpp"
 
 #include <cmath>
-#include <complex>
-#include <cstring>
-#include <initializer_list>
-#include <map>
 #include <memory>
 #include <sstream>
+#include <stdexcept>
 #include <vector>
 
 namespace NCPA {
@@ -29,34 +34,41 @@ namespace NCPA {
                   block_outrigger_linear_system_solver<ELEMENTTYPE>,
                   abstract_linear_system_solver<ELEMENTTYPE>> {
             public:
-                block_outrigger_linear_system_solver() {}
+                block_outrigger_linear_system_solver() = default;
 
-                block_outrigger_linear_system_solver( matrix_t blocktype ) {
-                    _blocktype = blocktype;
+                explicit block_outrigger_linear_system_solver(
+                    matrix_t blocktype ) :
+                    _blocktype { blocktype } {
                     this->init();
                 }
 
-                // copy constructor
                 block_outrigger_linear_system_solver(
                     const block_outrigger_linear_system_solver<ELEMENTTYPE>&
                         other ) :
                     Cloneable<
                         block_outrigger_linear_system_solver<ELEMENTTYPE>,
-                        abstract_linear_system_solver<ELEMENTTYPE>>( other ) {
-                    _mat->copy( *other._mat );
+                        abstract_linear_system_solver<ELEMENTTYPE>>( other ),
+                    _blocktype { other._blocktype },
+                    _B_sub { other._B_sub },
+                    _B_inv { other._B_inv },
+                    _B_cprime { other._B_cprime },
+                    _V_last { other._V_last },
+                    _Q { other._Q },
+                    _vTq_inv { other._vTq_inv },
+                    _use_sherman_morrison { other._use_sherman_morrison } {
+                    if (other._mat) {
+                        _mat = std::make_unique<BlockMatrix<ELEMENTTYPE>>(
+                            *other._mat );
+                    }
                 }
 
-                /**
-                 * Move constructor.
-                 * @param source The vector to assimilate.
-                 */
                 block_outrigger_linear_system_solver(
                     block_outrigger_linear_system_solver<ELEMENTTYPE>&&
                         source ) noexcept {
                     swap( *this, source );
                 }
 
-                virtual ~block_outrigger_linear_system_solver() {}
+                virtual ~block_outrigger_linear_system_solver() = default;
 
                 friend void swap(
                     block_outrigger_linear_system_solver<ELEMENTTYPE>& a,
@@ -71,22 +83,38 @@ namespace NCPA {
                             block_outrigger_linear_system_solver<ELEMENTTYPE>,
                             abstract_linear_system_solver<ELEMENTTYPE>>&>(
                             b ) );
+                    swap( a._blocktype, b._blocktype );
                     swap( a._mat, b._mat );
+                    swap( a._B_sub, b._B_sub );
+                    swap( a._B_inv, b._B_inv );
+                    swap( a._B_cprime, b._B_cprime );
+                    swap( a._V_last, b._V_last );
+                    swap( a._Q, b._Q );
+                    swap( a._vTq_inv, b._vTq_inv );
+                    swap( a._use_sherman_morrison, b._use_sherman_morrison );
                 }
 
-                /**
-                 * Assignment operator.
-                 * @param other The vector to assign to this.
-                 */
                 block_outrigger_linear_system_solver<ELEMENTTYPE>& operator=(
-                    block_outrigger_linear_system_solver<ELEMENTTYPE> other ) {
+                    block_outrigger_linear_system_solver<ELEMENTTYPE>
+                        other ) noexcept {
                     swap( *this, other );
                     return *this;
+                }
+
+                virtual bool ready() const override {
+                    return static_cast<bool>( _mat ) && !_B_inv.empty();
                 }
 
                 virtual block_outrigger_linear_system_solver<ELEMENTTYPE>&
                     clear() override {
                     _mat.reset();
+                    _B_sub.clear();
+                    _B_inv.clear();
+                    _B_cprime.clear();
+                    _V_last.clear();
+                    _Q.clear();
+                    _vTq_inv.clear();
+                    _use_sherman_morrison = false;
                     this->init();
                     return *this;
                 }
@@ -94,8 +122,8 @@ namespace NCPA {
                 virtual block_outrigger_linear_system_solver<ELEMENTTYPE>&
                     init() {
                     if (_blocktype != matrix_t::INVALID) {
-                        _mat = std::unique_ptr<BlockMatrix<ELEMENTTYPE>>(
-                            new BlockMatrix<ELEMENTTYPE>( _blocktype ) );
+                        _mat = std::make_unique<BlockMatrix<ELEMENTTYPE>>(
+                            _blocktype );
                     }
                     return *this;
                 }
@@ -103,119 +131,206 @@ namespace NCPA {
                 virtual block_outrigger_linear_system_solver<ELEMENTTYPE>&
                     set_system_matrix( const Matrix<ELEMENTTYPE>& M,
                                        bool check = true ) override {
-                    if (auto BM
-                        = dynamic_cast<const BlockMatrix<ELEMENTTYPE>&>( M )) {
-                        if (check) {
-                            if (!BM.is_square()) {
-                                throw std::invalid_argument(
-                                    "System matrix must be square!" );
-                            }
-                            size_t n = BM.block_rows();
-                            if (n != BM.block_columns()) {
-                                throw std::invalid_argument(
-                                    "System matrix must be blockwise square" );
-                            }
-                            if (BM.rows_per_block()
-                                != BM.columns_per_block()) {
-                                throw std::invalid_argument(
-                                    "System matrix blocks must be square "
-                                    "matrices" );
-                            }
-                            for (size_t r = 0; r < n; ++r) {
-                                size_t cmin = ( r == 0 ? r : r - 1 );
-                                size_t cmax = ( r == n - 1 ? r : r + 1 );
-                                for (size_t c = cmin; c <= cmax; ++c) {
-                                    _check_block_is_diagonal( BM, r, c );
-                                }
-                            }
-                            _check_block_is_diagonal( BM, 0, n - 1 );
-                            _check_block_is_diagonal( BM, n - 1, 0 );
-                        }
-
-                        _mat = std::unique_ptr<BlockMatrix<ELEMENTTYPE>>(
-                            new BlockMatrix<ELEMENTTYPE>( BM ) );
-
-                    } else {
+                    const auto *bm_ptr
+                        = dynamic_cast<const block_matrix<ELEMENTTYPE> *>(
+                            M.internal() );
+                    if (!bm_ptr) {
                         throw std::invalid_argument(
-                            "Block tridiagonal solver only works for block "
+                            "Block outrigger solver only works for block "
                             "matrices" );
                     }
+                    if (bm_ptr->is_empty()) {
+                        throw std::invalid_argument(
+                            "System block matrix is empty!" );
+                    }
+
+                    const size_t m = bm_ptr->block_rows();
+                    const size_t n = bm_ptr->rows_per_block();
+
+                    if (check) {
+                        if (!bm_ptr->is_square()) {
+                            throw std::invalid_argument(
+                                "System matrix must be square!" );
+                        }
+                        if (m != bm_ptr->block_columns()) {
+                            throw std::invalid_argument(
+                                "System matrix must be blockwise square" );
+                        }
+                        if (n != bm_ptr->columns_per_block()) {
+                            throw std::invalid_argument(
+                                "System matrix blocks must be square "
+                                "matrices" );
+                        }
+                        for (size_t r = 0; r < m; ++r) {
+                            for (size_t c = 0; c < m; ++c) {
+                                const bool is_tridiag
+                                    = ( r == c ) || ( r + 1 == c )
+                                   || ( c + 1 == r );
+                                const bool is_corner
+                                    = ( r == 0 && c == m - 1 )
+                                   || ( r == m - 1 && c == 0 );
+                                if (is_tridiag || is_corner) {
+                                    _check_block_is_diagonal( *bm_ptr, r, c );
+                                } else if (!bm_ptr->get_block( r, c )
+                                                .is_zero()) {
+                                    std::ostringstream oss;
+                                    oss << "Off-band block [" << r << ", " << c
+                                        << "] must be zero for block outrigger "
+                                           "solver";
+                                    throw std::invalid_argument( oss.str() );
+                                }
+                            }
+                        }
+                    }
+
+                    auto new_mat
+                        = std::make_unique<BlockMatrix<ELEMENTTYPE>>( *bm_ptr );
+
+                    Matrix<ELEMENTTYPE> eye = _make_diag( n );
+                    eye.identity();
+
+                    if (m == 1) {
+                        std::vector<Matrix<ELEMENTTYPE>> B_inv( 1 );
+                        B_inv[ 0 ]            = new_mat->get_block( 0, 0 )
+                                                    .inverse();
+                        _blocktype            = new_mat->block_type();
+                        _mat                  = std::move( new_mat );
+                        _B_sub.clear();
+                        _B_inv                = std::move( B_inv );
+                        _B_cprime.clear();
+                        _Q.clear();
+                        _use_sherman_morrison = false;
+                        return *this;
+                    }
+
+                    if (m == 2) {
+                        // A 2x2 block matrix is already block-tridiagonal!
+                        std::vector<Matrix<ELEMENTTYPE>> B_sub, B_inv, B_cprime;
+                        _factor_block_tridiagonal( *new_mat, B_sub, B_inv,
+                                                   B_cprime );
+                        _blocktype            = new_mat->block_type();
+                        _mat                  = std::move( new_mat );
+                        _B_sub                = std::move( B_sub );
+                        _B_inv                = std::move( B_inv );
+                        _B_cprime             = std::move( B_cprime );
+                        _Q.clear();
+                        _use_sherman_morrison = false;
+                        return *this;
+                    }
+
+                    // m >= 3: Sherman-Morrison cyclic decomposition A = B + U V^T
+                    const ELEMENTTYPE one = NCPA::math::one<ELEMENTTYPE>();
+                    Matrix<ELEMENTTYPE> gamma = _make_diag( n );
+                    for (size_t k = 0; k < n; ++k) {
+                        const ELEMENTTYPE a00
+                            = new_mat->get_block( 0, 0 ).get( k, k );
+                        gamma.set( k, k,
+                                   NCPA::constants::is_zero( a00 ) ? one
+                                                                   : -a00 );
+                    }
+                    Matrix<ELEMENTTYPE> igamma = gamma.inverse();
+
+                    BlockMatrix<ELEMENTTYPE> B = *new_mat;
+                    B.get_block( 0, m - 1 ).zero();
+                    B.get_block( m - 1, 0 ).zero();
+                    B.get_block( 0, 0 ) -= gamma;
+                    B.get_block( m - 1, m - 1 )
+                        -= new_mat->get_block( 0, m - 1 )
+                         * new_mat->get_block( m - 1, 0 ) * igamma;
+
+                    std::vector<Matrix<ELEMENTTYPE>> B_sub, B_inv, B_cprime;
+                    _factor_block_tridiagonal( B, B_sub, B_inv, B_cprime );
+
+                    Matrix<ELEMENTTYPE> blankcell = _make_diag( n );
+                    std::vector<Matrix<ELEMENTTYPE>> U( m, blankcell );
+                    U.front() = gamma;
+                    U.back()  = new_mat->get_block( m - 1, 0 );
+
+                    Matrix<ELEMENTTYPE> V_last
+                        = new_mat->get_block( 0, m - 1 ) * igamma;
+
+                    // Precompute Q = B^{-1} U and (I + V^T Q)^{-1} once
+                    std::vector<Matrix<ELEMENTTYPE>> Q
+                        = _solve_factored( B_sub, B_inv, B_cprime, U );
+
+                    // Only V[0] = I and V[m-1] = V_last are nonzero
+                    Matrix<ELEMENTTYPE> vTq = eye + Q.front() + V_last * Q.back();
+                    for (size_t k = 0; k < n; ++k) {
+                        if (NCPA::constants::is_zero( vTq.get( k, k ) )) {
+                            throw std::runtime_error(
+                                "block_outrigger_linear_system_solver: "
+                                "Sherman-Morrison denominator is singular" );
+                        }
+                    }
+                    Matrix<ELEMENTTYPE> vTq_inv = vTq.inverse();
+
+                    _blocktype            = new_mat->block_type();
+                    _mat                  = std::move( new_mat );
+                    _B_sub                = std::move( B_sub );
+                    _B_inv                = std::move( B_inv );
+                    _B_cprime             = std::move( B_cprime );
+                    _V_last               = std::move( V_last );
+                    _Q                    = std::move( Q );
+                    _vTq_inv              = std::move( vTq_inv );
+                    _use_sherman_morrison = true;
                     return *this;
                 }
 
                 virtual Vector<ELEMENTTYPE> solve(
                     const Vector<ELEMENTTYPE>& b ) override {
+                    if (!this->ready()) {
+                        throw std::logic_error(
+                            "block_outrigger_linear_system_solver: System "
+                            "matrix has not been set!" );
+                    }
                     if (b.size() != _mat->rows()) {
                         throw std::invalid_argument(
                             "Size mismatch between matrix and vector "
                             "arguments" );
                     }
 
-                    size_t m = _mat->block_rows();
-                    size_t n = _mat->get_block( 0, 0 ).rows();
-                    Matrix<ELEMENTTYPE> blankcell
-                        = MatrixFactory<ELEMENTTYPE>::build(
-                            matrix_t::BAND_DIAGONAL );
-                    blankcell.resize( n, n );
-                    Matrix<ELEMENTTYPE> eye = blankcell;
-                    eye.identity();
-                    std::vector<Matrix<ELEMENTTYPE>> blankvec( m, blankcell );
-                    BlockMatrix<ELEMENTTYPE> blankmat(
-                        matrix_t::BAND_DIAGONAL );
-                    blankmat.resize( m, m, n, n );
+                    const size_t m = _mat->block_rows();
+                    const size_t n = _mat->rows_per_block();
 
-                    std::vector<Matrix<ELEMENTTYPE>> D = blankvec;
-                    for (size_t i = 0; i < m; ++i) {
-                        D.at( i ).set_diagonal( b.subvector( n * i, n ) );
+                    if (m == 1) {
+                        return _B_inv[ 0 ] * b;
                     }
 
-                    Matrix<ELEMENTTYPE> gamma  = -_mat->get_block( 0, 0 );
-                    Matrix<ELEMENTTYPE> igamma = gamma.inverse();
+                    Matrix<ELEMENTTYPE> blankcell = _make_diag( n );
+                    std::vector<Matrix<ELEMENTTYPE>> D( m, blankcell );
+                    for (size_t i = 0; i < m; ++i) {
+                        D[ i ].set_diagonal( b.subvector( n * i, n ) );
+                    }
 
-                    BlockMatrix<ELEMENTTYPE> B = *_mat;
-                    B.get_block( 0, m - 1 ).zero();
-                    B.get_block( m - 1, 0 ).zero();
-                    B.get_block( 0, 0 )         -= gamma;
-                    B.get_block( m - 1, m - 1 ) -= _mat->get_block( 0, m - 1 )
-                                                 * _mat->get_block( m - 1, 0 )
-                                                 * igamma;
-
-                    std::vector<Matrix<ELEMENTTYPE>> U = blankvec;
-                    U.front()                          = gamma;
-                    U.back() = _mat->get_block( m - 1, 0 );
-                    std::vector<Matrix<ELEMENTTYPE>> V = blankvec;
-                    V.front()                          = eye;
-                    V.back() = _mat->get_block( 0, m - 1 ) * igamma;
-
-                    BlockMatrix<ELEMENTTYPE> UVT = blankmat;
-                    UVT.set_block( 0, 0, U.front() * V.front() )
-                        .set_block( 0, m - 1, U.front() * V.back() )
-                        .set_block( m - 1, 0, U.back() * V.front() )
-                        .set_block( m - 1, m - 1, U.back() * V.back() );
+                    // Solve B * Y = D using cached factors
                     std::vector<Matrix<ELEMENTTYPE>> Y
-                        = _block_vector_solve( B, D );
-                    std::vector<Matrix<ELEMENTTYPE>> Q
-                        = _block_vector_solve( B, U );
-                    Matrix<ELEMENTTYPE> vTq = blankcell;
-                    Matrix<ELEMENTTYPE> vTy = blankcell;
-                    for (size_t i = 0; i < m; ++i) {
-                        vTq += V[ i ] * Q[ i ];
-                        vTy += V[ i ] * Y[ i ];
-                    }
-                    vTq                      += eye;
-                    // ivTq.invert();
-                    Matrix<ELEMENTTYPE> QVTY  = blankcell;
-                    Vector<ELEMENTTYPE> X     = b;
+                        = _solve_factored( _B_sub, _B_inv, _B_cprime, D );
+
+                    Vector<ELEMENTTYPE> X = b;
                     X.zero();
-                    for (size_t i = 0; i < m; ++i) {
-                        QVTY.zero();
-                        for (size_t j = 0; j < m; ++j) {
-                            QVTY += Q[ i ] * V[ j ] * Y[ j ];
+
+                    if (!_use_sherman_morrison) {
+                        for (size_t i = 0; i < m; ++i) {
+                            for (size_t k = 0; k < n; ++k) {
+                                X.set( i * n + k, Y[ i ].get( k, k ) );
+                            }
                         }
+                        return X;
+                    }
+
+                    // Sherman-Morrison update in O(m * n):
+                    // vTy = V^T Y = Y[0] + V_last * Y[m-1]
+                    // scale = (I + V^T Q)^{-1} (V^T Y)
+                    // X[i] = Y[i] - Q[i] * scale
+                    Matrix<ELEMENTTYPE> vTy = Y.front() + _V_last * Y.back();
+                    Matrix<ELEMENTTYPE> sm_scale = _vTq_inv * vTy;
+
+                    for (size_t i = 0; i < m; ++i) {
                         for (size_t k = 0; k < n; ++k) {
                             X.set( i * n + k,
                                    Y[ i ].get( k, k )
-                                       - QVTY.get( k, k ) / vTq.get( k, k ) );
+                                       - _Q[ i ].get( k, k )
+                                             * sm_scale.get( k, k ) );
                         }
                     }
                     return X;
@@ -227,19 +342,32 @@ namespace NCPA {
                         return solve( *b.get_column( 0 ) );
                     } else if (b.is_row_matrix()) {
                         return solve( *b.get_row( 0 ) );
-                    } else {
-                        throw std::logic_error(
-                            "solve(): input Matrix is neither a column "
-                            "matrix nor a row matrix!" );
                     }
+                    throw std::logic_error(
+                        "solve(): input Matrix is neither a column matrix nor "
+                        "a row matrix!" );
                 }
 
             private:
                 matrix_t _blocktype = matrix_t::INVALID;
                 std::unique_ptr<BlockMatrix<ELEMENTTYPE>> _mat;
+                std::vector<Matrix<ELEMENTTYPE>> _B_sub;
+                std::vector<Matrix<ELEMENTTYPE>> _B_inv;
+                std::vector<Matrix<ELEMENTTYPE>> _B_cprime;
+                Matrix<ELEMENTTYPE> _V_last;
+                std::vector<Matrix<ELEMENTTYPE>> _Q;
+                Matrix<ELEMENTTYPE> _vTq_inv;
+                bool _use_sherman_morrison = false;
 
-                void _check_block_is_diagonal(
-                    const BlockMatrix<ELEMENTTYPE>& mat, size_t r, size_t c ) {
+                static Matrix<ELEMENTTYPE> _make_diag( size_t n ) {
+                    Matrix<ELEMENTTYPE> m(
+                        std::make_unique<band_diagonal_matrix<ELEMENTTYPE>>(
+                            n, n ) );
+                    return m;
+                }
+
+                static void _check_block_is_diagonal(
+                    const block_matrix<ELEMENTTYPE>& mat, size_t r, size_t c ) {
                     if (!mat.get_block( r, c ).is_diagonal()) {
                         std::ostringstream oss;
                         oss << "Block [ " << r << ", " << c
@@ -248,46 +376,50 @@ namespace NCPA {
                     }
                 }
 
-                std::vector<Matrix<ELEMENTTYPE>> _block_vector_solve(
+                static void _factor_block_tridiagonal(
                     const BlockMatrix<ELEMENTTYPE>& A,
-                    const std::vector<Matrix<ELEMENTTYPE>>& D ) const {
-                    if (!( A.is_square()
-                           && A.block_rows() == A.block_columns() )) {
-                        throw std::invalid_argument(
-                            "Matrix must be square and block square!" );
+                    std::vector<Matrix<ELEMENTTYPE>>& B_sub,
+                    std::vector<Matrix<ELEMENTTYPE>>& B_inv,
+                    std::vector<Matrix<ELEMENTTYPE>>& B_cprime ) {
+                    const size_t m = A.block_rows();
+                    B_sub.resize( m > 1 ? m - 1 : 0 );
+                    B_inv.resize( m );
+                    B_cprime.resize( m > 1 ? m - 1 : 0 );
+
+                    B_inv[ 0 ] = A.get_block( 0, 0 ).inverse();
+                    if (m > 1) {
+                        B_cprime[ 0 ] = B_inv[ 0 ] * A.get_block( 0, 1 );
+                        for (size_t i = 1; i < m; ++i) {
+                            B_sub[ i - 1 ] = A.get_block( i, i - 1 );
+                            B_inv[ i ] = ( A.get_block( i, i )
+                                           - B_sub[ i - 1 ] * B_cprime[ i - 1 ] )
+                                             .inverse();
+                            if (i + 1 < m) {
+                                B_cprime[ i ]
+                                    = B_inv[ i ] * A.get_block( i, i + 1 );
+                            }
+                        }
                     }
-                    if (A.block_rows() != D.size()) {
-                        throw std::invalid_argument(
-                            "Matrix-vector size mismatch" );
+                }
+
+                static std::vector<Matrix<ELEMENTTYPE>> _solve_factored(
+                    const std::vector<Matrix<ELEMENTTYPE>>& B_sub,
+                    const std::vector<Matrix<ELEMENTTYPE>>& B_inv,
+                    const std::vector<Matrix<ELEMENTTYPE>>& B_cprime,
+                    const std::vector<Matrix<ELEMENTTYPE>>& D ) {
+                    const size_t m = D.size();
+                    std::vector<Matrix<ELEMENTTYPE>> Dprime( m );
+                    Dprime[ 0 ] = B_inv[ 0 ] * D[ 0 ];
+                    for (size_t i = 1; i < m; ++i) {
+                        Dprime[ i ] = B_inv[ i ]
+                                    * ( D[ i ]
+                                        - B_sub[ i - 1 ] * Dprime[ i - 1 ] );
                     }
-                    size_t m = D.size();
-                    std::vector<Matrix<ELEMENTTYPE>> Cprime( m - 1 ),
-                        Dprime( m );
-                    Matrix<ELEMENTTYPE> A00inv = A.get_block( 0, 0 ).inverse();
-                    Cprime[ 0 ]                = A.get_block( 0, 1 ) * A00inv;
-                    Dprime[ 0 ]                = D.at( 0 ) * A00inv;
-                    int i;
-                    Matrix<ELEMENTTYPE> idenom
-                        = ( A.get_block( 1, 1 )
-                            - A.get_block( 1, 0 ) * Cprime[ 0 ] )
-                              .inverse();
-                    for (i = 1; i < m - 1; ++i) {
-                        Cprime[ i ] = idenom * A.get_block( i, i + 1 );
-                        Dprime[ i ]
-                            = idenom
-                            * ( D[ i ]
-                                - A.get_block( i, i - 1 ) * Dprime[ i - 1 ] );
-                        idenom = ( A.get_block( i + 1, i + 1 )
-                                   - A.get_block( i + 1, i ) * Cprime[ i ] )
-                                     .inverse();
-                    }
-                    i = m - 1;
                     std::vector<Matrix<ELEMENTTYPE>> X( m );
-                    X[ i ] = idenom
-                           * ( D[ i ]
-                               - A.get_block( i, i - 1 ) * Dprime[ i - 1 ] );
-                    for (i = m - 2; i >= 0; --i) {
-                        X[ i ] = Dprime[ i ] - Cprime[ i ] * X[ i + 1 ];
+                    X[ m - 1 ] = Dprime[ m - 1 ];
+                    for (size_t ii = m - 1; ii > 0; --ii) {
+                        const size_t i = ii - 1;
+                        X[ i ] = Dprime[ i ] - B_cprime[ i ] * X[ i + 1 ];
                     }
                     return X;
                 }

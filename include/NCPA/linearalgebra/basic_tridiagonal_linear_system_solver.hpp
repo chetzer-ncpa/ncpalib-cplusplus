@@ -1,5 +1,11 @@
 #pragma once
 
+/**
+ * @file basic_tridiagonal_linear_system_solver.hpp
+ * @brief \f$O(N)\f$ Thomas-algorithm solver for tridiagonal linear systems
+ *        with cached factorization across multiple right-hand sides.
+ */
+
 #include "NCPA/arrays.hpp"
 #include "NCPA/linearalgebra/abstract_linear_system_solver.hpp"
 #include "NCPA/linearalgebra/declarations.hpp"
@@ -10,12 +16,9 @@
 #include "NCPA/types.hpp"
 
 #include <cmath>
-#include <complex>
-#include <cstring>
-#include <initializer_list>
-#include <map>
 #include <memory>
 #include <sstream>
+#include <stdexcept>
 #include <vector>
 
 namespace NCPA {
@@ -27,65 +30,77 @@ namespace NCPA {
                   basic_tridiagonal_linear_system_solver<ELEMENTTYPE>,
                   abstract_linear_system_solver<ELEMENTTYPE>> {
             public:
-                basic_tridiagonal_linear_system_solver() {}
+                basic_tridiagonal_linear_system_solver() = default;
 
-                // copy constructor
                 basic_tridiagonal_linear_system_solver(
                     const basic_tridiagonal_linear_system_solver<ELEMENTTYPE>&
-                        other ) : Cloneable<
-                  basic_tridiagonal_linear_system_solver<ELEMENTTYPE>,
-                  abstract_linear_system_solver<ELEMENTTYPE>>( other ) {
-                    _mat = other._mat->clone();
+                        other ) :
+                    Cloneable<
+                        basic_tridiagonal_linear_system_solver<ELEMENTTYPE>,
+                        abstract_linear_system_solver<ELEMENTTYPE>>( other ),
+                    _upper { other._upper },
+                    _vec { other._vec },
+                    _mult { other._mult } {
+                    if (other._mat) {
+                        _mat = other._mat->clone();
+                    }
                 }
 
-                /**
-                 * Move constructor.
-                 * @param source The vector to assimilate.
-                 */
                 basic_tridiagonal_linear_system_solver(
                     basic_tridiagonal_linear_system_solver<ELEMENTTYPE>&&
                         source ) noexcept {
                     swap( *this, source );
                 }
 
-                virtual ~basic_tridiagonal_linear_system_solver() {}
+                virtual ~basic_tridiagonal_linear_system_solver() = default;
 
                 friend void swap(
                     basic_tridiagonal_linear_system_solver<ELEMENTTYPE>& a,
                     basic_tridiagonal_linear_system_solver<ELEMENTTYPE>&
                         b ) noexcept {
                     using std::swap;
-                    swap( static_cast<Cloneable<
-                  basic_tridiagonal_linear_system_solver<ELEMENTTYPE>,
-                  abstract_linear_system_solver<ELEMENTTYPE>>&>( a ),
-                          static_cast<Cloneable<
-                  basic_tridiagonal_linear_system_solver<ELEMENTTYPE>,
-                  abstract_linear_system_solver<ELEMENTTYPE>>&>( b ) );
+                    swap(
+                        static_cast<Cloneable<
+                            basic_tridiagonal_linear_system_solver<ELEMENTTYPE>,
+                            abstract_linear_system_solver<ELEMENTTYPE>>&>( a ),
+                        static_cast<Cloneable<
+                            basic_tridiagonal_linear_system_solver<ELEMENTTYPE>,
+                            abstract_linear_system_solver<ELEMENTTYPE>>&>(
+                            b ) );
                     swap( a._mat, b._mat );
+                    swap( a._upper, b._upper );
+                    swap( a._vec, b._vec );
+                    swap( a._mult, b._mult );
                 }
 
-                /**
-                 * Assignment operator.
-                 * @param other The vector to assign to this.
-                 */
                 basic_tridiagonal_linear_system_solver<ELEMENTTYPE>& operator=(
                     basic_tridiagonal_linear_system_solver<ELEMENTTYPE>
-                        other ) {
+                        other ) noexcept {
                     swap( *this, other );
                     return *this;
+                }
+
+                virtual bool ready() const override {
+                    return static_cast<bool>( _mat ) && !_vec.empty();
                 }
 
                 virtual abstract_linear_system_solver<ELEMENTTYPE>& clear()
                     override {
                     _mat.reset();
-                    // _lu.reset();
-                    return *static_cast<
-                        abstract_linear_system_solver<ELEMENTTYPE> *>( this );
+                    _upper.clear();
+                    _vec.clear();
+                    _mult.clear();
+                    return *this;
                 }
 
                 virtual abstract_linear_system_solver<ELEMENTTYPE>&
                     set_system_matrix( const Matrix<ELEMENTTYPE>& M,
                                        bool check = true ) override {
+                    if (!M || M.is_empty()) {
+                        throw std::invalid_argument(
+                            "basic_tridiagonal_linear_system_solver: System "
+                            "matrix is empty or uninitialized!" );
+                    }
                     if (check) {
                         if (!M.is_square()) {
                             throw std::logic_error(
@@ -96,74 +111,84 @@ namespace NCPA {
                                 "System matrix must be tridiagonal!" );
                         }
                     }
-                    // NCPA_DEBUG << "Cloning into tridiagonal solver..." <<
-                    // std::endl;
-                    _mat = M.clone();
-                    return *static_cast<
-                        abstract_linear_system_solver<ELEMENTTYPE> *>( this );
+
+                    const size_t L = M.rows();
+                    std::vector<ELEMENTTYPE> diag
+                        = M.get_diagonal( 0 )->as_std();
+                    std::vector<ELEMENTTYPE> vec( L );
+                    std::vector<ELEMENTTYPE> mult;
+                    std::vector<ELEMENTTYPE> upper;
+
+                    if (NCPA::constants::is_zero( diag[ 0 ] )) {
+                        throw std::range_error(
+                            "First diagonal element is zero." );
+                    }
+                    vec[ 0 ] = diag[ 0 ];
+
+                    if (L > 1) {
+                        std::vector<ELEMENTTYPE> lower
+                            = M.get_diagonal( -1 )->as_std();
+                        upper = M.get_diagonal( 1 )->as_std();
+                        mult.resize( L - 1 );
+                        for (size_t i = 1; i < L; ++i) {
+                            mult[ i - 1 ] = lower[ i - 1 ] / vec[ i - 1 ];
+                            vec[ i ] = diag[ i ] - upper[ i - 1 ] * mult[ i - 1 ];
+                            if (NCPA::constants::is_zero( vec[ i ] )) {
+                                throw std::invalid_argument(
+                                    "Matrix needs to be pivoted or is "
+                                    "singular" );
+                            }
+                        }
+                    }
+
+                    _mat   = M.clone();
+                    _upper = std::move( upper );
+                    _vec   = std::move( vec );
+                    _mult  = std::move( mult );
+                    return *this;
                 }
 
                 virtual NCPA::linear::Vector<ELEMENTTYPE> solve(
                     const NCPA::linear::Vector<ELEMENTTYPE>& b ) override {
-                    size_t N = b.size();
-                    if (N != _mat->rows()) {
+                    if (!this->ready()) {
+                        throw std::logic_error(
+                            "basic_tridiagonal_linear_system_solver: System "
+                            "matrix has not been set!" );
+                    }
+                    const size_t L = _vec.size();
+                    if (b.size() != L) {
                         std::ostringstream oss;
-                        oss << "solver: size mismatch between system "
-                               "matrix "
+                        oss << "solver: size mismatch between system matrix "
                                "size ["
                             << _mat->rows() << "x" << _mat->columns()
                             << "] and input vector size " << b.size();
                         throw std::logic_error( oss.str() );
                     }
-                    // ELEMENTTYPE cup, pot;
-                    ELEMENTTYPE tmpval;
-                    std::vector<ELEMENTTYPE> diag
-                        = _mat->get_diagonal()->as_std(),
-                        lower = _mat->get_diagonal( -1 )->as_std(),
-                        upper = _mat->get_diagonal( 1 )->as_std();
 
-                    size_t L = diag.size();
-                    if (b.size() != L) {
-                        throw std::logic_error(
-                            "Matrix diagonal and RHS vector are not the "
-                            "same size!" );
-                    }
-                    if (b.size() != L) {
-                        throw std::logic_error(
-                            "Matrix diagonal and solution vector are not "
-                            "the same size!" );
-                    }
-                    std::vector<ELEMENTTYPE> vec( L );
-                    NCPA::linear::Vector<ELEMENTTYPE> x = b;
-                    x.resize( N ).zero();
-                    int i;
+                    Vector<ELEMENTTYPE> x = b;
+                    x.resize( L ).zero();
+                    std::vector<ELEMENTTYPE> xv( L );
 
-                    if (NCPA::math::is_zero<ELEMENTTYPE>( diag[ 0 ] )) {
-                        throw std::range_error(
-                            "First diagonal element is zero." );
-                    }
-                    // cup      = diag[ 0 ];
-                    // vec[ 0 ] = cup;
-                    vec[ 0 ] = diag[ 0 ];
-                    x.set( 0, b[ 0 ] );
-                    for (i = 1; i < L; i++) {
-                        tmpval = lower[ i - 1 ] / vec[ i - 1 ];
-                        x.set( i, b[ i ] - ( x.get( i - 1 ) * tmpval ) );
-                        // cup = diag[ i ] - ( upper[ i - 1 ] * pot );
-                        vec[ i ] = diag[ i ] - ( upper[ i - 1 ] * tmpval );
-                        if (NCPA::math::is_zero<ELEMENTTYPE>( vec[ i ] )) {
-                            throw std::invalid_argument(
-                                "Matrix needs to be pivoted" );
-                        }
-                        // vec[ i ] = cup;
+                    if (L == 1) {
+                        xv[ 0 ] = b.get( 0 ) / _vec[ 0 ];
+                        x.set( xv );
+                        return x;
                     }
 
-                    x.set( L - 1, x.get( L - 1 ) / vec[ L - 1 ] );
-                    for (i = L - 2; i >= 0; i--) {
-                        x.set( i,
-                               ( x.get( i ) - ( upper[ i ] * x.get( i + 1 ) ) )
-                                   / vec[ i ] );
+                    // Forward sweep using cached multipliers
+                    xv[ 0 ] = b.get( 0 );
+                    for (size_t i = 1; i < L; ++i) {
+                        xv[ i ] = b.get( i ) - _mult[ i - 1 ] * xv[ i - 1 ];
                     }
+
+                    // Back substitution using cached pivots
+                    xv[ L - 1 ] /= _vec[ L - 1 ];
+                    for (size_t ii = L - 1; ii > 0; --ii) {
+                        const size_t i = ii - 1;
+                        xv[ i ]
+                            = ( xv[ i ] - _upper[ i ] * xv[ i + 1 ] ) / _vec[ i ];
+                    }
+                    x.set( xv );
                     return x;
                 }
 
@@ -173,15 +198,17 @@ namespace NCPA {
                         return solve( *b.get_column( 0 ) );
                     } else if (b.is_row_matrix()) {
                         return solve( *b.get_row( 0 ) );
-                    } else {
-                        throw std::logic_error(
-                            "solve(): input Matrix is neither a column "
-                            "matrix nor a row matrix!" );
                     }
+                    throw std::logic_error(
+                        "solve(): input Matrix is neither a column matrix nor "
+                        "a row matrix!" );
                 }
 
             private:
                 std::unique_ptr<NCPA::linear::Matrix<ELEMENTTYPE>> _mat;
+                std::vector<ELEMENTTYPE> _upper;
+                std::vector<ELEMENTTYPE> _vec;
+                std::vector<ELEMENTTYPE> _mult;
         };
     }  // namespace linear
 }  // namespace NCPA

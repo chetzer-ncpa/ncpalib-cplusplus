@@ -1,5 +1,11 @@
 #pragma once
 
+/**
+ * @file block_tridiagonal_linear_system_solver.hpp
+ * @brief Block Thomas algorithm solver for block-tridiagonal linear systems
+ *        with cached Schur-complement inverses.
+ */
+
 #include "NCPA/arrays.hpp"
 #include "NCPA/linearalgebra/abstract_linear_system_solver.hpp"
 #include "NCPA/linearalgebra/BlockMatrix.hpp"
@@ -10,13 +16,9 @@
 #include "NCPA/math.hpp"
 #include "NCPA/types.hpp"
 
-#include <cmath>
-#include <complex>
-#include <cstring>
-#include <initializer_list>
-#include <map>
 #include <memory>
 #include <sstream>
+#include <stdexcept>
 #include <vector>
 
 namespace NCPA {
@@ -30,77 +32,81 @@ namespace NCPA {
                 friend class block_outrigger_linear_system_solver<ELEMENTTYPE>;
 
             public:
-                block_tridiagonal_linear_system_solver() {}
+                block_tridiagonal_linear_system_solver() = default;
 
-                block_tridiagonal_linear_system_solver( matrix_t blocktype ) {
-                    _blocktype = blocktype;
+                explicit block_tridiagonal_linear_system_solver(
+                    matrix_t blocktype ) :
+                    _blocktype { blocktype } {
                     this->init();
                 }
 
-                // copy constructor
                 block_tridiagonal_linear_system_solver(
                     const block_tridiagonal_linear_system_solver<ELEMENTTYPE>&
                         other ) :
                     Cloneable<
-                  block_tridiagonal_linear_system_solver<ELEMENTTYPE>,
-                  abstract_linear_system_solver<ELEMENTTYPE>>( other ) {
-                    _mat->copy( *other._mat );
-                    // _lu  = other._lu;
+                        block_tridiagonal_linear_system_solver<ELEMENTTYPE>,
+                        abstract_linear_system_solver<ELEMENTTYPE>>( other ),
+                    _blocktype { other._blocktype },
+                    _B_inv { other._B_inv },
+                    _C_prime { other._C_prime } {
+                    if (other._mat) {
+                        _mat = std::make_unique<BlockMatrix<ELEMENTTYPE>>(
+                            *other._mat );
+                    }
                 }
 
-                /**
-                 * Move constructor.
-                 * @param source The solver to assimilate.
-                 */
                 block_tridiagonal_linear_system_solver(
                     block_tridiagonal_linear_system_solver<ELEMENTTYPE>&&
                         source ) noexcept {
                     swap( *this, source );
                 }
 
-                virtual ~block_tridiagonal_linear_system_solver() {}
+                virtual ~block_tridiagonal_linear_system_solver() = default;
 
                 friend void swap(
                     block_tridiagonal_linear_system_solver<ELEMENTTYPE>& a,
                     block_tridiagonal_linear_system_solver<ELEMENTTYPE>&
                         b ) noexcept {
                     using std::swap;
-                    ::swap( static_cast<Cloneable<
-                  block_tridiagonal_linear_system_solver<ELEMENTTYPE>,
-                  abstract_linear_system_solver<ELEMENTTYPE>>&>( a ),
-                            static_cast<Cloneable<
-                  block_tridiagonal_linear_system_solver<ELEMENTTYPE>,
-                  abstract_linear_system_solver<ELEMENTTYPE>>&>( b ) );
+                    swap(
+                        static_cast<Cloneable<
+                            block_tridiagonal_linear_system_solver<ELEMENTTYPE>,
+                            abstract_linear_system_solver<ELEMENTTYPE>>&>( a ),
+                        static_cast<Cloneable<
+                            block_tridiagonal_linear_system_solver<ELEMENTTYPE>,
+                            abstract_linear_system_solver<ELEMENTTYPE>>&>(
+                            b ) );
+                    swap( a._blocktype, b._blocktype );
                     swap( a._mat, b._mat );
+                    swap( a._B_inv, b._B_inv );
+                    swap( a._C_prime, b._C_prime );
                 }
 
-                /**
-                 * Assignment operator.
-                 * @param other The vector to assign to this.
-                 */
                 block_tridiagonal_linear_system_solver<ELEMENTTYPE>& operator=(
                     block_tridiagonal_linear_system_solver<ELEMENTTYPE>
-                        other ) {
+                        other ) noexcept {
                     swap( *this, other );
                     return *this;
+                }
+
+                virtual bool ready() const override {
+                    return static_cast<bool>( _mat ) && !_B_inv.empty();
                 }
 
                 virtual block_tridiagonal_linear_system_solver<ELEMENTTYPE>&
                     clear() override {
                     _mat.reset();
+                    _B_inv.clear();
+                    _C_prime.clear();
                     this->init();
-                    // _lu.reset();
                     return *this;
-                    // return *static_cast<
-                    //     abstract_linear_system_solver<ELEMENTTYPE> *>( this
-                    //     );
                 }
 
                 virtual block_tridiagonal_linear_system_solver<ELEMENTTYPE>&
                     init() {
                     if (_blocktype != matrix_t::INVALID) {
-                        _mat = std::unique_ptr<BlockMatrix<ELEMENTTYPE>>(
-                            new BlockMatrix<ELEMENTTYPE>( _blocktype ) );
+                        _mat = std::make_unique<BlockMatrix<ELEMENTTYPE>>(
+                            _blocktype );
                     }
                     return *this;
                 }
@@ -108,93 +114,119 @@ namespace NCPA {
                 virtual block_tridiagonal_linear_system_solver<ELEMENTTYPE>&
                     set_system_matrix( const Matrix<ELEMENTTYPE>& M,
                                        bool check = true ) override {
-                    if (auto BM
-                        = dynamic_cast<const BlockMatrix<ELEMENTTYPE>&>( M )) {
-                        if (check && !BM.is_square()) {
-                            throw std::logic_error(
-                                "System matrix must be square!" );
-                        }
-                        if (check && !BM.is_block_tridiagonal()) {
-                            throw std::logic_error(
-                                "System matrix must be block tridiagonal!" );
-                        }
-
-                        _mat = std::unique_ptr<BlockMatrix<ELEMENTTYPE>>(
-                            new BlockMatrix<ELEMENTTYPE>( BM ) );
-
-                        // return *static_cast<
-                        //     abstract_linear_system_solver<ELEMENTTYPE> *>(
-                        //     this );
-                    } else {
+                    const auto *bm_ptr
+                        = dynamic_cast<const block_matrix<ELEMENTTYPE> *>(
+                            M.internal() );
+                    if (!bm_ptr) {
                         throw std::logic_error(
                             "Block tridiagonal solver only works for block "
                             "matrices" );
                     }
+                    if (bm_ptr->is_empty()) {
+                        throw std::invalid_argument(
+                            "System block matrix is empty!" );
+                    }
+                    if (check) {
+                        if (!bm_ptr->is_square()) {
+                            throw std::logic_error(
+                                "System matrix must be square!" );
+                        }
+                        if (bm_ptr->block_rows() != bm_ptr->block_columns()
+                            || bm_ptr->rows_per_block()
+                                   != bm_ptr->columns_per_block()) {
+                            throw std::logic_error(
+                                "System matrix must be block-square with "
+                                "square blocks!" );
+                        }
+                        if (!bm_ptr->is_block_tridiagonal()) {
+                            throw std::logic_error(
+                                "System matrix must be block tridiagonal!" );
+                        }
+                    }
+
+                    auto new_mat
+                        = std::make_unique<BlockMatrix<ELEMENTTYPE>>( *bm_ptr );
+                    const size_t nblocks = new_mat->block_rows();
+
+                    // Precompute block Thomas Schur-complement inverses once
+                    std::vector<Matrix<ELEMENTTYPE>> B_inv( nblocks );
+                    std::vector<Matrix<ELEMENTTYPE>> C_prime(
+                        nblocks > 1 ? nblocks - 1 : 0 );
+
+                    B_inv[ 0 ] = new_mat->get_block( 0, 0 ).inverse();
+                    if (nblocks > 1) {
+                        C_prime[ 0 ] = B_inv[ 0 ] * new_mat->get_block( 0, 1 );
+                        for (size_t i = 1; i < nblocks; ++i) {
+                            const Matrix<ELEMENTTYPE>& Ai
+                                = new_mat->get_block( i, i - 1 );
+                            const Matrix<ELEMENTTYPE>& Bi
+                                = new_mat->get_block( i, i );
+                            B_inv[ i ] = ( Bi - Ai * C_prime[ i - 1 ] )
+                                             .inverse();
+                            if (i + 1 < nblocks) {
+                                C_prime[ i ]
+                                    = B_inv[ i ]
+                                    * new_mat->get_block( i, i + 1 );
+                            }
+                        }
+                    }
+
+                    _blocktype = new_mat->block_type();
+                    _mat       = std::move( new_mat );
+                    _B_inv     = std::move( B_inv );
+                    _C_prime   = std::move( C_prime );
                     return *this;
                 }
 
                 virtual NCPA::linear::Vector<ELEMENTTYPE> solve(
                     const NCPA::linear::Vector<ELEMENTTYPE>& b ) override {
-                    size_t N = b.size();
+                    if (!this->ready()) {
+                        throw std::logic_error(
+                            "block_tridiagonal_linear_system_solver: System "
+                            "matrix has not been set!" );
+                    }
+                    const size_t N = b.size();
                     if (N != _mat->rows()) {
                         std::ostringstream oss;
-                        oss << "solver: size mismatch between system "
-                               "matrix "
+                        oss << "solver: size mismatch between system matrix "
                                "size ["
                             << _mat->rows() << "x" << _mat->columns()
                             << "] and input vector size " << b.size();
                         throw std::logic_error( oss.str() );
                     }
 
-                    Vector<ELEMENTTYPE> x = b;
-                    x.zero();
-                    size_t blocksize = _mat->rows_per_block();
-                    size_t nblocks   = _mat->block_rows();
+                    const size_t blocksize = _mat->rows_per_block();
+                    const size_t nblocks   = _mat->block_rows();
 
-                    // hold the modified versions of b and C
+                    if (nblocks == 1) {
+                        return _B_inv[ 0 ] * b;
+                    }
+
+                    // Forward block sweep using cached B_inv
                     std::vector<Vector<ELEMENTTYPE>> Riss( nblocks );
-                    std::vector<Matrix<ELEMENTTYPE>> Cis( nblocks );
-                    Vector<ELEMENTTYPE> *Ris;
-                    Matrix<ELEMENTTYPE> Bi_inv
-                        = _mat->get_block( 0, 0 ).inverse();
-                    Matrix<ELEMENTTYPE> Ci = _mat->get_block( 0, 1 );
-                    Cis[ 0 ]               = Bi_inv * Ci;
-                    Vector<ELEMENTTYPE> Ris0
-                        = Bi_inv * b.subvector( 0, blocksize );
-
+                    Riss[ 0 ] = _B_inv[ 0 ] * b.subvector( 0, blocksize );
                     for (size_t i = 1; i < nblocks; ++i) {
                         const Matrix<ELEMENTTYPE>& Ai
                             = _mat->get_block( i, i - 1 );
-                        const Matrix<ELEMENTTYPE>& Bi
-                            = _mat->get_block( i, i );
-                        Bi_inv = ( Bi - Ai * Cis[ i - 1 ] ).inverse();
-                        if (i < nblocks - 1) {
-                            const Matrix<ELEMENTTYPE>& Ci
-                                = _mat->get_block( i, i + 1 );
-                            Cis[ i ] = Bi_inv * Ci;
-                        }
                         Vector<ELEMENTTYPE> Ri
                             = b.subvector( i * blocksize, blocksize );
-                        if (i == 1) {
-                            Ris = &Ris0;
-                        } else {
-                            Ris = &( Riss.at( i - 1 ) );
-                        }
-                        Riss[ i ] = Bi_inv * ( Ri - ( Ai * ( *Ris ) ) );
+                        Riss[ i ]
+                            = _B_inv[ i ] * ( Ri - ( Ai * Riss[ i - 1 ] ) );
                     }
 
-                    x.splice( Riss.back(), ( nblocks - 1 ) * blocksize,
-                              blocksize );
-                    Vector<ELEMENTTYPE> xsub;
-                    for (size_t i = nblocks - 2; i >= 1; --i) {
-                        xsub = x.subvector( ( i + 1 ) * blocksize, blocksize );
-                        Vector<ELEMENTTYPE> xseg
-                            = Riss.at( i ) - ( Cis.at( i ) * xsub );
-                        x.splice( xseg, i * blocksize, blocksize );
-                    }
+                    // Back substitution using cached C_prime
+                    Vector<ELEMENTTYPE> x = b;
+                    x.zero();
+                    Vector<ELEMENTTYPE> x_next = Riss.back();
+                    x.splice( x_next, ( nblocks - 1 ) * blocksize, blocksize );
 
-                    xsub = x.subvector( blocksize, blocksize );
-                    x.splice( Ris0 - ( Cis.at( 0 ) * xsub ), 0, blocksize );
+                    for (size_t ii = nblocks - 1; ii > 0; --ii) {
+                        const size_t i = ii - 1;
+                        Vector<ELEMENTTYPE> x_cur
+                            = Riss[ i ] - ( _C_prime[ i ] * x_next );
+                        x.splice( x_cur, i * blocksize, blocksize );
+                        x_next = std::move( x_cur );
+                    }
                     return x;
                 }
 
@@ -204,11 +236,10 @@ namespace NCPA {
                         return solve( *b.get_column( 0 ) );
                     } else if (b.is_row_matrix()) {
                         return solve( *b.get_row( 0 ) );
-                    } else {
-                        throw std::logic_error(
-                            "solve(): input Matrix is neither a column "
-                            "matrix nor a row matrix!" );
                     }
+                    throw std::logic_error(
+                        "solve(): input Matrix is neither a column matrix nor "
+                        "a row matrix!" );
                 }
 
             protected:
@@ -217,6 +248,8 @@ namespace NCPA {
             private:
                 matrix_t _blocktype = matrix_t::INVALID;
                 std::unique_ptr<BlockMatrix<ELEMENTTYPE>> _mat;
+                std::vector<Matrix<ELEMENTTYPE>> _B_inv;
+                std::vector<Matrix<ELEMENTTYPE>> _C_prime;
         };
     }  // namespace linear
 }  // namespace NCPA

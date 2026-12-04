@@ -5,18 +5,23 @@
 #include "NCPA/linearalgebra/abstract_vector.hpp"
 #include "NCPA/linearalgebra/declarations.hpp"
 #include "NCPA/linearalgebra/defines.hpp"
+#include "NCPA/linearalgebra/dense_vector.hpp"
 #include "NCPA/linearalgebra/sparse_vector.hpp"
 #include "NCPA/logging.hpp"
 #include "NCPA/math.hpp"
 #include "NCPA/types.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <complex>
+#include <cstddef>
 #include <cstring>
 #include <initializer_list>
 #include <map>
 #include <memory>
+#include <numeric>
 #include <sstream>
+#include <stdexcept>
 #include <vector>
 
 namespace NCPA {
@@ -36,6 +41,8 @@ namespace NCPA {
                 using abstract_matrix<ELEMENTTYPE>::set_row;
                 using abstract_matrix<ELEMENTTYPE>::set_column;
                 using abstract_matrix<ELEMENTTYPE>::set_diagonal;
+                using abstract_matrix<ELEMENTTYPE>::identity;
+
                 friend class BandDiagonalLUDecomposition<ELEMENTTYPE>;
                 friend class basic_band_diagonal_linear_system_solver<
                     ELEMENTTYPE>;
@@ -58,12 +65,12 @@ namespace NCPA {
 
                 band_diagonal_matrix(
                     const band_diagonal_matrix<ELEMENTTYPE>& other ) :
-                    band_diagonal_matrix<ELEMENTTYPE>( other.rows(),
-                                                       other.columns() ) {
-                    _n_lower  = other._n_lower;
-                    _n_upper  = other._n_upper;
-                    _contents = other._contents;
-                }
+                    abstract_matrix<ELEMENTTYPE>( other ),
+                    _nrows { other._nrows },
+                    _ncols { other._ncols },
+                    _n_lower { other._n_lower },
+                    _n_upper { other._n_upper },
+                    _contents { other._contents } {}
 
                 band_diagonal_matrix(
                     const abstract_matrix<ELEMENTTYPE>& other ) :
@@ -77,8 +84,7 @@ namespace NCPA {
                     swap( *this, source );
                 }
 
-                // constructors, destructors, copying, and assignment
-                virtual ~band_diagonal_matrix() {}
+                virtual ~band_diagonal_matrix() = default;
 
                 friend void swap(
                     band_diagonal_matrix<ELEMENTTYPE>& a,
@@ -94,147 +100,74 @@ namespace NCPA {
                 }
 
                 band_diagonal_matrix<ELEMENTTYPE>& operator=(
-                    band_diagonal_matrix<ELEMENTTYPE> other ) {
+                    band_diagonal_matrix<ELEMENTTYPE> other ) noexcept {
                     swap( *this, other );
                     return *this;
                 }
 
                 virtual band_diagonal_matrix<ELEMENTTYPE>& add(
                     const abstract_matrix<ELEMENTTYPE>& babs,
-                    ELEMENTTYPE modifier = 1.0 ) override {
-                    if (!is_this_subclass( babs )) {
+                    ELEMENTTYPE modifier = NCPA::math::one<ELEMENTTYPE>() )
+                    override {
+                    const band_diagonal_matrix<ELEMENTTYPE> *b
+                        = downcast( &babs );
+                    if (!b) {
                         return dynamic_cast<
                             band_diagonal_matrix<ELEMENTTYPE>&>(
                             abstract_matrix<ELEMENTTYPE>::add( babs,
                                                                modifier ) );
                     }
-                    const band_diagonal_matrix<ELEMENTTYPE> *b
-                        = downcast( &babs );
 
                     this->check_size( *b );
-                    int sum_n_lower
-                        = (int)std::max( this->_n_lower, b->_n_lower );
-                    int sum_n_upper
-                        = (int)std::max( this->_n_upper, b->_n_upper );
-                    if (_n_lower < sum_n_lower) {
-                        this->_add_subdiagonal( sum_n_lower - _n_lower );
+                    const size_t b_lbw = b->lower_bandwidth();
+                    const size_t b_ubw = b->upper_bandwidth();
+                    if (_n_lower < b_lbw) {
+                        this->_add_subdiagonal( b_lbw - _n_lower );
                     }
-                    if (_n_upper < sum_n_upper) {
-                        this->_add_superdiagonal( sum_n_upper - _n_upper );
+                    if (_n_upper < b_ubw) {
+                        this->_add_superdiagonal( b_ubw - _n_upper );
                     }
-                    for (int i = -sum_n_lower; i <= sum_n_upper; ++i) {
-                        if (b->has_diagonal( i )) {
-                            int i1 = 0, i2 = 0;
-                            if (!this->diag2internal( i, i1 )) {
-                                throw std::logic_error(
-                                    "Diagonal index mismatch in first "
-                                    "matrix" );
-                            }
-                            if (!b->diag2internal( i, i2 )) {
-                                throw std::logic_error(
-                                    "Diagonal index mismatch in second "
-                                    "matrix" );
-                            }
-                            if (this->internal( i1 ).empty()) {
-                                this->internal( i1 )
-                                    = NCPA::arrays::scale_vector(
-                                        b->contents().at( i2 ), modifier );
-                            } else {
-                                this->internal( i1 )
-                                    = NCPA::arrays::add_vectors(
-                                        this->internal( i1 ),
-                                        NCPA::arrays::scale_vector(
-                                            b->contents().at( i2 ),
-                                            modifier ) );
-                            }
+                    const int min_d = -static_cast<int>( b_lbw );
+                    const int max_d = static_cast<int>( b_ubw );
+                    for (int d = min_d; d <= max_d; ++d) {
+                        if (!b->has_diagonal( d )) {
+                            continue;
+                        }
+                        int i1 = 0, i2 = 0;
+                        if (!this->diag2internal( d, i1 )
+                            || !b->diag2internal( d, i2 )) {
+                            throw std::logic_error(
+                                "Diagonal index mismatch in band addition" );
+                        }
+                        const size_t dsize = this->diagonal_size( d );
+                        auto& dst          = this->internal(
+                            static_cast<size_t>( i1 ) );
+                        const auto& src = b->internal(
+                            static_cast<size_t>( i2 ) );
+                        if (dst.size() < dsize) {
+                            dst.resize( dsize, _zero );
+                        }
+                        const size_t n = std::min( dsize, src.size() );
+                        for (size_t k = 0; k < n; ++k) {
+                            dst[ k ] += src[ k ] * modifier;
                         }
                     }
-
-
-                    // // lower half
-                    // size_t skip = 0, add_on = 0, both = 0;
-                    // if (_n_lower > b->_n_lower) {
-                    //     skip = _n_lower - b->_n_lower;
-                    //     both = b->_n_lower;
-                    // } else if (_n_lower < b->_n_lower) {
-                    //     add_on = b->_n_lower - _n_lower;
-                    //     both   = _n_lower;
-                    // } else {
-                    //     both = _n_lower;
-                    // }
-                    // for (size_t ind1 = 0; ind1 < both; ind1++) {
-                    //     this->contents()[ ind1 + skip ]
-                    //         = NCPA::arrays::add_vectors(
-                    //             this->contents()[ ind1 + skip ],
-                    //             NCPA::arrays::scale_vector(
-                    //                 b->contents()[ ind1 + add_on ],
-                    //                 modifier ) );
-                    // }
-                    // if (add_on > 0) {
-                    //     this->contents().insert(
-                    //         this->contents().begin(), b->contents().begin(),
-                    //         b->contents().begin() + add_on );
-                    //     for (size_t ind1 = 0; ind1 < add_on; ind1++) {
-                    //         this->contents()[ ind1 ]
-                    //             = NCPA::arrays::scale_vector(
-                    //                 this->contents()[ ind1 ], modifier );
-                    //     }
-                    //     _n_lower += add_on;
-                    // }
-
-                    // // upper half
-                    // skip   = 0;
-                    // add_on = 0;
-                    // both   = 0;
-                    // if (_n_upper > b->_n_upper) {
-                    //     both = b->_n_upper;
-                    // } else if (_n_upper < b->_n_upper) {
-                    //     both   = _n_upper;
-                    //     add_on = b->_n_upper - _n_upper;
-                    // } else {
-                    //     both = _n_upper;
-                    // }
-                    // for (size_t ind1 = 0; ind1 < both; ind1++) {
-                    //     this->contents()[ _n_lower + ind1 + 1 ]
-                    //         = NCPA::arrays::add_vectors(
-                    //             this->contents()[ _n_lower + ind1 + 1 ],
-                    //             NCPA::arrays::scale_vector(
-                    //                 b->contents()[ b->_n_lower + ind1 + 1 ],
-                    //                 modifier ) );
-                    // }
-
-                    // // insert the last add_on diagonals from b, then negate
-                    // // them
-                    // if (add_on > 0) {
-                    //     this->contents().insert( this->contents().end(),
-                    //                              b->contents().end() -
-                    //                              add_on, b->contents().end()
-                    //                              );
-                    //     _n_upper += add_on;
-                    //     for (size_t ind1 = this->contents().size() - add_on;
-                    //          ind1 < this->contents().size(); ind1++) {
-                    //         this->contents()[ ind1 ]
-                    //             = NCPA::arrays::scale_vector(
-                    //                 this->contents()[ ind1 ], modifier );
-                    //     }
-                    // }
-
-                    // // and the center diagonal
-                    // this->contents()[ _n_lower ] =
-                    // NCPA::arrays::add_vectors(
-                    //     this->contents()[ _n_lower ],
-                    //     NCPA::arrays::scale_vector(
-                    //         b->contents()[ b->_n_lower ], modifier ) );
                     return *this;
                 }
 
                 virtual band_diagonal_matrix<ELEMENTTYPE>& add(
                     ELEMENTTYPE b ) override {
-                    for (size_t ind1 = 0; ind1 < this->contents().size();
-                         ind1++) {
-                        for (size_t ind2 = _min_ind2( ind1 );
-                             ind2 < _max_ind2( ind1 ); ind2++) {
-                            this->internal( ind1, ind2 ) += b;
+                    for (size_t ind1 = 0; ind1 < _contents.size(); ++ind1) {
+                        const size_t dsize = _max_ind2( ind1 );
+                        if (dsize == 0) {
+                            continue;
+                        }
+                        auto& diag = _contents[ ind1 ];
+                        if (diag.size() < dsize) {
+                            diag.resize( dsize, _zero );
+                        }
+                        for (size_t ind2 = 0; ind2 < dsize; ++ind2) {
+                            diag[ ind2 ] += b;
                         }
                     }
                     return *this;
@@ -263,15 +196,16 @@ namespace NCPA {
                         }
                         NCPA::arrays::fill( vals, nrows, ncols, _zero );
                     }
-                    int row, col;
-                    for (size_t ind1 = 0; ind1 < this->contents().size();
-                         ind1++) {
-                        for (size_t ind2 = _min_ind2( ind1 );
-                             ind2 < _max_ind2( ind1 ); ind2++) {
+                    int row = 0, col = 0;
+                    for (size_t ind1 = 0; ind1 < _contents.size(); ++ind1) {
+                        const size_t n
+                            = std::min( _max_ind2( ind1 ),
+                                        _contents[ ind1 ].size() );
+                        for (size_t ind2 = 0; ind2 < n; ++ind2) {
                             if (internal2rowcol( ind1, ind2, row, col )
                                 == diagonal_index_status_t::VALID) {
                                 vals[ row ][ col ]
-                                    = this->internal( ind1, ind2 );
+                                    = _contents[ ind1 ][ ind2 ];
                             }
                         }
                     }
@@ -281,68 +215,75 @@ namespace NCPA {
                 virtual std::vector<size_t> band_column_indices(
                     size_t row ) const {
                     std::vector<size_t> inds;
-                    for (int i = std::max( 0, (int)row - (int)_n_lower );
-                         i < std::min( (int)columns(),
-                                       (int)row + (int)_n_upper + 1 );
-                         i++) {
-                        inds.push_back( (size_t)i );
+                    const std::ptrdiff_t r = static_cast<std::ptrdiff_t>( row );
+                    const std::ptrdiff_t cmin = std::max<std::ptrdiff_t>(
+                        0, r - static_cast<std::ptrdiff_t>( _n_lower ) );
+                    const std::ptrdiff_t cmax = std::min<std::ptrdiff_t>(
+                        static_cast<std::ptrdiff_t>( columns() ),
+                        r + static_cast<std::ptrdiff_t>( _n_upper ) + 1 );
+                    if (cmax > cmin) {
+                        inds.reserve( static_cast<size_t>( cmax - cmin ) );
+                        for (std::ptrdiff_t i = cmin; i < cmax; ++i) {
+                            inds.push_back( static_cast<size_t>( i ) );
+                        }
                     }
                     return inds;
                 }
 
-                virtual std::vector<size_t> band_row_indices( size_t col ) {
+                virtual std::vector<size_t> band_row_indices(
+                    size_t col ) const {
                     std::vector<size_t> inds;
-                    for (int i = std::max( 0, (int)col - (int)_n_upper );
-                         i < std::min( (int)rows(),
-                                       (int)col + (int)_n_lower + 1 );
-                         i++) {
-                        inds.push_back( (size_t)i );
+                    const std::ptrdiff_t c = static_cast<std::ptrdiff_t>( col );
+                    const std::ptrdiff_t rmin = std::max<std::ptrdiff_t>(
+                        0, c - static_cast<std::ptrdiff_t>( _n_upper ) );
+                    const std::ptrdiff_t rmax = std::min<std::ptrdiff_t>(
+                        static_cast<std::ptrdiff_t>( rows() ),
+                        c + static_cast<std::ptrdiff_t>( _n_lower ) + 1 );
+                    if (rmax > rmin) {
+                        inds.reserve( static_cast<size_t>( rmax - rmin ) );
+                        for (std::ptrdiff_t i = rmin; i < rmax; ++i) {
+                            inds.push_back( static_cast<size_t>( i ) );
+                        }
                     }
                     return inds;
                 }
 
                 virtual size_t bandwidth() const override {
-                    std::vector<int> diags;
-                    for (auto it = _contents.cbegin(); it != _contents.cend();
-                         ++it) {
-                        if (!it->empty()) {
-                            diags.push_back(
-                                (int)std::distance( _contents.cbegin(), it )
-                                - (int)_n_lower );
+                    bool found   = false;
+                    int first_d  = 0;
+                    int last_d   = 0;
+                    for (size_t i = 0; i < _contents.size(); ++i) {
+                        if (!_contents[ i ].empty()) {
+                            const int d
+                                = static_cast<int>( i )
+                                - static_cast<int>( _n_lower );
+                            if (!found) {
+                                first_d = d;
+                                found   = true;
+                            }
+                            last_d = d;
                         }
                     }
-                    if (diags.empty()) {
-                        return 0;
-                    } else {
-                        return diags.back() - diags.front() + 1;
-                    }
+                    return found ? static_cast<size_t>( last_d - first_d + 1 )
+                                 : 0;
                 }
 
                 virtual std::unique_ptr<abstract_vector<ELEMENTTYPE>>
                     build_vector( size_t n = 0 ) const override {
-                    return std::unique_ptr<abstract_vector<ELEMENTTYPE>>(
-                        new sparse_vector<ELEMENTTYPE>( n ) );
+                    return std::make_unique<sparse_vector<ELEMENTTYPE>>( n );
                 }
 
                 virtual band_diagonal_matrix<ELEMENTTYPE>& clean(
                     ELEMENTTYPE tol ) override {
-                    // auto atol = std::abs( tol );
-                    for (auto diag_it = _contents.begin();
-                         diag_it != _contents.end(); ++diag_it) {
+                    for (auto& diag : _contents) {
                         bool not_zero = false;
-                        for (auto elem_it = diag_it->begin();
-                             elem_it != diag_it->end(); ++elem_it) {
-                            not_zero = ( !NCPA::constants::zero_out( *elem_it,
-                                                                     tol ) )
-                                    || not_zero;
-                            // if (std::abs( *elem_it ) < atol) {
-                            //     *elem_it = _zero;
-                            // } else {
-                            //     allzero = false;
-                            // }
+                        for (auto& elem : diag) {
+                            if (!NCPA::constants::zero_out( elem, tol )) {
+                                not_zero = true;
+                            }
                         }
                         if (!not_zero) {
-                            diag_it->clear();
+                            diag.clear();
                         }
                     }
                     return *this;
@@ -353,18 +294,30 @@ namespace NCPA {
                     _ncols   = 0;
                     _n_lower = 0;
                     _n_upper = 0;
-                    this->contents().clear();
-                    this->contents().resize( 1 );
+                    _contents.clear();
+                    _contents.resize( 1 );
                     return *this;
                 }
 
                 virtual std::unique_ptr<abstract_matrix<ELEMENTTYPE>> clone()
                     const override {
-                    return std::unique_ptr<abstract_matrix<ELEMENTTYPE>>(
-                        new band_diagonal_matrix( *this ) );
+                    return std::make_unique<band_diagonal_matrix<ELEMENTTYPE>>(
+                        *this );
                 }
 
                 virtual size_t columns() const override { return _ncols; }
+
+                virtual band_diagonal_matrix<ELEMENTTYPE>& conjugate()
+                    override {
+                    if constexpr (NCPA::types::is_complex<ELEMENTTYPE>::value) {
+                        for (auto& diag : _contents) {
+                            for (auto& elem : diag) {
+                                elem = std::conj( elem );
+                            }
+                        }
+                    }
+                    return *this;
+                }
 
                 virtual std::vector<std::vector<ELEMENTTYPE>>& contents() {
                     return _contents;
@@ -378,33 +331,24 @@ namespace NCPA {
                 virtual band_diagonal_matrix<ELEMENTTYPE>& copy(
                     const abstract_matrix<ELEMENTTYPE>& other ) override {
                     this->clear().resize( other.rows(), other.columns() );
-                    if (other.is_zero()) {
+                    if (other.is_empty() || other.is_zero()) {
                         return *this;
                     }
-                    std::vector<int> otherdiags = other.diagonals();
-                    while (
-                        other.get_diagonal( otherdiags.front() )->is_zero()) {
-                        otherdiags.erase( otherdiags.begin() );
-                    }
-                    while (
-                        other.get_diagonal( otherdiags.back() )->is_zero()) {
-                        otherdiags.erase( otherdiags.begin()
-                                          + otherdiags.size() - 1 );
-                    }
-                    for (auto it = otherdiags.begin(); it != otherdiags.end();
-                         ++it) {
-                        auto otherd = other.get_diagonal( *it );
+                    const std::vector<int> otherdiags = other.diagonals();
+                    for (int d : otherdiags) {
+                        auto otherd = other.get_diagonal( d );
                         if (!otherd->is_zero()) {
-                            this->set_diagonal( otherd->as_std(), *it );
+                            this->set_diagonal( otherd->as_std(), d );
                         }
                     }
                     return *this;
                 }
 
                 virtual bool diag2internal( int diag, int& ind1 ) const {
-                    ind1 = diag + (int)_n_lower;
+                    ind1 = diag + static_cast<int>( _n_lower );
                     return ( ind1 >= 0
-                             && ind1 < (int)( this->contents().size() ) );
+                             && static_cast<size_t>( ind1 )
+                                    < _contents.size() );
                 }
 
                 virtual std::vector<int> diagonals() const override {
@@ -413,8 +357,9 @@ namespace NCPA {
                         return diag;
                     }
                     for (size_t ii = 0; ii < _contents.size(); ++ii) {
-                        if (!_contents.at( ii ).empty()) {
-                            diag.push_back( (int)ii - _n_lower );
+                        if (!_contents[ ii ].empty()) {
+                            diag.push_back( static_cast<int>( ii )
+                                            - static_cast<int>( _n_lower ) );
                         }
                     }
                     return diag;
@@ -428,51 +373,101 @@ namespace NCPA {
 
                 virtual bool equals( const abstract_matrix<ELEMENTTYPE>&
                                          other ) const override {
+                    if (rows() != other.rows()
+                        || columns() != other.columns()) {
+                        return false;
+                    }
                     if (!is_this_subclass( other )) {
                         return abstract_matrix<ELEMENTTYPE>::equals( other );
                     }
                     const band_diagonal_matrix<ELEMENTTYPE> *b
                         = downcast( &other );
-
-                    bool contents_equal
-                        = ( this->contents() == b->contents() );
-                    return ( rows() == b->rows() && columns() == b->columns()
-                             && this->lower_bandwidth() == b->lower_bandwidth()
-                             && this->upper_bandwidth() == b->upper_bandwidth()
-                             && this->contents() == b->contents() );
+                    const size_t lbw = this->lower_bandwidth();
+                    const size_t ubw = this->upper_bandwidth();
+                    if (lbw != b->lower_bandwidth()
+                        || ubw != b->upper_bandwidth()) {
+                        return false;
+                    }
+                    for (int d = -static_cast<int>( lbw );
+                         d <= static_cast<int>( ubw ); ++d) {
+                        const size_t dsize = this->diagonal_size( d );
+                        const bool has_a   = this->has_diagonal( d );
+                        const bool has_b   = b->has_diagonal( d );
+                        if (!has_a && !has_b) {
+                            continue;
+                        }
+                        int ia = 0, ib = 0;
+                        const bool ok_a = has_a && this->diag2internal( d, ia );
+                        const bool ok_b = has_b && b->diag2internal( d, ib );
+                        for (size_t k = 0; k < dsize; ++k) {
+                            const ELEMENTTYPE va
+                                = ( ok_a
+                                    && k < this->internal(
+                                               static_cast<size_t>( ia ) )
+                                               .size() )
+                                    ? this->internal(
+                                          static_cast<size_t>( ia ), k )
+                                    : _zero;
+                            const ELEMENTTYPE vb
+                                = ( ok_b
+                                    && k < b->internal(
+                                                static_cast<size_t>( ib ) )
+                                               .size() )
+                                    ? b->internal( static_cast<size_t>( ib ),
+                                                   k )
+                                    : _zero;
+                            if (!NCPA::math::within( va, vb, 1.0e-12 )) {
+                                return false;
+                            }
+                        }
+                    }
+                    return true;
                 }
 
                 virtual std::unique_ptr<abstract_matrix<ELEMENTTYPE>>
                     fresh_clone() const override {
-                    return std::unique_ptr<abstract_matrix<ELEMENTTYPE>>(
-                        new band_diagonal_matrix() );
+                    return std::make_unique<
+                        band_diagonal_matrix<ELEMENTTYPE>>();
                 }
 
                 virtual const ELEMENTTYPE& get( size_t row,
                                                 size_t col ) const override {
-                    // this->check_size( row, col );
-                    int ind1, ind2;
+                    int ind1 = 0, ind2 = 0;
                     if (this->rowcol2internal( row, col, ind1, ind2 )
                         == diagonal_index_status_t::VALID) {
-                        // && this->contents().at( ind1 ).size() > ind2) {
-                        return this->internal( ind1, ind2 );
-                    } else {
-                        return _zero;
+                        return this->internal( static_cast<size_t>( ind1 ),
+                                               static_cast<size_t>( ind2 ) );
                     }
+                    return _zero;
                 }
 
                 virtual std::unique_ptr<abstract_vector<ELEMENTTYPE>>
                     get_column( size_t column ) const override {
-                    std::unique_ptr<abstract_vector<ELEMENTTYPE>> v(
-                        new sparse_vector<ELEMENTTYPE>( this->rows() ) );
-                    if (this->is_zero()) {
+                    auto v
+                        = std::make_unique<sparse_vector<ELEMENTTYPE>>(
+                            this->rows() );
+                    if (this->is_zero() || column >= this->columns()) {
                         return v;
                     }
-                    int ind1, ind2;
-                    for (size_t r = 0; r < this->rows(); r++) {
+                    const std::ptrdiff_t c
+                        = static_cast<std::ptrdiff_t>( column );
+                    const size_t rmin = static_cast<size_t>(
+                        std::max<std::ptrdiff_t>(
+                            0, c - static_cast<std::ptrdiff_t>( _n_upper ) ) );
+                    const size_t rmax = static_cast<size_t>(
+                        std::min<std::ptrdiff_t>(
+                            static_cast<std::ptrdiff_t>( this->rows() ),
+                            c + static_cast<std::ptrdiff_t>( _n_lower ) + 1 ) );
+                    int ind1 = 0, ind2 = 0;
+                    for (size_t r = rmin; r < rmax; ++r) {
                         if (this->rowcol2internal( r, column, ind1, ind2 )
                             == diagonal_index_status_t::VALID) {
-                            v->set( r, this->internal( ind1, ind2 ) );
+                            const ELEMENTTYPE& val
+                                = this->internal( static_cast<size_t>( ind1 ),
+                                                  static_cast<size_t>( ind2 ) );
+                            if (!NCPA::constants::is_zero( val )) {
+                                v->set( r, val );
+                            }
                         }
                     }
                     return v;
@@ -480,51 +475,57 @@ namespace NCPA {
 
                 virtual std::unique_ptr<abstract_vector<ELEMENTTYPE>>
                     get_diagonal( int offset = 0 ) const override {
-                    std::vector<ELEMENTTYPE> diag(
-                        this->diagonal_size( offset ), _zero );
+                    const size_t dsize = this->diagonal_size( offset );
+                    std::vector<ELEMENTTYPE> diag( dsize, _zero );
                     if (this->has_diagonal( offset )) {
-                        int ind1 = (int)_n_lower + offset;
-                        diag.assign( this->internal( ind1 ).begin(),
-                                     //  + _min_ind2( ind1 ),
-                                     this->internal( ind1 ).begin()
-                                         + _max_ind2( ind1 ) );
+                        int ind1 = 0;
+                        if (this->diag2internal( offset, ind1 )) {
+                            const auto& src
+                                = this->internal( static_cast<size_t>( ind1 ) );
+                            const size_t n = std::min( dsize, src.size() );
+                            std::copy_n( src.cbegin(), n, diag.begin() );
+                        }
                     }
-                    // int ind1 = (int)_n_lower + offset;
-                    // if (ind1 >= 0 && ind1 < this->contents().size()) {
-                    //     diag.assign( this->contents()[ ind1 ].begin()
-                    //                      + _min_ind2( ind1 ),
-                    //                  this->contents()[ ind1 ].begin()
-                    //                      + _max_ind2( ind1 ) );
-                    // }
-                    return std::unique_ptr<abstract_vector<ELEMENTTYPE>>(
-                        new dense_vector<ELEMENTTYPE>( diag ) );
+                    return std::make_unique<dense_vector<ELEMENTTYPE>>( diag );
                 }
 
-                // @todo make read-write vector view for columns
                 virtual std::unique_ptr<abstract_vector<ELEMENTTYPE>> get_row(
                     size_t row ) const override {
-                    std::unique_ptr<abstract_vector<ELEMENTTYPE>> v(
-                        new sparse_vector<ELEMENTTYPE>( this->columns() ) );
-                    for (int c = std::max( (int)row - (int)_n_lower, 0 );
-                         c <= std::min( (int)row + (int)_n_upper,
-                                        (int)this->columns() - 1 );
-                         ++c) {
-                        v->set( c, this->get( row, c ) );
+                    auto v
+                        = std::make_unique<sparse_vector<ELEMENTTYPE>>(
+                            this->columns() );
+                    if (this->is_zero() || row >= this->rows()) {
+                        return v;
                     }
-                    // int r, c;
-                    // for (size_t ind1 = 0; ind1 < this->contents().size();
-                    //      ind1++) {
-                    //     if (internal2rowcol( ind1, row, r, c )) {
-                    //         v->set( c, this->contents()[ ind1 ][ row ] );
-                    //     }
-                    // }
+                    const std::ptrdiff_t r
+                        = static_cast<std::ptrdiff_t>( row );
+                    const size_t cmin = static_cast<size_t>(
+                        std::max<std::ptrdiff_t>(
+                            0, r - static_cast<std::ptrdiff_t>( _n_lower ) ) );
+                    const size_t cmax = static_cast<size_t>(
+                        std::min<std::ptrdiff_t>(
+                            static_cast<std::ptrdiff_t>( this->columns() ),
+                            r + static_cast<std::ptrdiff_t>( _n_upper ) + 1 ) );
+                    int ind1 = 0, ind2 = 0;
+                    for (size_t c = cmin; c < cmax; ++c) {
+                        if (this->rowcol2internal( row, c, ind1, ind2 )
+                            == diagonal_index_status_t::VALID) {
+                            const ELEMENTTYPE& val
+                                = this->internal( static_cast<size_t>( ind1 ),
+                                                  static_cast<size_t>( ind2 ) );
+                            if (!NCPA::constants::is_zero( val )) {
+                                v->set( c, val );
+                            }
+                        }
+                    }
                     return v;
                 }
 
                 virtual bool has_diagonal( int diag ) const {
-                    int internal;
-                    return ( this->diag2internal( diag, internal )
-                             && !this->contents().at( internal ).empty() );
+                    int idx = 0;
+                    return ( this->diag2internal( diag, idx )
+                             && !_contents[ static_cast<size_t>( idx ) ]
+                                     .empty() );
                 }
 
                 virtual std::string id() const override {
@@ -533,46 +534,49 @@ namespace NCPA {
 
                 virtual band_diagonal_matrix<ELEMENTTYPE>& identity(
                     size_t nrows, size_t ncols ) override {
+                    if (nrows != ncols) {
+                        throw std::invalid_argument(
+                            "Identity matrix must be square!" );
+                    }
                     this->clear().resize( nrows, ncols );
-                    this->internal( 0 ) = std::vector<ELEMENTTYPE>(
-                        this->diagonal_size( 0 ),
-                        NCPA::math::one<ELEMENTTYPE>() );
+                    if (nrows > 0) {
+                        _contents[ 0 ].assign(
+                            nrows, NCPA::math::one<ELEMENTTYPE>() );
+                    }
                     return *this;
                 }
 
                 virtual std::vector<ELEMENTTYPE>& internal( size_t ind1 ) {
-                    return this->contents().at( ind1 );
+                    return _contents.at( ind1 );
                 }
 
                 virtual const std::vector<ELEMENTTYPE>& internal(
                     size_t ind1 ) const {
-                    return this->contents().at( ind1 );
+                    return _contents.at( ind1 );
                 }
 
                 virtual ELEMENTTYPE& internal( size_t ind1, size_t ind2 ) {
-                    // return this->internal( ind1 ).at( ind2 );
-                    return this->internal( ind1 )[ ind2 ];
+                    return _contents.at( ind1 )[ ind2 ];
                 }
 
                 virtual const ELEMENTTYPE& internal( size_t ind1,
                                                      size_t ind2 ) const {
-                    return this->internal( ind1 ).at( ind2 );
+                    return _contents.at( ind1 ).at( ind2 );
                 }
 
                 virtual diagonal_index_status_t internal2rowcol(
                     const size_t& ind1, const size_t& ind2, int& row,
                     int& col ) const {
-                    int diag = -(int)_n_lower + (int)ind1;
-                    row      = (int)ind2 - std::min( diag, 0 );
-                    col      = (int)ind2 + std::max( diag, 0 );
-                    // col      = (int)ind1 + (int)ind2 - (int)_n_lower;
-                    // row      = (int)ind2;
-                    // return ( col >= 0 && col < this->columns()
-                    //          && row < this->rows() );
-                    if (ind1 < 0 || ind1 >= (int)( this->contents().size() )
-                        || row >= this->rows() || col >= this->columns()) {
+                    const int diag
+                        = static_cast<int>( ind1 )
+                        - static_cast<int>( _n_lower );
+                    row = static_cast<int>( ind2 ) - std::min( diag, 0 );
+                    col = static_cast<int>( ind2 ) + std::max( diag, 0 );
+                    if (ind1 >= _contents.size() || row < 0 || col < 0
+                        || static_cast<size_t>( row ) >= _nrows
+                        || static_cast<size_t>( col ) >= _ncols) {
                         return diagonal_index_status_t::INVALID;
-                    } else if (ind2 >= this->contents().at( ind1 ).size()) {
+                    } else if (ind2 >= _contents[ ind1 ].size()) {
                         return diagonal_index_status_t::VALID_BUT_NOT_DEFINED;
                     } else {
                         return diagonal_index_status_t::VALID;
@@ -582,19 +586,25 @@ namespace NCPA {
                 virtual bool is_band_diagonal() const override { return true; }
 
                 virtual bool is_diagonal() const override {
-                    return _n_lower == 0 && _n_upper == 0;
+                    return this->lower_bandwidth() == 0
+                        && this->upper_bandwidth() == 0;
                 }
 
                 virtual bool is_identity() const override {
-                    if (this->is_zero() || !this->is_square()
+                    if (this->is_empty() || !this->is_square()
                         || !this->is_diagonal()) {
                         return false;
                     }
-                    for (auto it = this->internal( 0 ).cbegin();
-                         it != this->internal( 0 ).cend(); ++it) {
-                        if (!NCPA::math::within(
-                                *it, NCPA::math::one<ELEMENTTYPE>(),
-                                1.0e-12 )) {
+                    if (_n_lower >= _contents.size()) {
+                        return false;
+                    }
+                    const auto& main_diag = _contents[ _n_lower ];
+                    if (main_diag.size() != this->rows()) {
+                        return false;
+                    }
+                    const ELEMENTTYPE one = NCPA::math::one<ELEMENTTYPE>();
+                    for (const auto& elem : main_diag) {
+                        if (!NCPA::math::within( elem, one, 1.0e-12 )) {
                             return false;
                         }
                     }
@@ -605,64 +615,36 @@ namespace NCPA {
                     if (this->is_empty()) {
                         return true;
                     }
-                    if (_n_upper == 0) {
-                        return true;
-                    }
-                    for (size_t i = 0; i < _n_upper; i++) {
-                        for (auto it = this->contents()
-                                           .at( _n_lower + i + 1 )
-                                           .cbegin();
-                             it != this->internal( _n_lower + i + 1 ).cend();
-                             ++it) {
-                            if (*it != _zero) {
-                                return false;
-                            }
-                        }
-                    }
-                    return true;
+                    return this->upper_bandwidth() == 0;
                 }
 
                 virtual bool is_this_subclass(
                     const abstract_matrix<ELEMENTTYPE>& b ) const override {
-                    if (auto *derived = dynamic_cast<
-                            const band_diagonal_matrix<ELEMENTTYPE> *>( &b )) {
-                        return true;
-                    } else {
-                        return false;
-                    }
+                    return dynamic_cast<
+                               const band_diagonal_matrix<ELEMENTTYPE> *>(
+                               &b )
+                        != nullptr;
                 }
 
                 virtual bool is_tridiagonal() const override {
-                    return _n_lower <= 1 && _n_upper <= 1;
+                    return this->lower_bandwidth() <= 1
+                        && this->upper_bandwidth() <= 1;
                 }
 
                 virtual bool is_upper_triangular() const override {
                     if (this->is_empty()) {
                         return true;
                     }
-                    if (_n_lower == 0) {
-                        return true;
-                    }
-                    for (size_t i = 0; i < _n_lower; i++) {
-                        for (auto it = this->internal( i ).cbegin();
-                             it != this->internal( i ).cend(); ++it) {
-                            if (*it != _zero) {
-                                return false;
-                            }
-                        }
-                    }
-                    return true;
+                    return this->lower_bandwidth() == 0;
                 }
 
                 virtual bool is_zero( double tol = 1.0e-12 ) const override {
                     if (this->is_empty()) {
                         return true;
                     }
-                    for (auto it1 = _contents.cbegin();
-                         it1 != _contents.cend(); ++it1) {
-                        for (auto it2 = it1->cbegin(); it2 != it1->cend();
-                             ++it2) {
-                            if (std::abs( *it2 ) > tol) {
+                    for (const auto& diag : _contents) {
+                        for (const auto& elem : diag) {
+                            if (std::abs( elem ) > tol) {
                                 return false;
                             }
                         }
@@ -675,11 +657,7 @@ namespace NCPA {
                     if (this->is_empty()) {
                         return true;
                     }
-                    int diag       = 0;
-                    size_t element = 0;
-                    rc2diag( r, c, diag, element );
-                    return !( this->has_diagonal( diag )
-                              && std::abs( this->get( r, c ) ) > tol );
+                    return std::abs( this->get( r, c ) ) <= tol;
                 }
 
                 virtual std::unique_ptr<abstract_vector<ELEMENTTYPE>>
@@ -690,138 +668,127 @@ namespace NCPA {
                         oss << "Size mismatch in vector-matrix "
                                "multiplication: "
                             << x.size() << " elements in vector vs "
-                            << columns() << " rows in matrix";
+                            << this->rows() << " rows in matrix";
                         throw std::invalid_argument( oss.str() );
                     }
-                    std::unique_ptr<abstract_vector<ELEMENTTYPE>> b(
-                        new dense_vector<ELEMENTTYPE>( this->columns() ) );
-                    int n = (int)columns();
-                    for (int i = 0; i < n; i++) {
-                        int minloop
-                            = std::max( i - (int)this->upper_bandwidth(), 0 ),
-                            maxloop
-                            = std::min( i + this->lower_bandwidth() + 1,
-                                        this->rows() );
-                        ELEMENTTYPE bval = _zero;
-                        for (int k = minloop; k < maxloop; k++) {
-                            bval += x.get( k ) * this->get( k, i );
+                    auto b = std::make_unique<dense_vector<ELEMENTTYPE>>(
+                        this->columns() );
+                    if (this->is_empty() || this->is_zero()) {
+                        return b;
+                    }
+                    auto *b_data = b->data();
+                    if (const auto *xd
+                        = dynamic_cast<const dense_vector<ELEMENTTYPE> *>(
+                            &x )) {
+                        const auto *x_data = xd->data();
+                        for (size_t ind1 = 0; ind1 < _contents.size();
+                             ++ind1) {
+                            const auto& diag = _contents[ ind1 ];
+                            if (diag.empty()) {
+                                continue;
+                            }
+                            const int d
+                                = static_cast<int>( ind1 )
+                                - static_cast<int>( _n_lower );
+                            const size_t r0
+                                = ( d < 0 ) ? static_cast<size_t>( -d ) : 0;
+                            const size_t c0
+                                = ( d > 0 ) ? static_cast<size_t>( d ) : 0;
+                            const size_t len
+                                = std::min( diag.size(),
+                                            this->diagonal_size( d ) );
+                            for (size_t k = 0; k < len; ++k) {
+                                b_data[ c0 + k ] += x_data[ r0 + k ] * diag[ k ];
+                            }
                         }
-                        b->set( i, bval );
-                        // int k            = i - (int)_n_upper;
-                        // int tmploop      = std::min( bw, n - k );
-                        // ELEMENTTYPE bval = _zero;
-                        // for ( int j = std::max( 0, -k ); j < tmploop; j++ )
-                        // {
-                        //     bval += this->contents()[ j ][ i ] * x.get( j +
-                        //     k );
-                        // }
-                        // b->set( i, bval );
+                    } else {
+                        for (size_t ind1 = 0; ind1 < _contents.size();
+                             ++ind1) {
+                            const auto& diag = _contents[ ind1 ];
+                            if (diag.empty()) {
+                                continue;
+                            }
+                            const int d
+                                = static_cast<int>( ind1 )
+                                - static_cast<int>( _n_lower );
+                            const size_t r0
+                                = ( d < 0 ) ? static_cast<size_t>( -d ) : 0;
+                            const size_t c0
+                                = ( d > 0 ) ? static_cast<size_t>( d ) : 0;
+                            const size_t len
+                                = std::min( diag.size(),
+                                            this->diagonal_size( d ) );
+                            for (size_t k = 0; k < len; ++k) {
+                                b_data[ c0 + k ] += x.get( r0 + k ) * diag[ k ];
+                            }
+                        }
                     }
                     return b;
                 }
 
                 virtual size_t lower_bandwidth() const override {
-                    int lband = (int)_n_lower;
-                    int i     = 0;
-                    while (i < _n_lower && _contents.at( i++ ).empty()) {
-                        lband--;
+                    for (size_t i = 0;
+                         i < _n_lower && i < _contents.size(); ++i) {
+                        for (const auto& elem : _contents[ i ]) {
+                            if (!NCPA::constants::is_zero( elem )) {
+                                return _n_lower - i;
+                            }
+                        }
                     }
-                    return lband;
+                    return 0;
                 }
 
                 virtual std::unique_ptr<abstract_matrix<ELEMENTTYPE>> multiply(
                     const abstract_matrix<ELEMENTTYPE>& other )
                     const override {
-                    if (!is_this_subclass( other )) {
+                    this->check_size_for_mult( other );
+                    const band_diagonal_matrix<ELEMENTTYPE> *b
+                        = downcast( &other );
+                    if (!b) {
                         NCPA_DEBUG << "Matrix subclasses do not match, using "
                                       "generic multiplication"
                                    << std::endl;
                         return abstract_matrix<ELEMENTTYPE>::multiply( other );
                     }
-                    const band_diagonal_matrix<ELEMENTTYPE> *b
-                        = downcast( &other );
 
-                    // size_t new_n_lower
-                    //     = this->lower_bandwidth() + b->lower_bandwidth(),
-                    //     new_n_upper
-                    //     = this->upper_bandwidth() + b->upper_bandwidth();
-                    std::unique_ptr<abstract_matrix<ELEMENTTYPE>> product(
-                        new band_diagonal_matrix<ELEMENTTYPE>(
-                            this->rows(), b->columns(), 0, 0 ) );
-                    band_diagonal_matrix<ELEMENTTYPE> *bproduct
-                        = dynamic_cast<band_diagonal_matrix<ELEMENTTYPE> *>(
-                            product.get() );
-                    if (this->is_diagonal() && b->is_diagonal()) {
-                        band_diagonal_matrix<
-                            ELEMENTTYPE>::_do_diagonal_multiply( *this, *b,
-                                                                 *bproduct );
-                    } else {
-                        band_diagonal_matrix<ELEMENTTYPE>::
-                            _do_band_diagonal_multiply( *this, *b, *bproduct );
+                    auto product
+                        = std::make_unique<band_diagonal_matrix<ELEMENTTYPE>>(
+                            this->rows(), b->columns(), 0, 0 );
+                    if (this->is_empty() || b->is_empty() || this->is_zero()
+                        || b->is_zero()) {
+                        return product;
                     }
-                    // int prows = (int)( product->rows() );
-                    // int pcols = (int)( product->columns() );
-                    // for ( int r = 0; r < prows; r++ ) {
-                    //     for ( int c = std::max( 0, r - (int)new_n_lower );
-                    //           c < std::min( (int)( product->columns() ),
-                    //                         r + (int)new_n_upper + 1 );
-                    //           c++ ) {
-                    //         ELEMENTTYPE val = _zero;
-                    //         int kmin        = std::max(
-                    //             std::max( 0, r -
-                    //             (int)this->lower_bandwidth() ), std::max( 0,
-                    //             c - (int)( b->upper_bandwidth() ) ) );
-                    //         int kmax = std::min(
-                    //             std::min( (int)columns(),
-                    //                       r + (int)this->upper_bandwidth() +
-                    //                       1 ),
-                    //             std::min( (int)( b->rows() ),
-                    //                       c + (int)( b->lower_bandwidth() )
-                    //                       + 1 ) );
-                    //         for ( int k = kmin; k < kmax; k++ ) {
-                    //             val += this->get( r, k ) * b->get( k, c );
-                    //         }
-                    //         product->set( (size_t)r, (size_t)c, val );
-                    //     }
-                    // }
+                    if (this->is_diagonal() && b->is_diagonal()) {
+                        _do_diagonal_multiply( *this, *b, *product );
+                    } else {
+                        _do_band_diagonal_multiply( *this, *b, *product );
+                    }
                     return product;
                 }
 
                 virtual band_diagonal_matrix<ELEMENTTYPE>& resize(
                     size_t r, size_t c ) override {
-                    if (this->contents().size() == 0) {
-                        // starting from scratch
+                    if (_contents.empty()) {
                         _nrows   = r;
                         _ncols   = c;
                         _n_lower = 0;
                         _n_upper = 0;
                         _prep_diagonals();
                     } else {
-                        // did the diagonal size increase or decrease?
-                        int ddiag = (int)std::min( r, c )
-                                  - (int)std::min( rows(), columns() );
-                        if (ddiag > 0) {
-                            // increase each diagonal by ddiag elements
-                            for (auto it = this->contents().begin();
-                                 it != this->contents().end(); ++it) {
-                                if (it->size() > 0) {
-                                    it->insert( it->cend(), (size_t)ddiag,
-                                                _zero );
-                                }
-                            }
-                        } else if (ddiag < 0) {
-                            for (auto it = this->contents().begin();
-                                 it != this->contents().end(); ++it) {
-                                if (it->size() > 0) {
-                                    it->erase( it->cend() - size_t( -ddiag ),
-                                               it->cend() );
-                                }
+                        for (size_t ind1 = 0; ind1 < _contents.size();
+                             ++ind1) {
+                            if (!_contents[ ind1 ].empty()) {
+                                const int offset
+                                    = static_cast<int>( ind1 )
+                                    - static_cast<int>( _n_lower );
+                                const size_t new_len
+                                    = matrix_diagonal_size( r, c, offset );
+                                _contents[ ind1 ].resize( new_len, _zero );
                             }
                         }
                         _nrows = r;
                         _ncols = c;
                     }
-
                     return *this;
                 }
 
@@ -838,49 +805,80 @@ namespace NCPA {
                     }
                     NCPA_DEBUG << "Using band_diagonal_matrix.right_multiply()"
                                << std::endl;
-                    std::unique_ptr<abstract_vector<ELEMENTTYPE>> b(
-                        new dense_vector<ELEMENTTYPE>( rows() ) );
-                    int n = (int)rows();  // , bw = (int)bandwidth();
-                    for (int i = 0; i < n; i++) {
-                        int minloop
-                            = std::max( 0, i - (int)this->lower_bandwidth() ),
-                            maxloop
-                            = std::min( i + (int)this->upper_bandwidth() + 1,
-                                        (int)this->columns() );
-                        ELEMENTTYPE bval = _zero;
-                        for (int k = minloop; k < maxloop; k++) {
-                            bval += this->get( i, k ) * x.get( k );
-                        }
-                        b->set( i, bval );
+                    auto b = std::make_unique<dense_vector<ELEMENTTYPE>>(
+                        this->rows() );
+                    if (this->is_empty() || this->is_zero()) {
+                        return b;
                     }
-                    // for ( int i = 0; i < n; i++ ) {
-                    //     int k            = i - (int)_n_lower;
-                    //     int tmploop      = std::min( bw, n - k );
-                    //     ELEMENTTYPE bval = _zero;
-                    //     for ( int j = std::max( 0, -k ); j < tmploop; j++ )
-                    //     {
-                    //         bval += this->contents()[ j ][ i ] * x.get( j +
-                    //         k );
-                    //     }
-                    //     b->set( i, bval );
-                    // }
+                    auto *b_data = b->data();
+                    if (const auto *xd
+                        = dynamic_cast<const dense_vector<ELEMENTTYPE> *>(
+                            &x )) {
+                        const auto *x_data = xd->data();
+                        for (size_t ind1 = 0; ind1 < _contents.size();
+                             ++ind1) {
+                            const auto& diag = _contents[ ind1 ];
+                            if (diag.empty()) {
+                                continue;
+                            }
+                            const int d
+                                = static_cast<int>( ind1 )
+                                - static_cast<int>( _n_lower );
+                            const size_t r0
+                                = ( d < 0 ) ? static_cast<size_t>( -d ) : 0;
+                            const size_t c0
+                                = ( d > 0 ) ? static_cast<size_t>( d ) : 0;
+                            const size_t len
+                                = std::min( diag.size(),
+                                            this->diagonal_size( d ) );
+                            for (size_t k = 0; k < len; ++k) {
+                                b_data[ r0 + k ] += diag[ k ] * x_data[ c0 + k ];
+                            }
+                        }
+                    } else {
+                        for (size_t ind1 = 0; ind1 < _contents.size();
+                             ++ind1) {
+                            const auto& diag = _contents[ ind1 ];
+                            if (diag.empty()) {
+                                continue;
+                            }
+                            const int d
+                                = static_cast<int>( ind1 )
+                                - static_cast<int>( _n_lower );
+                            const size_t r0
+                                = ( d < 0 ) ? static_cast<size_t>( -d ) : 0;
+                            const size_t c0
+                                = ( d > 0 ) ? static_cast<size_t>( d ) : 0;
+                            const size_t len
+                                = std::min( diag.size(),
+                                            this->diagonal_size( d ) );
+                            for (size_t k = 0; k < len; ++k) {
+                                b_data[ r0 + k ] += diag[ k ] * x.get( c0 + k );
+                            }
+                        }
+                    }
                     return b;
                 }
 
                 virtual bool row_in_range( size_t row ) const {
-                    return ( row < this->rows() );
+                    return ( row < _nrows );
                 }
 
                 virtual diagonal_index_status_t rowcol2internal(
                     const size_t& row, const size_t& col, int& ind1,
                     int& ind2 ) const {
-                    int diag = (int)col - (int)row;
-                    ind1     = diag + (int)_n_lower;
-                    ind2     = (int)row + std::min( 0, diag );
-                    if (ind1 < 0 || ind1 >= (int)( this->contents().size() )
-                        || row >= this->rows() || col >= this->columns()) {
+                    const int diag
+                        = static_cast<int>( col ) - static_cast<int>( row );
+                    ind1 = diag + static_cast<int>( _n_lower );
+                    ind2 = static_cast<int>( row ) + std::min( 0, diag );
+                    if (ind1 < 0
+                        || static_cast<size_t>( ind1 ) >= _contents.size()
+                        || row >= _nrows || col >= _ncols) {
                         return diagonal_index_status_t::INVALID;
-                    } else if (ind2 >= this->internal( ind1 ).size()) {
+                    } else if (ind2 < 0
+                               || static_cast<size_t>( ind2 )
+                                      >= _contents[ static_cast<size_t>( ind1 ) ]
+                                             .size()) {
                         return diagonal_index_status_t::VALID_BUT_NOT_DEFINED;
                     } else {
                         return diagonal_index_status_t::VALID;
@@ -892,15 +890,15 @@ namespace NCPA {
                 virtual band_diagonal_matrix<ELEMENTTYPE>& scale(
                     const abstract_matrix<ELEMENTTYPE>& b ) override {
                     this->check_size( b );
-                    int r, c;
-                    for (size_t ind1 = 0; ind1 < this->contents().size();
-                         ind1++) {
-                        for (size_t ind2
-                             = 0;  // size_t ind2 = _min_ind2( ind1 );
-                             ind2 < this->internal( ind1 ).size(); ind2++) {
+                    int r = 0, c = 0;
+                    for (size_t ind1 = 0; ind1 < _contents.size(); ++ind1) {
+                        for (size_t ind2 = 0; ind2 < _contents[ ind1 ].size();
+                             ++ind2) {
                             if (internal2rowcol( ind1, ind2, r, c )
                                 == diagonal_index_status_t::VALID) {
-                                this->internal( ind1, ind2 ) *= b.get( r, c );
+                                _contents[ ind1 ][ ind2 ]
+                                    *= b.get( static_cast<size_t>( r ),
+                                              static_cast<size_t>( c ) );
                             }
                         }
                     }
@@ -909,11 +907,9 @@ namespace NCPA {
 
                 virtual band_diagonal_matrix<ELEMENTTYPE>& scale(
                     ELEMENTTYPE val ) override {
-                    for (auto it1 = this->contents().begin();
-                         it1 != this->contents().end(); ++it1) {
-                        for (auto it2 = it1->begin(); it2 != it1->end();
-                             ++it2) {
-                            *it2 *= val;
+                    for (auto& diag : _contents) {
+                        for (auto& elem : diag) {
+                            elem *= val;
                         }
                     }
                     return *this;
@@ -921,46 +917,53 @@ namespace NCPA {
 
                 virtual band_diagonal_matrix<ELEMENTTYPE>& set_internal(
                     size_t ind1, size_t ind2, ELEMENTTYPE val ) {
-                    if (ind1 >= this->contents().size()) {
+                    if (ind1 >= _contents.size()) {
                         std::ostringstream oss;
                         oss << "Requested internal index " << ind1
                             << " out of range for bandwidth "
                             << this->bandwidth();
                         throw std::range_error( oss.str() );
                     }
-                    if (ind2 >= this->internal( ind1 ).size()) {
-                        this->internal( ind1 ).resize( ind2 + 1 );
+                    if (ind2 >= _contents[ ind1 ].size()) {
+                        _contents[ ind1 ].resize( ind2 + 1, _zero );
                     }
-                    this->internal( ind1, ind2 ) = val;
+                    _contents[ ind1 ][ ind2 ] = val;
                     return *this;
                 }
 
                 virtual band_diagonal_matrix<ELEMENTTYPE>& set(
                     size_t row, size_t col, ELEMENTTYPE val ) override {
                     this->check_size( row, col );
-                    int ind1, ind2;
+                    int ind1 = 0, ind2 = 0;
                     while (rowcol2internal( row, col, ind1, ind2 )
                            == diagonal_index_status_t::INVALID) {
                         if (ind1 < 0) {
-                            this->_add_subdiagonal( (size_t)( -ind1 ) );
+                            this->_add_subdiagonal(
+                                static_cast<size_t>( -ind1 ) );
                         } else {
                             this->_add_superdiagonal(
-                                (size_t)( ind1 - _contents.size() + 1 ) );
+                                static_cast<size_t>( ind1 )
+                                - _contents.size() + 1 );
                         }
                     }
-                    if (this->internal( ind1 ).empty()) {
-                        this->internal( ind1 ).resize(
-                            this->diagonal_size( (int)col - (int)row ) );
+                    auto& diag = _contents[ static_cast<size_t>( ind1 ) ];
+                    const size_t dsize = this->diagonal_size(
+                        static_cast<int>( col ) - static_cast<int>( row ) );
+                    if (diag.size() < dsize) {
+                        diag.resize( dsize, _zero );
                     }
-                    this->internal( ind1, ind2 ) = val;
+                    diag[ static_cast<size_t>( ind2 ) ] = val;
                     return *this;
                 }
 
                 virtual band_diagonal_matrix<ELEMENTTYPE>& set(
                     ELEMENTTYPE val ) override {
-                    for (auto it1 = this->contents().begin();
-                         it1 != this->contents().end(); ++it1) {
-                        it1->assign( this->diagonal_size( 0 ), val );
+                    for (size_t ind1 = 0; ind1 < _contents.size(); ++ind1) {
+                        const int offset
+                            = static_cast<int>( ind1 )
+                            - static_cast<int>( _n_lower );
+                        _contents[ ind1 ].assign(
+                            this->diagonal_size( offset ), val );
                     }
                     return *this;
                 }
@@ -968,7 +971,7 @@ namespace NCPA {
                 virtual band_diagonal_matrix<ELEMENTTYPE>& set_column(
                     size_t column, size_t nvals, const size_t *row_inds,
                     const ELEMENTTYPE *vals ) override {
-                    for (size_t i = 0; i < nvals; i++) {
+                    for (size_t i = 0; i < nvals; ++i) {
                         this->set_safe( row_inds[ i ], column, vals[ i ] );
                     }
                     return *this;
@@ -977,90 +980,65 @@ namespace NCPA {
                 virtual band_diagonal_matrix<ELEMENTTYPE>& set_column(
                     size_t col,
                     const std::vector<ELEMENTTYPE>& vals ) override {
-                    if (vals.size() == rows()) {
+                    const std::vector<size_t> inds
+                        = this->band_row_indices( col );
+                    if (vals.size() == inds.size()) {
                         return dynamic_cast<
                             band_diagonal_matrix<ELEMENTTYPE>&>(
-                            this->set_column(
-                                col,
-                                NCPA::arrays::index_vector<size_t>(
-                                    vals.size() ),
-                                vals ) );
+                            this->set_column( col, inds, vals ) );
                     }
-                    if (vals.size() == bandwidth()) {
+                    if (vals.size() == rows()) {
+                        std::vector<size_t> all_inds( vals.size() );
+                        std::iota( all_inds.begin(), all_inds.end(),
+                                   size_t { 0 } );
                         return dynamic_cast<
                             band_diagonal_matrix<ELEMENTTYPE>&>(
-                            this->set_column(
-                                col, this->band_row_indices( col ), vals ) );
+                            this->set_column( col, all_inds, vals ) );
                     }
                     throw std::invalid_argument(
-                        "Value vector size matches neither number of rows nor "
-                        "bandwidth" );
+                        "Value vector size matches neither band size for "
+                        "column nor number of rows" );
                 }
 
                 virtual band_diagonal_matrix<ELEMENTTYPE>& set_column(
                     size_t col, ELEMENTTYPE val ) override {
-                    return this->set_column(
-                        col, std::vector<ELEMENTTYPE>( bandwidth(), val ) );
+                    const std::vector<size_t> inds
+                        = this->band_row_indices( col );
+                    return dynamic_cast<band_diagonal_matrix<ELEMENTTYPE>&>(
+                        this->set_column(
+                            col, inds,
+                            std::vector<ELEMENTTYPE>( inds.size(), val ) ) );
                 }
 
                 virtual band_diagonal_matrix<ELEMENTTYPE>& set_diagonal(
                     size_t nvals, const ELEMENTTYPE *vals,
                     int offset = 0 ) override {
-                    if (nvals > this->diagonal_size( offset )) {
+                    const size_t dsize = this->diagonal_size( offset );
+                    if (nvals > dsize) {
                         throw std::out_of_range(
                             "Too many values for requested diagonal" );
                     }
-                    while (offset > (int)_n_upper) {
-                        this->_add_superdiagonal( offset - (int)_n_upper );
+                    if (offset > static_cast<int>( _n_upper )) {
+                        this->_add_superdiagonal(
+                            static_cast<size_t>( offset ) - _n_upper );
                     }
-                    while (-offset > (int)_n_lower) {
-                        this->_add_subdiagonal( -offset - (int)_n_lower );
+                    if (-offset > static_cast<int>( _n_lower )) {
+                        this->_add_subdiagonal(
+                            static_cast<size_t>( -offset ) - _n_lower );
                     }
-                    int ind1 = (int)_n_lower + offset;
-                    this->internal( ind1 ).resize(
-                        this->diagonal_size( offset ) );
-                    for (size_t i = 0; i < nvals; i++) {
-                        this->internal( ind1, i ) = vals[ i ];
+                    const size_t ind1 = static_cast<size_t>(
+                        static_cast<int>( _n_lower ) + offset );
+                    if (_contents[ ind1 ].size() < dsize) {
+                        _contents[ ind1 ].resize( dsize, _zero );
                     }
-
-                    // if (offset > 0) {
-                    //     while (offset > _n_upper) {
-                    //         this->_add_superdiagonal();
-                    //     }
-                    //     int ind1 = _n_lower + offset;
-                    //     this->contents().at( ind1 ).resize(
-                    //         this->diagonal_size( offset ) );
-                    //     for (size_t i = 0; i < nvals; i++) {
-                    //         this->internal( ind1,  i ) = vals[ i ];
-                    //     }
-                    // } else if (offset < 0) {
-                    //     while (-offset > (int)_n_lower) {
-                    //         this->_add_subdiagonal();
-                    //     }
-                    //     int ind1 = _n_lower + offset;
-                    //     this->contents().at( ind1 ).resize(
-                    //         this->diagonal_size( offset ) );
-                    //     for (size_t i = 0; i < nvals; i++) {
-                    //         int ind2 = _min_ind2( ind1 ) + i;
-                    //         this->internal( ind1,  ind2 ) = vals[ i
-                    //         ];
-                    //     }
-                    // } else {
-                    //     this->contents()
-                    //         .at( _n_lower )
-                    //         .resize( this->diagonal_size( 0 ) );
-                    //     for (size_t i = 0; i < nvals; i++) {
-                    //         this->contents().at( _n_lower ).at( i )
-                    //             = vals[ i ];
-                    //     }
-                    // }
+                    std::copy_n( vals, nvals, _contents[ ind1 ].begin() );
                     return *this;
                 }
 
                 virtual band_diagonal_matrix<ELEMENTTYPE>& set_row(
                     size_t row, size_t nvals, const size_t *column_inds,
                     const ELEMENTTYPE *vals ) override {
-                    for (size_t i = 0; i < nvals; i++) {
+                    for (size_t i = 0; i < nvals; ++i) {
                         this->set_safe( row, column_inds[ i ], vals[ i ] );
                     }
                     return *this;
@@ -1069,121 +1047,104 @@ namespace NCPA {
                 virtual band_diagonal_matrix<ELEMENTTYPE>& set_row(
                     size_t row,
                     const std::vector<ELEMENTTYPE>& vals ) override {
-                    if (vals.size() == columns()) {
+                    const std::vector<size_t> inds
+                        = this->band_column_indices( row );
+                    if (vals.size() == inds.size()) {
                         return dynamic_cast<
-                            band_diagonal_matrix<ELEMENTTYPE>&>( this->set_row(
-                            row,
-                            NCPA::arrays::index_vector<size_t>( vals.size() ),
-                            vals ) );
+                            band_diagonal_matrix<ELEMENTTYPE>&>(
+                            this->set_row( row, inds, vals ) );
                     }
-                    if (vals.size() == bandwidth()) {
+                    if (vals.size() == columns()) {
+                        std::vector<size_t> all_inds( vals.size() );
+                        std::iota( all_inds.begin(), all_inds.end(),
+                                   size_t { 0 } );
                         return dynamic_cast<
-                            band_diagonal_matrix<ELEMENTTYPE>&>( this->set_row(
-                            row, band_column_indices( row ), vals ) );
+                            band_diagonal_matrix<ELEMENTTYPE>&>(
+                            this->set_row( row, all_inds, vals ) );
                     }
                     throw std::invalid_argument(
-                        "Value vector size matches neither number of columns "
-                        "nor bandwidth" );
+                        "Value vector size matches neither band size for row "
+                        "nor number of columns" );
                 }
 
                 virtual band_diagonal_matrix<ELEMENTTYPE>& set_row(
                     size_t row, ELEMENTTYPE val ) override {
-                    return set_row(
-                        row, std::vector<ELEMENTTYPE>( bandwidth(), val ) );
+                    const std::vector<size_t> inds
+                        = this->band_column_indices( row );
+                    return dynamic_cast<band_diagonal_matrix<ELEMENTTYPE>&>(
+                        this->set_row(
+                            row, inds,
+                            std::vector<ELEMENTTYPE>( inds.size(), val ) ) );
                 }
 
                 virtual band_diagonal_matrix<ELEMENTTYPE>& set_safe(
                     size_t row, size_t col, ELEMENTTYPE val ) {
                     this->check_size( row, col );
-                    int ind1, ind2;
+                    int ind1 = 0, ind2 = 0;
                     if (rowcol2internal( row, col, ind1, ind2 )
                         != diagonal_index_status_t::INVALID) {
                         return this->set( row, col, val );
-                        // this->internal( ind1,  row ) = val;
-                    } else {
-                        std::ostringstream oss;
-                        oss << "Element [" << row << ", " << col
-                            << "] is out of band.";
-                        throw std::out_of_range( oss.str() );
                     }
+                    std::ostringstream oss;
+                    oss << "Element [" << row << ", " << col
+                        << "] is out of band.";
+                    throw std::out_of_range( oss.str() );
                 }
 
                 virtual band_diagonal_matrix<ELEMENTTYPE>& swap_columns(
-                    size_t ind1, size_t ind2 ) override {
+                    size_t, size_t ) override {
                     throw std::logic_error(
                         "Cannot swap columns of a band-diagonal matrix!" );
                 }
 
                 virtual band_diagonal_matrix<ELEMENTTYPE>& swap_rows(
-                    size_t ind1, size_t ind2 ) override {
+                    size_t, size_t ) override {
                     throw std::logic_error(
                         "Cannot swap rows of a band-diagonal matrix!" );
                 }
 
                 virtual band_diagonal_matrix<ELEMENTTYPE>& transpose()
                     override {
-                    std::vector<std::vector<ELEMENTTYPE>> newcontents
-                        = this->contents();
-                    std::reverse( newcontents.begin(), newcontents.end() );
+                    std::reverse( _contents.begin(), _contents.end() );
                     std::swap( _n_lower, _n_upper );
                     std::swap( _nrows, _ncols );
-                    // if (_n_lower > 0) {
-                    //     // take the zeros from the end and put them up front
-                    //     for (size_t ind1 = 0; ind1 < _n_lower; ind1++) {
-                    //         if (!this->contents().at( ind1 ).empty()) {
-                    //             size_t invalid = _n_lower - ind1;
-
-                    //             for (size_t i = 0; i < invalid; i++) {
-                    //                 newcontents[ ind1 ].pop_back();
-                    //                 newcontents[ ind1 ].insert(
-                    //                     newcontents[ ind1 ].begin(), 1,
-                    //                     _zero );
-                    //             }
-                    //         }
-                    //     }
-                    // }
-                    // if (_n_upper > 0) {
-                    //     // take the zeros from the front and put them at the
-                    //     // end
-                    //     for (size_t ind1 = _n_lower + 1;
-                    //          ind1 < newcontents.size(); ind1++) {
-                    //         if (!this->contents().at( ind1 ).empty()) {
-                    //             size_t invalid = ind1 - _n_lower;
-                    //             for (size_t i = 0; i < invalid; i++) {
-                    //                 newcontents[ ind1 ].erase(
-                    //                     newcontents[ ind1 ].cbegin() );
-                    //                 newcontents[ ind1 ].push_back( _zero );
-                    //             }
-                    //         }
-                    //     }
-                    // }
-                    _contents = newcontents;
                     return *this;
                 }
 
                 virtual size_t upper_bandwidth() const override {
-                    int uband = (int)_n_upper;
-                    int i     = 0;
-                    auto rit  = _contents.crbegin();
-                    while (i < _n_upper && ( rit + ( i++ ) )->empty()) {
-                        uband--;
+                    for (size_t i = _n_upper; i > 0; --i) {
+                        const size_t idx = _n_lower + i;
+                        if (idx < _contents.size()) {
+                            for (const auto& elem : _contents[ idx ]) {
+                                if (!NCPA::constants::is_zero( elem )) {
+                                    return i;
+                                }
+                            }
+                        }
                     }
-                    return uband;
+                    return 0;
                 }
 
                 virtual band_diagonal_matrix<ELEMENTTYPE>& zero() override {
                     _n_lower = 0;
                     _n_upper = 0;
-                    this->contents().clear();
-                    this->contents().resize( 1 );
+                    _contents.clear();
+                    _contents.resize( 1 );
                     return *this;
                 }
 
                 virtual band_diagonal_matrix<ELEMENTTYPE>& zero(
                     size_t row, size_t col ) override {
-                    return this->set( row, col, _zero );
+                    this->check_size( row, col );
+                    int ind1 = 0, ind2 = 0;
+                    if (rowcol2internal( row, col, ind1, ind2 )
+                        == diagonal_index_status_t::VALID) {
+                        _contents[ static_cast<size_t>( ind1 ) ]
+                                 [ static_cast<size_t>( ind2 ) ]
+                            = _zero;
+                    }
+                    return *this;
                 }
-
 
             protected:
                 size_t _nrows, _ncols, _n_lower, _n_upper;
@@ -1193,152 +1154,105 @@ namespace NCPA {
                 const ELEMENTTYPE _zero = NCPA::math::zero<ELEMENTTYPE>();
 
                 void _prep_diagonals() {
-                    this->contents().clear();
-                    this->contents().resize( _n_lower + _n_upper + 1 );
+                    _contents.clear();
+                    _contents.resize( _n_lower + _n_upper + 1 );
                 }
 
                 void _add_subdiagonal( size_t n = 1 ) {
-                    if (n == 0) return;
-                    bool was_empty = this->contents().empty();
-                    this->contents().insert( this->contents().cbegin(), n,
-                                             std::vector<ELEMENTTYPE>() );
+                    if (n == 0) {
+                        return;
+                    }
+                    const bool was_empty = _contents.empty();
+                    _contents.insert( _contents.cbegin(), n,
+                                      std::vector<ELEMENTTYPE>() );
                     if (was_empty) {
-                        // one of the things set was the main diagonal so don't
-                        // count that one
                         --n;
                     }
                     _n_lower += n;
                 }
 
                 void _add_superdiagonal( size_t n = 1 ) {
-                    if (n == 0) return;
-                    bool was_empty = this->contents().empty();
-                    this->contents().insert( this->contents().end(), n,
-                                             std::vector<ELEMENTTYPE>() );
+                    if (n == 0) {
+                        return;
+                    }
+                    const bool was_empty = _contents.empty();
+                    _contents.insert( _contents.end(), n,
+                                      std::vector<ELEMENTTYPE>() );
                     if (was_empty) {
-                        // one of the things set was the main diagonal so don't
-                        // count that one
                         --n;
                     }
                     _n_upper += n;
                 }
 
-                size_t _min_ind2( size_t ind1 ) const {
-                    return 0;
-                    // return (size_t)std::max( (int)_n_lower - (int)ind1, 0 );
-                }
+                size_t _min_ind2( size_t ) const { return 0; }
 
                 size_t _max_ind2( size_t ind1 ) const {
-                    return this->diagonal_size( (int)ind1 - (int)_n_lower );
-                    // return _min_ind2( ind1 ) + this->diagonal_size( ind1 ) -
-                    // 1; return (size_t)std::min( this->rows(),
-                    //                          this->rows() + _n_lower - ind1
-                    //                          );
+                    return this->diagonal_size(
+                        static_cast<int>( ind1 )
+                        - static_cast<int>( _n_lower ) );
                 }
-
-                // virtual band_diagonal_matrix<ELEMENTTYPE>& _add(
-                //     const band_diagonal_matrix<ELEMENTTYPE>& b,
-                //     ELEMENTTYPE modifier = 1.0 ) {
-                //     this->check_size( b );
-                //     size_t new_n_lower = std::max( _n_lower, b._n_lower );
-                //     size_t new_n_upper = std::max( _n_upper, b._n_upper );
-                //     std::vector<std::vector<ELEMENTTYPE>> newcontents(
-                //         new_n_lower + new_n_upper + 1 );
-
-                //     // diagonals first
-                //     newcontents[ new_n_lower ] = NCPA::arrays::add_vectors(
-                //         this->contents()[ _n_lower ],
-                //         NCPA::arrays::scale_vector( b.contents()[ b._n_lower
-                //         ],
-                //                                     modifier ) );
-
-                //     // subdiagonals
-                //     for (size_t n = 1; n < new_n_lower; n++) {
-                //         if (n <= _n_lower && n <= b._n_lower) {
-                //             newcontents[ new_n_lower - n ]
-                //                 = NCPA::arrays::add_vectors(
-                //                     this->contents()[ _n_lower - n ],
-                //                     NCPA::arrays::scale_vector(
-                //                         b.contents()[ b._n_lower - n ],
-                //                         modifier ) );
-                //         } else if (n <= _n_lower) {
-                //             newcontents[ new_n_lower - n ]
-                //                 = this->contents()[ _n_lower - n ];
-                //         } else if (n <= b._n_lower) {
-                //             newcontents[ new_n_lower - n ]
-                //                 = NCPA::arrays::scale_vector(
-                //                     b.contents()[ b._n_lower - n ], modifier
-                //                     );
-                //         }
-                //     }
-
-                //     // superdiagonals
-                //     for (size_t n = 1; n < new_n_upper; n++) {
-                //         if (n <= _n_upper && n <= b._n_upper) {
-                //             newcontents[ new_n_lower + n ]
-                //                 = NCPA::arrays::add_vectors(
-                //                     this->contents()[ _n_lower + n ],
-                //                     NCPA::arrays::scale_vector(
-                //                         b.contents()[ b._n_lower + n ],
-                //                         modifier ) );
-                //         } else if (n <= _n_upper) {
-                //             newcontents[ new_n_lower + n ]
-                //                 = this->contents()[ _n_lower + n ];
-                //         } else if (n <= b._n_upper) {
-                //             newcontents[ new_n_lower + n ]
-                //                 = NCPA::arrays::scale_vector(
-                //                     b.contents()[ b._n_lower + n ], modifier
-                //                     );
-                //         }
-                //     }
-                //     _contents = newcontents;
-                //     _n_lower  = new_n_lower;
-                //     _n_upper  = new_n_upper;
-                //     return *this;
-                //     ;
-                // }
 
                 static void _do_band_diagonal_multiply(
                     const band_diagonal_matrix<ELEMENTTYPE>& a,
                     const band_diagonal_matrix<ELEMENTTYPE>& b,
                     band_diagonal_matrix<ELEMENTTYPE>& product ) {
-                    int prows      = (int)( product.rows() );
-                    int pcols      = (int)( product.columns() );
-                    // int new_n_lower = product.lower_bandwidth();
-                    // int new_n_upper = product.upper_bandwidth();
-                    int newlowbw   = a.lower_bandwidth() + b.lower_bandwidth();
-                    int newupbw    = a.upper_bandwidth() + b.upper_bandwidth();
-                    size_t counter = 0;
-                    for (int r = 0; r < (int)product.rows(); ++r) {
-                        int cmin = std::max( 0, r - newlowbw );
-                        int cmax
-                            = std::min( (int)product.rows() - 1, r + newupbw );
-                        for (int c = cmin; c <= cmax; ++c) {
-                            // for (int c = 0; c < (int)product.columns(); ++c)
-                            // {
-                            int min_k_a
-                                = std::max( r - (int)a.lower_bandwidth(), 0 );
-                            int max_k_a
-                                = std::min( r + (int)a.upper_bandwidth(),
-                                            (int)a.columns() - 1 );
-                            int min_k_b
-                                = std::min( c - (int)b.upper_bandwidth(), 0 );
-                            int max_k_b
-                                = std::max( c + (int)b.lower_bandwidth(),
-                                            (int)b.rows() - 1 );
-                            int min_k = std::max( min_k_a, min_k_b );
-                            int max_k = std::min( max_k_a, max_k_b );
+                    const std::ptrdiff_t prows
+                        = static_cast<std::ptrdiff_t>( product.rows() );
+                    const std::ptrdiff_t pcols
+                        = static_cast<std::ptrdiff_t>( product.columns() );
+                    const std::ptrdiff_t acols
+                        = static_cast<std::ptrdiff_t>( a.columns() );
+                    const std::ptrdiff_t albw
+                        = static_cast<std::ptrdiff_t>( a.lower_bandwidth() );
+                    const std::ptrdiff_t aubw
+                        = static_cast<std::ptrdiff_t>( a.upper_bandwidth() );
+                    const std::ptrdiff_t blbw
+                        = static_cast<std::ptrdiff_t>( b.lower_bandwidth() );
+                    const std::ptrdiff_t bubw
+                        = static_cast<std::ptrdiff_t>( b.upper_bandwidth() );
+                    const std::ptrdiff_t newlowbw = albw + blbw;
+                    const std::ptrdiff_t newupbw  = aubw + bubw;
+                    const ELEMENTTYPE z0          = NCPA::math::zero<ELEMENTTYPE>();
 
-                            // for (int k = 0; k < a.columns(); ++k) {
-                            for (int k = min_k; k <= max_k; ++k) {
-                                if (a.has_diagonal( k - r )
-                                    && b.has_diagonal( c - k )) {
-                                    product.set( r, c,
-                                                 product.get( r, c )
-                                                     + a.get( r, k )
-                                                           * b.get( k, c ) );
+                    size_t counter = 0;
+                    for (std::ptrdiff_t r = 0; r < prows; ++r) {
+                        const std::ptrdiff_t cmin
+                            = std::max<std::ptrdiff_t>( 0, r - newlowbw );
+                        const std::ptrdiff_t cmax
+                            = std::min<std::ptrdiff_t>( pcols - 1,
+                                                         r + newupbw );
+                        const std::ptrdiff_t min_k_a
+                            = std::max<std::ptrdiff_t>( 0, r - albw );
+                        const std::ptrdiff_t max_k_a
+                            = std::min<std::ptrdiff_t>( acols - 1, r + aubw );
+                        for (std::ptrdiff_t c = cmin; c <= cmax; ++c) {
+                            const std::ptrdiff_t min_k_b
+                                = std::max<std::ptrdiff_t>( 0, c - bubw );
+                            const std::ptrdiff_t max_k_b
+                                = std::min<std::ptrdiff_t>( acols - 1,
+                                                             c + blbw );
+                            const std::ptrdiff_t min_k
+                                = std::max( min_k_a, min_k_b );
+                            const std::ptrdiff_t max_k
+                                = std::min( max_k_a, max_k_b );
+                            ELEMENTTYPE acc = z0;
+                            bool nonzero    = false;
+                            for (std::ptrdiff_t k = min_k; k <= max_k; ++k) {
+                                if (a.has_diagonal(
+                                        static_cast<int>( k - r ) )
+                                    && b.has_diagonal(
+                                        static_cast<int>( c - k ) )) {
+                                    acc += a.get( static_cast<size_t>( r ),
+                                                  static_cast<size_t>( k ) )
+                                         * b.get( static_cast<size_t>( k ),
+                                                  static_cast<size_t>( c ) );
+                                    nonzero = true;
                                     ++counter;
                                 }
+                            }
+                            if (nonzero && !NCPA::constants::is_zero( acc )) {
+                                product.set( static_cast<size_t>( r ),
+                                             static_cast<size_t>( c ), acc );
                             }
                         }
                     }
@@ -1346,17 +1260,20 @@ namespace NCPA {
                                << a.columns() << " and " << b.rows() << "x"
                                << b.columns() << " matrices took " << counter
                                << " operations." << std::endl;
-                    return;
                 }
 
                 static void _do_diagonal_multiply(
                     const band_diagonal_matrix<ELEMENTTYPE>& a,
                     const band_diagonal_matrix<ELEMENTTYPE>& b,
                     band_diagonal_matrix<ELEMENTTYPE>& product ) {
-                    size_t nd = a.diagonal_size( 0 );
-                    product.zero().resize( nd, nd );
+                    product.clear().resize( a.rows(), b.columns() );
+                    const size_t nd = std::min(
+                        { a.rows(), a.columns(), b.columns() } );
                     for (size_t i = 0; i < nd; ++i) {
-                        product.set( i, i, a.get( i, i ) * b.get( i, i ) );
+                        const ELEMENTTYPE val = a.get( i, i ) * b.get( i, i );
+                        if (!NCPA::constants::is_zero( val )) {
+                            product.set( i, i, val );
+                        }
                     }
                 }
         };

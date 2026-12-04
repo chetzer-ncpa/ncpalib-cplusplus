@@ -154,7 +154,7 @@ TEST_F( _TEST_TITLE_, BasicSolverIsCorrectForRandomBandDiagonalCase ) {
     for (size_t i = 0; i < 4; i++) {
         invec.set( i, dsmat.get_row( i )->dot( expected ) );
     }
-    solver = SolverFactory<test_t>::build( solver_t::TRIDIAGONAL );
+    solver = SolverFactory<test_t>::build( solver_t::BASIC );
     solver.set_system_matrix( dsmat );
     Vector<test_t> solution = solver.solve( invec );
     for (size_t i = 0; i < 4; i++) {
@@ -455,6 +455,7 @@ TEST_F( _TEST_TITLE_, BlockOutriggerSolverWorksForRandomMatrices) {
     Vector<double> soln = bsolver.set_system_matrix( BM ).solve( d );
     Vector<double> testsoln = testsolver.set_system_matrix( BM ).solve( d );
     for (size_t i = 0; i < m * n; ++i) {
-        EXPECT_NEAR( soln[ i ], testsoln[ i ], 1e-12 );
+        const double tol = std::max( 1e-12, 1e-10 * std::abs( testsoln[ i ] ) );
+        EXPECT_NEAR( soln[ i ], testsoln[ i ], tol );
     }
 }

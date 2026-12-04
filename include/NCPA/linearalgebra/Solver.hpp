@@ -1,5 +1,27 @@
 #pragma once
 
+/**
+ * @file Solver.hpp
+ * @brief Value-semantics wrapper for polymorphic linear system solvers.
+ *
+ * `NCPA::linear::Solver<ELEMENTTYPE>` wraps any concrete
+ * `abstract_linear_system_solver<ELEMENTTYPE>` backend (general LU,
+ * band-diagonal, tridiagonal, block-tridiagonal, block-outrigger, or future
+ * PETSc/LAPACK backends). Factorizations are cached when
+ * `set_system_matrix()` is called so repeated `solve()` calls for multiple
+ * right-hand sides are fast.
+ *
+ * @code{.cpp}
+ * #include "NCPA/linearalgebra.hpp"
+ * using namespace NCPA::linear;
+ *
+ * Solver<double> solver = SolverFactory<double>::build( solver_t::BASIC );
+ * solver.set_system_matrix( A );
+ * Vector<double> x1 = solver.solve( b1 );
+ * Vector<double> x2 = solver.solve( b2 );
+ * @endcode
+ */
+
 #include "NCPA/arrays.hpp"
 #include "NCPA/linearalgebra/abstract_linear_system_solver.hpp"
 #include "NCPA/linearalgebra/declarations.hpp"
@@ -9,62 +31,41 @@
 #include "NCPA/math.hpp"
 #include "NCPA/types.hpp"
 
-#include <cmath>
-#include <complex>
-#include <cstring>
-#include <initializer_list>
-#include <iostream>
-#include <map>
 #include <memory>
-#include <sstream>
-#include <vector>
-
-NCPA_LINEARALGEBRA_DECLARE_FRIEND_BINARY_OPERATORS( NCPA::linear::Solver,
-                                                    ELEMENTTYPE )
+#include <stdexcept>
 
 namespace NCPA {
     namespace linear {
         NCPA_LINEARALGEBRA_DECLARE_SPECIALIZED_TEMPLATE  //
             class Solver<ELEMENTTYPE, _ENABLE_IF_ELEMENTTYPE_IS_NUMERIC> {
             public:
-                Solver() {}
+                Solver() = default;
 
                 Solver(
                     std::unique_ptr<abstract_linear_system_solver<ELEMENTTYPE>>
                         ptr ) :
-                    Solver<ELEMENTTYPE>() {
-                    _ptr = std::move( ptr );
+                    _ptr { std::move( ptr ) } {}
+
+                Solver( const Solver<ELEMENTTYPE>& other ) {
+                    if (other._ptr) {
+                        _ptr = other._ptr->clone();
+                    }
                 }
 
-                // copy constructor
-                Solver( const Solver<ELEMENTTYPE>& other ) :
-                    Solver<ELEMENTTYPE>() {
-                    _ptr = other._ptr->clone();
-                }
-
-                /**
-                 * Move constructor.
-                 * @param source The vector to assimilate.
-                 */
-                Solver( Solver<ELEMENTTYPE>&& source ) noexcept :
-                    Solver<ELEMENTTYPE>() {
+                Solver( Solver<ELEMENTTYPE>&& source ) noexcept {
                     swap( *this, source );
                 }
 
-                ~Solver() {}
+                virtual ~Solver() = default;
 
-                /**
-                 * Assignment operator.
-                 * @param other The solver to assign to this.
-                 */
-                Solver<ELEMENTTYPE>& operator=( Solver<ELEMENTTYPE> other ) {
+                Solver<ELEMENTTYPE>& operator=(
+                    Solver<ELEMENTTYPE> other ) noexcept {
                     swap( *this, other );
                     return *this;
                 }
 
                 std::unique_ptr<Solver<ELEMENTTYPE>> clone() const {
-                    return std::unique_ptr<Solver<ELEMENTTYPE>>(
-                        new Solver<ELEMENTTYPE>( *this ) );
+                    return std::make_unique<Solver<ELEMENTTYPE>>( *this );
                 }
 
                 friend void swap( Solver<ELEMENTTYPE>& a,
@@ -74,7 +75,11 @@ namespace NCPA {
                 }
 
                 explicit operator bool() const {
-                    return ( _ptr ? true : false );
+                    return static_cast<bool>( _ptr );
+                }
+
+                virtual bool ready() const {
+                    return ( _ptr && _ptr->ready() );
                 }
 
                 virtual Solver<ELEMENTTYPE>& set_system_matrix(

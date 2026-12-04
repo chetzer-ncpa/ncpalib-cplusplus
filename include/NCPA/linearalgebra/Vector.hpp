@@ -1,5 +1,25 @@
+/**
+ * @file Vector.hpp
+ * @brief Value-semantics front-end wrapper for polymorphic `abstract_vector`
+ *        implementations.
+ *
+ * `NCPA::linear::Vector<T>` owns a `std::unique_ptr<abstract_vector<T>>`
+ * (dense, sparse, or future external backends) and provides value semantics,
+ * arithmetic operators, bilinear `dot()`, `hermitian_dot()`, `norm()`, and
+ * `conjugate()`.
+ *
+ * @code{.cpp}
+ * #include "NCPA/linearalgebra.hpp"
+ *
+ * using namespace NCPA::linear;
+ *
+ * auto v = VectorFactory<double>::build( vector_t::DENSE );
+ * v.set( { 3.0, 4.0 } );
+ * double n = v.norm();          // 5.0
+ * double d = v.dot( v );        // 25.0
+ * @endcode
+ */
 #pragma once
-
 
 #include "NCPA/arrays.hpp"
 #include "NCPA/constants.hpp"
@@ -11,88 +31,53 @@
 
 #include <cmath>
 #include <complex>
-#include <cstring>
+#include <cstddef>
 #include <initializer_list>
 #include <iostream>
 #include <map>
 #include <memory>
 #include <sstream>
+#include <stdexcept>
+#include <string>
+#include <type_traits>
 #include <vector>
-
-
-// NCPA_LINEARALGEBRA_DECLARE_FRIEND_FUNCTIONS( NCPA::linear::Vector,
-//                                              ELEMENTTYPE );
-
-template<typename ELEMENTTYPE>
-std::ostream& operator<<( std::ostream& os,
-                          const NCPA::linear::Vector<ELEMENTTYPE>& vec );
-
-// NCPA_LINEARALGEBRA_DECLARE_FRIEND_FUNCTIONS( NCPA::linear::WrapperVector,
-//                                              ELEMENTTYPE );
-
-// template<typename ELEMENTTYPE>
-// std::ostream& operator<<(
-//     std::ostream& os, const NCPA::linear::WrapperVector<ELEMENTTYPE>& vec );
-
-NCPA_LINEARALGEBRA_DECLARE_FRIEND_BINARY_OPERATORS( NCPA::linear::Vector,
-                                                    ELEMENTTYPE );
-
-// NCPA_LINEARALGEBRA_DECLARE_FRIEND_BINARY_OPERATORS(
-//     NCPA::linear::WrapperVector, ELEMENTTYPE );
 
 namespace NCPA {
     namespace linear {
-        NCPA_LINEARALGEBRA_DECLARE_SPECIALIZED_TEMPLATE  //
-            class Vector<ELEMENTTYPE, _ENABLE_IF_ELEMENTTYPE_IS_NUMERIC> {
+
+        template<typename ELEMENTTYPE>
+        class Vector<ELEMENTTYPE,
+                     std::enable_if_t<NCPA::types::is_numeric_v<ELEMENTTYPE>>> {
             public:
                 friend class Matrix<ELEMENTTYPE>;
 
-                Vector() {}
+                Vector() = default;
 
                 Vector( std::unique_ptr<abstract_vector<ELEMENTTYPE>> ptr ) :
-                    Vector<ELEMENTTYPE>() {
-                    _ptr = std::move( ptr );
-                }
+                    _ptr( std::move( ptr ) ) {}
 
-                // copy constructor
+                Vector( const abstract_vector<ELEMENTTYPE>& vec ) :
+                    _ptr( vec.clone() ) {}
+
                 Vector( const Vector<ELEMENTTYPE>& other,
-                        bool fresh = false ) :
-                    Vector<ELEMENTTYPE>() {
-                    if (fresh) {
-                        _ptr = std::move( other._ptr->default_clone() );
-                    } else {
-                        _ptr = std::move( other._ptr->clone() );
+                        bool fresh = false ) {
+                    if (other._ptr) {
+                        _ptr = fresh ? other._ptr->default_clone()
+                                     : other._ptr->clone();
                     }
                 }
 
-                /**
-                 * Move constructor.
-                 * @param source The vector to assimilate.
-                 */
                 Vector( Vector<ELEMENTTYPE>&& source ) noexcept :
-                    Vector<ELEMENTTYPE>() {
-                    swap( *this, source );
-                }
+                    _ptr( std::move( source._ptr ) ) {}
 
-                virtual ~Vector() {}
+                virtual ~Vector() = default;
 
-                friend void swap(
-                    Vector<ELEMENTTYPE>& a, Vector<ELEMENTTYPE>& b ) noexcept {
+                friend void swap( Vector<ELEMENTTYPE>& a,
+                                  Vector<ELEMENTTYPE>& b ) noexcept {
                     using std::swap;
                     swap( a._ptr, b._ptr );
                 }
 
-                // friend Vector<ELEMENTTYPE> operator*(
-                //     const Vector<ELEMENTTYPE>& a,
-                //     const Matrix<ELEMENTTYPE>& b );
-                // friend Vector<ELEMENTTYPE> operator*(
-                //     const Matrix<ELEMENTTYPE>& a,
-                //     const Vector<ELEMENTTYPE>& b );
-
-                /**
-                 * Assignment operator.
-                 * @param other The vector to assign to this.
-                 */
                 Vector<ELEMENTTYPE>& operator=( Vector<ELEMENTTYPE> other ) {
                     swap( *this, other );
                     return *this;
@@ -117,10 +102,14 @@ namespace NCPA {
                     return *this;
                 }
 
+                virtual size_t count_nonzero_indices() const {
+                    return _ptr ? _ptr->count_nonzero_indices() : 0;
+                }
+
                 virtual ELEMENTTYPE& get( size_t n ) {
                     check_pointer();
                     return _ptr->get( n );
-                };
+                }
 
                 virtual const ELEMENTTYPE& get( size_t n ) const {
                     check_pointer();
@@ -128,7 +117,12 @@ namespace NCPA {
                 }
 
                 virtual bool is_zero() const {
-                    return !( _ptr && !( _ptr->is_zero() ) );
+                    return !_ptr || _ptr->is_zero();
+                }
+
+                virtual bool is_zero( size_t index ) const {
+                    check_pointer();
+                    return _ptr->is_zero( index );
                 }
 
                 virtual std::map<size_t, ELEMENTTYPE> nonzero() const {
@@ -138,10 +132,9 @@ namespace NCPA {
 
                 virtual std::vector<size_t> nonzero_indices() const {
                     if (_ptr) {
-                        return this->_ptr->nonzero_indices();
-                    } else {
-                        return std::vector<size_t>();
+                        return _ptr->nonzero_indices();
                     }
+                    return {};
                 }
 
                 virtual void print( std::ostream& os = std::cout ) const {
@@ -156,7 +149,7 @@ namespace NCPA {
 
                 virtual size_t size() const {
                     return _ptr ? _ptr->size() : 0;
-                };
+                }
 
                 virtual Vector<ELEMENTTYPE>& zero() {
                     check_pointer();
@@ -170,11 +163,17 @@ namespace NCPA {
                     return *this;
                 }
 
-                virtual Vector<ELEMENTTYPE>& as_array( size_t n,
+                virtual Vector<ELEMENTTYPE>& as_array( size_t& n,
                                                        ELEMENTTYPE *& vals ) {
                     check_pointer();
                     _ptr->as_array( n, vals );
                     return *this;
+                }
+
+                virtual Vector<ELEMENTTYPE>& as_array( size_t&& n,
+                                                       ELEMENTTYPE *& vals ) {
+                    size_t tmp = n;
+                    return as_array( tmp, vals );
                 }
 
                 virtual Vector<ELEMENTTYPE>& set( size_t n, ELEMENTTYPE val ) {
@@ -184,7 +183,7 @@ namespace NCPA {
                 }
 
                 virtual Vector<ELEMENTTYPE>& set( size_t n,
-                                                  ELEMENTTYPE *val ) {
+                                                  const ELEMENTTYPE *val ) {
                     check_pointer();
                     _ptr->set( n, val );
                     return *this;
@@ -212,29 +211,41 @@ namespace NCPA {
                 virtual Vector<ELEMENTTYPE>& scale(
                     const Vector<ELEMENTTYPE>& b ) {
                     check_pointer();
+                    b.check_pointer();
                     _ptr->scale( *( b._ptr ) );
                     return *this;
                 }
 
-                virtual Vector<ELEMENTTYPE> subvector( size_t start,
-                                                       size_t end ) const {
+                virtual Vector<ELEMENTTYPE> subvector(
+                    size_t start, size_t elements ) const {
                     check_pointer();
                     return Vector<ELEMENTTYPE>(
-                        _ptr->subvector( start, end ) );
+                        _ptr->subvector( start, elements ) );
                 }
 
                 virtual Vector<ELEMENTTYPE>& splice(
                     const Vector<ELEMENTTYPE>& v, size_t start,
                     size_t elements ) {
                     check_pointer();
+                    v.check_pointer();
                     _ptr->splice( *v.internal(), start, elements );
                     return *this;
                 }
 
-                virtual Vector<ELEMENTTYPE>& add(
-                    const Vector<ELEMENTTYPE>& b ) {
+                virtual Vector<ELEMENTTYPE>& splice(
+                    const Vector<ELEMENTTYPE>& v, size_t start ) {
                     check_pointer();
-                    _ptr->add( *( b._ptr ) );
+                    v.check_pointer();
+                    _ptr->splice( *v.internal(), start );
+                    return *this;
+                }
+
+                virtual Vector<ELEMENTTYPE>& add(
+                    const Vector<ELEMENTTYPE>& b,
+                    ELEMENTTYPE modifier = NCPA::constants::one<ELEMENTTYPE>() ) {
+                    check_pointer();
+                    b.check_pointer();
+                    _ptr->add( *( b._ptr ), modifier );
                     return *this;
                 }
 
@@ -246,87 +257,98 @@ namespace NCPA {
 
                 virtual ELEMENTTYPE dot( const Vector<ELEMENTTYPE>& b ) const {
                     check_pointer();
+                    b.check_pointer();
                     return _ptr->dot( *( b._ptr ) );
                 }
 
-                // implementations, not abstract
+                virtual ELEMENTTYPE hermitian_dot(
+                    const Vector<ELEMENTTYPE>& b ) const {
+                    check_pointer();
+                    b.check_pointer();
+                    return _ptr->hermitian_dot( *( b._ptr ) );
+                }
+
+                virtual double norm() const {
+                    check_pointer();
+                    return _ptr->norm();
+                }
+
+                virtual Vector<ELEMENTTYPE>& conjugate() {
+                    check_pointer();
+                    _ptr->conjugate();
+                    return *this;
+                }
+
+                virtual Vector<ELEMENTTYPE>& finalize() {
+                    if (_ptr) {
+                        _ptr->finalize();
+                    }
+                    return *this;
+                }
+
+                virtual bool is_finalized() const {
+                    return !_ptr || _ptr->is_finalized();
+                }
+
                 virtual bool equals( const Vector<ELEMENTTYPE>& other ) const {
-                    if (!_ptr || !( other._ptr )) {
+                    if (!_ptr && !other._ptr) {
+                        return true;
+                    }
+                    if (!_ptr || !other._ptr) {
                         return false;
                     }
-                    if (size() != other.size()) {
-                        return false;
-                    }
-                    for (auto i = 0; i < size(); i++) {
-                        if (get( i ) != other.get( i )) {
-                            return false;
-                        }
-                    }
-                    return true;
+                    return _ptr->equals( *( other._ptr ) );
                 }
 
                 virtual Vector<ELEMENTTYPE> operator-() const {
                     check_pointer();
-                    return Vector<ELEMENTTYPE>( *this ).scale(
-                        -NCPA::constants::one<ELEMENTTYPE>() );
+                    Vector<ELEMENTTYPE> out( *this );
+                    out.scale( -NCPA::constants::one<ELEMENTTYPE>() );
+                    return out;
                 }
 
                 virtual Vector<ELEMENTTYPE>& operator+=(
                     const Vector<ELEMENTTYPE>& other ) {
-                    check_pointer();
-                    this->add( other );
-                    return *this;
+                    return this->add( other );
                 }
 
                 virtual Vector<ELEMENTTYPE>& operator+=(
                     const ELEMENTTYPE& other ) {
-                    check_pointer();
-                    this->add( other );
-                    return *this;
+                    return this->add( other );
                 }
 
                 virtual Vector<ELEMENTTYPE>& operator-=(
                     const Vector<ELEMENTTYPE>& other ) {
-                    check_pointer();
-                    this->add( -other );
-                    return *this;
+                    return this->add(
+                        other, -NCPA::constants::one<ELEMENTTYPE>() );
                 }
 
                 virtual Vector<ELEMENTTYPE>& operator-=(
                     const ELEMENTTYPE& other ) {
-                    check_pointer();
-                    this->add( -other );
-                    return *this;
+                    return this->add( -other );
                 }
 
                 virtual Vector<ELEMENTTYPE>& operator*=(
                     const Vector<ELEMENTTYPE>& other ) {
-                    check_pointer();
-                    this->scale( other );
-                    return *this;
+                    return this->scale( other );
                 }
 
                 virtual Vector<ELEMENTTYPE>& operator*=(
                     const ELEMENTTYPE& other ) {
-                    check_pointer();
-                    this->scale( other );
-                    return *this;
+                    return this->scale( other );
                 }
 
                 virtual Vector<ELEMENTTYPE>& operator/=(
                     const ELEMENTTYPE& other ) {
-                    check_pointer();
-                    this->scale( NCPA::constants::one<ELEMENTTYPE>() / other );
-                    return *this;
+                    return this->scale(
+                        NCPA::constants::one<ELEMENTTYPE>() / other );
                 }
 
                 virtual ELEMENTTYPE& operator[]( size_t i ) {
-                    // check_pointer();
                     return get( i );
                 }
 
                 virtual const ELEMENTTYPE& operator[]( size_t i ) const {
-                    // check_pointer();
                     return get( i );
                 }
 
@@ -340,11 +362,10 @@ namespace NCPA {
                     return !( a.equals( b ) );
                 }
 
-                // friend binary operators
                 friend std::ostream& operator<<(
                     std::ostream& os, const Vector<ELEMENTTYPE>& vec ) {
                     os << "[ ";
-                    for (size_t r = 0; r < vec.size(); r++) {
+                    for (size_t r = 0; r < vec.size(); ++r) {
                         if (r > 0) {
                             os << ", ";
                         }
@@ -391,7 +412,7 @@ namespace NCPA {
                     return out;
                 }
 
-                friend NCPA::linear::Vector<ELEMENTTYPE> operator*(
+                friend Vector<ELEMENTTYPE> operator*(
                     const Vector<ELEMENTTYPE>& c1,
                     const Vector<ELEMENTTYPE>& c2 ) {
                     Vector<ELEMENTTYPE> out( c1 );
@@ -424,36 +445,23 @@ namespace NCPA {
                     }
                 }
 
-                explicit operator bool() const {
-                    return ( _ptr ? true : false );
+                explicit operator bool() const noexcept {
+                    return static_cast<bool>( _ptr );
                 }
 
-                template<typename U = ELEMENTTYPE,
-                         ENABLE_FUNCTION_IF_COMPLEX( U )>
                 void print_nonzero( std::ostream& os,
-                                    const std::string& sep = " " ) {
-                    ELEMENTTYPE element;
-                    os << this->size() << std::endl;
-                    auto nzinds = this->_ptr->nonzero_indices();
-
-                    for (auto cit = nzinds.cbegin(); cit != nzinds.cend();
-                         ++cit) {
-                        element = this->get( *cit );
-                        os << *cit << sep << element.real() << sep
-                           << element.imag() << std::endl;
-                    }
-                }
-
-                template<typename U = ELEMENTTYPE,
-                         ENABLE_FUNCTION_IF_REAL( U )>
-                void print_nonzero( std::ostream& os,
-                                    const std::string& sep = " " ) {
-                    os << this->size() << std::endl;
-
-                    auto nzinds = this->_ptr->nonzero_indices();
-                    for (auto cit = nzinds.cbegin(); cit != nzinds.cend();
-                         ++cit) {
-                        os << *cit << sep << this->get( *cit ) << std::endl;
+                                    const std::string& sep = " " ) const {
+                    check_pointer();
+                    os << this->size() << '\n';
+                    const auto nzinds = _ptr->nonzero_indices();
+                    for (size_t idx : nzinds) {
+                        const ELEMENTTYPE element = this->get( idx );
+                        if constexpr (NCPA::types::is_complex_v<ELEMENTTYPE>) {
+                            os << idx << sep << element.real() << sep
+                               << element.imag() << '\n';
+                        } else {
+                            os << idx << sep << element << '\n';
+                        }
                     }
                 }
 
@@ -469,5 +477,6 @@ namespace NCPA {
             private:
                 std::unique_ptr<abstract_vector<ELEMENTTYPE>> _ptr;
         };
+
     }  // namespace linear
 }  // namespace NCPA

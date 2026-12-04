@@ -1,68 +1,62 @@
+/**
+ * @file sparse_vector.hpp
+ * @brief Ordered-map sparse vector implementation of `abstract_vector`.
+ */
 #pragma once
 
 #include "NCPA/arrays.hpp"
 #include "NCPA/cloneable.hpp"
+#include "NCPA/constants.hpp"
 #include "NCPA/linearalgebra/abstract_vector.hpp"
 #include "NCPA/linearalgebra/declarations.hpp"
 #include "NCPA/linearalgebra/defines.hpp"
 #include "NCPA/math.hpp"
 #include "NCPA/types.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <complex>
-#include <cstring>
+#include <cstddef>
 #include <initializer_list>
 #include <map>
 #include <memory>
 #include <sstream>
+#include <stdexcept>
+#include <type_traits>
 #include <vector>
-
-// NCPA_LINEARALGEBRA_DECLARE_FRIEND_FUNCTIONS( NCPA::linear::sparse_vector,
-//                                              ELEMENTTYPE );
 
 namespace NCPA {
     namespace linear {
-        NCPA_LINEARALGEBRA_DECLARE_SPECIALIZED_TEMPLATE  //
-            class sparse_vector<ELEMENTTYPE, _ENABLE_IF_ELEMENTTYPE_IS_NUMERIC>
-            : // public abstract_vector<ELEMENTTYPE>,
-              public Cloneable<sparse_vector<ELEMENTTYPE>,
+
+        template<typename ELEMENTTYPE>
+        class sparse_vector<
+            ELEMENTTYPE,
+            std::enable_if_t<NCPA::types::is_numeric_v<ELEMENTTYPE>>>
+            : public Cloneable<sparse_vector<ELEMENTTYPE>,
                                abstract_vector<ELEMENTTYPE>> {
             public:
-                sparse_vector() {}
+                using abstract_vector<ELEMENTTYPE>::splice;
 
-                sparse_vector( const std::vector<ELEMENTTYPE>& v ) :
-                    sparse_vector() {
-                    set( v );
-                }
+                sparse_vector() = default;
 
-                sparse_vector( size_t n ) : sparse_vector<ELEMENTTYPE>() {
-                    if (n > 0) {
-                        resize( n );
-                    }
-                }
+                sparse_vector( const std::vector<ELEMENTTYPE>& v ) { set( v ); }
+
+                explicit sparse_vector( size_t n ) : _capacity( n ) {}
 
                 sparse_vector( const std::initializer_list<ELEMENTTYPE>& v ) :
-                    sparse_vector( std::vector<ELEMENTTYPE>( v ) ) {
-                    // set( std::vector<ELEMENTTYPE>( v ) );
-                }
+                    sparse_vector( std::vector<ELEMENTTYPE>( v ) ) {}
 
-                // copy constructor
                 sparse_vector( const sparse_vector<ELEMENTTYPE>& other ) :
-                    sparse_vector<ELEMENTTYPE>() {
-                    _elements = other._elements;
-                    _capacity = other._capacity;
-                }
+                    _capacity( other._capacity ),
+                    _elements( other._elements ) {}
 
-                /**
-                 * Move constructor.
-                 * @param source The vector to assimilate.
-                 */
                 sparse_vector( sparse_vector<ELEMENTTYPE>&& source ) noexcept :
-                    sparse_vector<ELEMENTTYPE>() {
-                    swap( *this, source );
+                    _capacity( source._capacity ),
+                    _elements( std::move( source._elements ) ) {
+                    source._capacity = 0;
                 }
 
-                virtual ~sparse_vector() {}
+                virtual ~sparse_vector() = default;
 
                 friend void swap( sparse_vector<ELEMENTTYPE>& a,
                                   sparse_vector<ELEMENTTYPE>& b ) noexcept {
@@ -73,10 +67,6 @@ namespace NCPA {
                     swap( a._capacity, b._capacity );
                 }
 
-                /**
-                 * Assignment operator.
-                 * @param other The vector to assign to this.
-                 */
                 sparse_vector<ELEMENTTYPE>& operator=(
                     sparse_vector<ELEMENTTYPE> other ) {
                     swap( *this, other );
@@ -86,36 +76,31 @@ namespace NCPA {
                 virtual sparse_vector<ELEMENTTYPE>& set(
                     size_t n, const ELEMENTTYPE *val ) override {
                     clear();
-                    for (size_t i = 0; i < n; i++) {
-                        if (!NCPA::math::is_zero( val[ i ] )) {
-                            // std::cout << "Setting _elements[" << i << "]
-                            // = " << val[i] << std::endl;
-                            _elements[ i ] = val[ i ];
+                    for (size_t i = 0; i < n; ++i) {
+                        if (!NCPA::constants::is_zero( val[ i ] )) {
+                            _elements.emplace_hint( _elements.end(), i,
+                                                    val[ i ] );
                         }
                     }
-
                     _capacity = n;
-                    // return *dynamic_cast<abstract_vector<ELEMENTTYPE> *>(
-                    //     this );
                     return *this;
                 }
 
                 virtual sparse_vector<ELEMENTTYPE>& set(
                     const std::vector<ELEMENTTYPE>& v ) override {
-                    return set( v.size(), &v[ 0 ] );
+                    return set( v.size(), v.data() );
                 }
 
                 virtual sparse_vector<ELEMENTTYPE>& set(
                     ELEMENTTYPE val ) override {
-                    if (NCPA::math::is_zero( val )) {
+                    if (NCPA::constants::is_zero( val )) {
                         _elements.clear();
                     } else {
-                        for (size_t i = 0; i < _capacity; i++) {
-                            set( i, val );
+                        _elements.clear();
+                        for (size_t i = 0; i < _capacity; ++i) {
+                            _elements.emplace_hint( _elements.end(), i, val );
                         }
                     }
-                    // return *dynamic_cast<abstract_vector<ELEMENTTYPE> *>(
-                    //     this );
                     return *this;
                 }
 
@@ -124,69 +109,38 @@ namespace NCPA {
                 virtual const ELEMENTTYPE& get( size_t n ) const override {
                     _check_out_of_range( n );
                     auto it = _elements.find( n );
-                    if (it != _elements.cend()) {
-                        return it->second;
-                    } else {
-                        return _zero;
-                    }
+                    return ( it != _elements.cend() ) ? it->second : _zero;
                 }
 
                 virtual ELEMENTTYPE& get( size_t n ) override {
                     _check_out_of_range( n );
-                    auto it = _elements.find( n );
-                    if (it == _elements.end()) {
-                        _elements[ n ] = _zero;
-                    }
-                    return _elements[ n ];
+                    auto [ it, inserted ] = _elements.emplace( n, _zero );
+                    return it->second;
                 }
 
                 virtual std::vector<ELEMENTTYPE> as_std() const override {
-                    std::vector<ELEMENTTYPE> v( _capacity );
-                    for (auto it = _elements.cbegin(); it != _elements.cend();
-                         ++it) {
-                        v[ it->first ] = it->second;
+                    std::vector<ELEMENTTYPE> v( _capacity, _zero );
+                    for (const auto& kv : _elements) {
+                        v[ kv.first ] = kv.second;
                     }
                     return v;
                 }
 
-                // NCPA_CLONE_METHOD( sparse_vector<ELEMENTTYPE>,
-                //                    abstract_vector<ELEMENTTYPE> )
-
-                // virtual std::unique_ptr<abstract_vector<ELEMENTTYPE>>
-                // clone()
-                //     override {
-                //     // return std::make_unique<Implementation>(*this);
-                //     return std::unique_ptr<abstract_vector<ELEMENTTYPE>>(
-                //         new sparse_vector<ELEMENTTYPE>( *this ) );
-                // }
-
-                // virtual std::unique_ptr<abstract_vector<ELEMENTTYPE>>
-                // fresh_clone()
-                //     override {
-                //     return std::unique_ptr<abstract_vector<ELEMENTTYPE>>(
-                //         new sparse_vector<ELEMENTTYPE>() );
-                // }
-
                 virtual sparse_vector<ELEMENTTYPE>& clear() override {
                     _elements.clear();
                     _capacity = 0;
-                    // return *dynamic_cast<abstract_vector<ELEMENTTYPE> *>(
-                    //     this );
                     return *this;
                 }
 
                 virtual sparse_vector<ELEMENTTYPE>& resize(
                     size_t n ) override {
-                    if (n < _capacity) {
-                        auto last = _elements.upper_bound( n - 1 );
-                        while (last != _elements.end()) {
-                            _elements.erase( last );
-                            last = _elements.upper_bound( n - 1 );
-                        }
+                    if (n == 0) {
+                        _elements.clear();
+                    } else if (n < _capacity) {
+                        _elements.erase( _elements.lower_bound( n ),
+                                         _elements.end() );
                     }
                     _capacity = n;
-                    // return *dynamic_cast<abstract_vector<ELEMENTTYPE> *>(
-                    //     this );
                     return *this;
                 }
 
@@ -194,92 +148,142 @@ namespace NCPA {
                     size_t& n, ELEMENTTYPE *& vals ) override {
                     if (n == 0) {
                         n = size();
-                        if (vals != nullptr) {
-                            delete[] vals;
-                            vals = nullptr;
-                        }
-                        vals = NCPA::arrays::zeros<ELEMENTTYPE>( n );
+                        delete[] vals;
+                        vals = new ELEMENTTYPE[ n ];
                     } else if (n != size()) {
                         throw std::invalid_argument(
-                            "Size mismatch between vector and target "
-                            "array" );
+                            "Size mismatch between vector and target array" );
                     }
                     std::fill( vals, vals + n, _zero );
-                    for (auto it = _elements.cbegin(); it != _elements.cend();
-                         ++it) {
-                        vals[ it->first ] = it->second;
+                    for (const auto& kv : _elements) {
+                        vals[ kv.first ] = kv.second;
                     }
-                    // return *dynamic_cast<abstract_vector<ELEMENTTYPE> *>(
-                    //     this );
                     return *this;
                 }
 
                 virtual sparse_vector<ELEMENTTYPE>& set(
                     size_t n, ELEMENTTYPE val ) override {
                     _check_out_of_range( n );
-                    if (NCPA::math::is_zero( val )) {
+                    if (NCPA::constants::is_zero( val )) {
                         _elements.erase( n );
                     } else {
                         _elements[ n ] = val;
                     }
-                    // return *dynamic_cast<abstract_vector<ELEMENTTYPE> *>(
-                    //     this );
                     return *this;
                 }
 
                 virtual sparse_vector<ELEMENTTYPE>& scale(
                     ELEMENTTYPE val ) override {
-                    for (auto it = _elements.begin(); it != _elements.end();
-                         ++it) {
-                        it->second *= val;
+                    if (NCPA::constants::is_zero( val )) {
+                        _elements.clear();
+                    } else {
+                        for (auto& kv : _elements) {
+                            kv.second *= val;
+                        }
                     }
-                    // return *dynamic_cast<abstract_vector<ELEMENTTYPE> *>(
-                    //     this );
                     return *this;
                 }
 
                 virtual sparse_vector<ELEMENTTYPE>& scale(
                     const abstract_vector<ELEMENTTYPE>& b ) override {
                     _check_same_size( b );
-                    std::vector<size_t> keep = this->nonzero_index_union( b );
-
-                    sparse_vector<ELEMENTTYPE> newv;
-                    newv.resize( size() );
-                    for (auto uit = keep.cbegin(); uit != keep.cend(); ++uit) {
-                        newv.set( *uit, get( *uit ) * b.get( *uit ) );
+                    for (auto it = _elements.begin(); it != _elements.end();) {
+                        it->second *= b.get( it->first );
+                        if (NCPA::constants::is_zero( it->second )) {
+                            it = _elements.erase( it );
+                        } else {
+                            ++it;
+                        }
                     }
-                    swap( *this, newv );
-                    // return *dynamic_cast<abstract_vector<ELEMENTTYPE> *>(
-                    //     this );
                     return *this;
                 }
 
                 virtual ELEMENTTYPE dot(
                     const abstract_vector<ELEMENTTYPE>& b ) const override {
-                    if (auto *derived
+                    if (const auto *derived
                         = dynamic_cast<const sparse_vector<ELEMENTTYPE> *>(
                             &b )) {
-                        return _sparse_dot(
-                            dynamic_cast<const sparse_vector<ELEMENTTYPE>&>(
-                                b ) );
-                    } else {
-                        _check_same_size( b );
-                        ELEMENTTYPE product = _zero;
-                        for (auto it = _elements.cbegin();
-                             it != _elements.cend(); ++it) {
-                            product += it->second * b.get( it->first );
-                        }
-                        return product;
+                        return _sparse_dot( *derived );
                     }
+                    _check_same_size( b );
+                    ELEMENTTYPE product = _zero;
+                    for (const auto& kv : _elements) {
+                        product += kv.second * b.get( kv.first );
+                    }
+                    return product;
+                }
+
+                virtual ELEMENTTYPE hermitian_dot(
+                    const abstract_vector<ELEMENTTYPE>& b ) const override {
+                    _check_same_size( b );
+                    ELEMENTTYPE product = _zero;
+                    if (const auto *sb
+                        = dynamic_cast<const sparse_vector<ELEMENTTYPE> *>(
+                            &b )) {
+                        auto a_it = _elements.cbegin();
+                        auto b_it = sb->_elements.cbegin();
+                        while (a_it != _elements.cend()
+                               && b_it != sb->_elements.cend()) {
+                            if (a_it->first == b_it->first) {
+                                if constexpr (NCPA::types::is_complex_v<
+                                                  ELEMENTTYPE>) {
+                                    product += std::conj( a_it->second )
+                                             * b_it->second;
+                                } else {
+                                    product += a_it->second * b_it->second;
+                                }
+                                ++a_it;
+                                ++b_it;
+                            } else if (a_it->first < b_it->first) {
+                                ++a_it;
+                            } else {
+                                ++b_it;
+                            }
+                        }
+                    } else {
+                        for (const auto& kv : _elements) {
+                            if constexpr (NCPA::types::is_complex_v<
+                                              ELEMENTTYPE>) {
+                                product
+                                    += std::conj( kv.second ) * b.get( kv.first );
+                            } else {
+                                product += kv.second * b.get( kv.first );
+                            }
+                        }
+                    }
+                    return product;
+                }
+
+                virtual double norm() const override {
+                    double sum_sq = 0.0;
+                    for (const auto& kv : _elements) {
+                        if constexpr (NCPA::types::is_complex_v<ELEMENTTYPE>) {
+                            sum_sq
+                                += static_cast<double>( std::norm( kv.second ) );
+                        } else {
+                            double v = static_cast<double>( kv.second );
+                            sum_sq  += v * v;
+                        }
+                    }
+                    return std::sqrt( sum_sq );
+                }
+
+                virtual sparse_vector<ELEMENTTYPE>& conjugate() override {
+                    if constexpr (NCPA::types::is_complex_v<ELEMENTTYPE>) {
+                        for (auto& kv : _elements) {
+                            kv.second = std::conj( kv.second );
+                        }
+                    }
+                    return *this;
                 }
 
                 ELEMENTTYPE _sparse_dot(
                     const sparse_vector<ELEMENTTYPE>& b ) const {
                     _check_same_size( b );
                     ELEMENTTYPE product = _zero;
-                    auto a_it           = this->_elements.cbegin();
+                    auto a_it           = _elements.cbegin();
                     auto b_it           = b._elements.cbegin();
-                    while (a_it != this->_elements.cend()
+                    while (a_it != _elements.cend()
                            && b_it != b._elements.cend()) {
                         if (a_it->first == b_it->first) {
                             product += a_it->second * b_it->second;
@@ -294,81 +298,84 @@ namespace NCPA {
                     return product;
                 }
 
-                // ELEMENTTYPE _sparse_dot( const
-                // sparse_vector<ELEMENTTYPE>& b ) const {
-                //     _check_same_size( b );
-                //     ELEMENTTYPE product = _zero;
-                //     auto inds = this->nonzero_index_intersection( b );
-                //     for (auto it = inds.cbegin(); it != inds.cend();
-                //     ++it) {
-                //         product += this->get( *it ) * b.get( *it );
-                //     }
-                //     return product;
-                // }
-
                 virtual std::map<size_t, ELEMENTTYPE> nonzero()
                     const override {
-                    return std::map<size_t, ELEMENTTYPE>( _elements );
+                    std::map<size_t, ELEMENTTYPE> nz;
+                    for (const auto& kv : _elements) {
+                        if (!NCPA::constants::is_zero( kv.second )) {
+                            nz.emplace_hint( nz.end(), kv.first, kv.second );
+                        }
+                    }
+                    return nz;
                 }
 
                 virtual std::vector<size_t> nonzero_indices() const override {
                     std::vector<size_t> nz;
-                    for (auto it = _elements.cbegin(); it != _elements.cend();
-                         ++it) {
-                        if (!NCPA::math::is_zero( it->second )) {
-                            nz.push_back( it->first );
+                    nz.reserve( _elements.size() );
+                    for (const auto& kv : _elements) {
+                        if (!NCPA::constants::is_zero( kv.second )) {
+                            nz.push_back( kv.first );
                         }
                     }
                     return nz;
                 }
 
                 virtual size_t count_nonzero_indices() const override {
-                    return _elements.size();
+                    size_t count = 0;
+                    for (const auto& kv : _elements) {
+                        if (!NCPA::constants::is_zero( kv.second )) {
+                            ++count;
+                        }
+                    }
+                    return count;
                 }
 
                 virtual void qc() override { _verify_nonzero(); }
 
                 virtual bool is_zero() const override {
-                    return _elements.size() == 0;
+                    for (const auto& kv : _elements) {
+                        if (!NCPA::constants::is_zero( kv.second )) {
+                            return false;
+                        }
+                    }
+                    return true;
                 }
 
                 virtual bool is_zero( size_t index ) const override {
                     auto it = _elements.find( index );
-                    return ( it == _elements.cend() || it == _elements.end() );
+                    return ( it == _elements.cend()
+                             || NCPA::constants::is_zero( it->second ) );
                 }
 
                 virtual sparse_vector<ELEMENTTYPE>& zero() override {
                     _elements.clear();
-                    // return *dynamic_cast<abstract_vector<ELEMENTTYPE> *>(
-                    //     this );
                     return *this;
                 }
 
                 virtual sparse_vector<ELEMENTTYPE>& zero( size_t n ) override {
                     _erase( n );
-                    // return *dynamic_cast<abstract_vector<ELEMENTTYPE> *>(
-                    //     this );
                     return *this;
                 }
 
                 virtual sparse_vector<ELEMENTTYPE>& zero(
                     const std::vector<size_t>& n ) override {
-                    for (auto it = n.cbegin(); it != n.cend(); ++it) {
-                        _erase( *it );
+                    for (size_t idx : n) {
+                        _erase( idx );
                     }
-                    // return *dynamic_cast<abstract_vector<ELEMENTTYPE> *>(
-                    //     this );
                     return *this;
                 }
 
                 virtual sparse_vector<ELEMENTTYPE>& zero(
                     std::initializer_list<size_t> n ) override {
-                    return zero( std::vector<size_t>( n ) );
+                    for (size_t idx : n) {
+                        _erase( idx );
+                    }
+                    return *this;
                 }
 
                 virtual sparse_vector<ELEMENTTYPE>& clean(
                     ELEMENTTYPE tol ) override {
-                    auto atol = std::abs( tol );
+                    const auto atol = std::abs( tol );
                     for (auto it = _elements.begin(); it != _elements.end();) {
                         if (std::abs( it->second ) < atol) {
                             it = _elements.erase( it );
@@ -383,22 +390,44 @@ namespace NCPA {
                     const abstract_vector<ELEMENTTYPE>& b,
                     ELEMENTTYPE modifier = 1.0 ) override {
                     _check_same_size( b );
-                    for (size_t i = 0; i < b.size(); i++) {
-                        set( i, get( i ) + b.get( i ) * modifier );
+                    if (NCPA::constants::is_zero( modifier )) {
+                        return *this;
                     }
-                    // return *dynamic_cast<abstract_vector<ELEMENTTYPE> *>(
-                    //     this );
+                    if (&b == this) {
+                        return this->scale(
+                            NCPA::constants::one<ELEMENTTYPE>() + modifier );
+                    }
+                    if (const auto *sb
+                        = dynamic_cast<const sparse_vector<ELEMENTTYPE> *>(
+                            &b )) {
+                        for (const auto& kv : sb->_elements) {
+                            const ELEMENTTYPE cur
+                                = static_cast<const sparse_vector&>( *this )
+                                      .get( kv.first );
+                            set( kv.first, cur + kv.second * modifier );
+                        }
+                    } else {
+                        for (const auto& kv : b.nonzero()) {
+                            const ELEMENTTYPE cur
+                                = static_cast<const sparse_vector&>( *this )
+                                      .get( kv.first );
+                            set( kv.first, cur + kv.second * modifier );
+                        }
+                    }
                     return *this;
                 }
 
                 virtual sparse_vector<ELEMENTTYPE>& add(
                     ELEMENTTYPE b ) override {
-                    for (auto i = 0; i < size(); i++) {
-                        set( i, get( i ) + b );
-                        // _elements[ i ] += b;
+                    if (NCPA::constants::is_zero( b )) {
+                        return *this;
                     }
-                    // return *dynamic_cast<abstract_vector<ELEMENTTYPE> *>(
-                    //     this );
+                    for (size_t i = 0; i < _capacity; ++i) {
+                        const ELEMENTTYPE cur
+                            = static_cast<const sparse_vector&>( *this )
+                                  .get( i );
+                        set( i, cur + b );
+                    }
                     return *this;
                 }
 
@@ -436,19 +465,20 @@ namespace NCPA {
 
                 virtual std::unique_ptr<abstract_vector<ELEMENTTYPE>>
                     subvector( size_t start, size_t elements ) const override {
-                    size_t last_element = start + elements;
-                    if (last_element > this->size()) {
+                    if (start > this->size()
+                        || elements > this->size() - start) {
                         throw std::range_error(
                             "Requested segment extends past end of vector" );
                     }
-                    std::unique_ptr<abstract_vector<ELEMENTTYPE>> newPtr(
-                        new sparse_vector<ELEMENTTYPE>( elements ) );
-
-                    for (auto it = _elements.begin();
-                         it != _elements.end() && it->first < last_element;
+                    const size_t last_element = start + elements;
+                    auto newPtr
+                        = std::make_unique<sparse_vector<ELEMENTTYPE>>(
+                            elements );
+                    for (auto it = _elements.lower_bound( start );
+                         it != _elements.cend() && it->first < last_element;
                          ++it) {
-                        if (it->first >= start) {
-                            newPtr->set( it->first, it->second );
+                        if (!NCPA::constants::is_zero( it->second )) {
+                            newPtr->set( it->first - start, it->second );
                         }
                     }
                     return newPtr;
@@ -457,47 +487,39 @@ namespace NCPA {
                 virtual sparse_vector<ELEMENTTYPE>& splice(
                     const abstract_vector<ELEMENTTYPE>& v, size_t start,
                     size_t elements ) override {
-                    size_t last = start + elements;
+                    if (elements > v.size()) {
+                        throw std::out_of_range(
+                            "splice: requested elements exceed source vector "
+                            "size" );
+                    }
+                    const size_t last = start + elements;
                     if (last > this->size()) {
                         this->resize( last );
                     }
                     for (size_t i = 0; i < elements; ++i) {
-                        if (!v.is_zero( i )) {
-                            this->set( start + i, v.get( i ) );
-                        }
+                        this->set( start + i, v.get( i ) );
                     }
                     return *this;
                 }
 
-
             protected:
                 void _verify_nonzero() {
-                    std::vector<size_t> bad_inds;
-                    for (auto it = _elements.begin(); it != _elements.end();
-                         ++it) {
-                        if (NCPA::math::is_zero( it->second )) {
-                            bad_inds.push_back( it->first );
+                    for (auto it = _elements.begin(); it != _elements.end();) {
+                        if (NCPA::constants::is_zero( it->second )) {
+                            it = _elements.erase( it );
+                        } else {
+                            ++it;
                         }
-                    }
-                    for (auto it = bad_inds.begin(); it != bad_inds.end();
-                         ++it) {
-                        _elements.erase( *it );
                     }
                 }
 
-                void _erase( size_t n ) {
-                    auto it = _elements.find( n );
-                    if (it != _elements.cend()) {
-                        _elements.erase( it );
-                    }
-                }
+                void _erase( size_t n ) { _elements.erase( n ); }
 
                 void _check_same_size(
                     const abstract_vector<ELEMENTTYPE>& b ) const {
                     if (b.size() != size()) {
                         throw std::invalid_argument(
-                            "Operation requires vectors to be the same "
-                            "size" );
+                            "Operation requires vectors to be the same size" );
                     }
                 }
 
@@ -514,8 +536,8 @@ namespace NCPA {
             private:
                 size_t _capacity = 0;
                 std::map<size_t, ELEMENTTYPE> _elements;
-                const ELEMENTTYPE _zero = 0;
-                // std::vector<ELEMENTTYPE> _elements;
+                const ELEMENTTYPE _zero = NCPA::constants::zero<ELEMENTTYPE>();
         };
+
     }  // namespace linear
 }  // namespace NCPA

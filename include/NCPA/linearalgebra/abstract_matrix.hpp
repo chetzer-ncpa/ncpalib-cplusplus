@@ -1,6 +1,13 @@
+/**
+ * @file abstract_matrix.hpp
+ * @brief Polymorphic abstract base class for `NCPA::linear` matrix storage
+ *        backends (dense, band-diagonal, symmetric, block, or future
+ *        PETSc/LAPACK wrappers).
+ */
 #pragma once
 
 #include "NCPA/arrays.hpp"
+#include "NCPA/constants.hpp"
 #include "NCPA/linearalgebra/declarations.hpp"
 #include "NCPA/linearalgebra/defines.hpp"
 #include "NCPA/linearalgebra/functions.hpp"
@@ -9,28 +16,19 @@
 #include "NCPA/math.hpp"
 #include "NCPA/types.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <complex>
-#include <cstring>
+#include <cstddef>
 #include <initializer_list>
 #include <map>
 #include <memory>
+#include <numeric>
+#include <ostream>
 #include <sstream>
+#include <stdexcept>
+#include <string>
 #include <vector>
-
-// template<typename ELEMENTTYPE>
-// static void swap( NCPA::linear::abstract_matrix<ELEMENTTYPE>& a,
-//                   NCPA::linear::abstract_matrix<ELEMENTTYPE>& b ) noexcept;
-// template<typename ELEMENTTYPE>
-// bool operator==( const NCPA::linear::abstract_matrix<ELEMENTTYPE>& a,
-//                  const NCPA::linear::abstract_matrix<ELEMENTTYPE>& b );
-// template<typename ELEMENTTYPE>
-// bool operator!=( const NCPA::linear::abstract_matrix<ELEMENTTYPE>& a,
-//                  const NCPA::linear::abstract_matrix<ELEMENTTYPE>& b );
-// template<typename ELEMENTTYPE>
-// std::ostream& operator<<(
-//     std::ostream& output,
-//     const NCPA::linear::abstract_matrix<ELEMENTTYPE>& D );
 
 namespace NCPA {
     namespace linear {
@@ -38,13 +36,13 @@ namespace NCPA {
         template<typename ELEMENTTYPE>
         class abstract_matrix {
             public:
-                // constructors, destructors, copying, and assignment
                 virtual ~abstract_matrix() = default;
 
-                friend void swap( abstract_matrix<ELEMENTTYPE>& a,
-                                  abstract_matrix<ELEMENTTYPE>& b ) noexcept {}
+                friend void swap( abstract_matrix<ELEMENTTYPE>& /*a*/,
+                                  abstract_matrix<ELEMENTTYPE>& /*b*/ ) noexcept {
+                }
 
-                // API: must override
+                // Pure virtual core interface
                 virtual abstract_matrix<ELEMENTTYPE>& as_array(
                     size_t& nrows, size_t& ncols, ELEMENTTYPE **& vals ) = 0;
                 virtual size_t bandwidth() const                         = 0;
@@ -62,7 +60,6 @@ namespace NCPA {
                     fresh_clone() const = 0;
                 virtual const ELEMENTTYPE& get( size_t row, size_t col ) const
                     = 0;
-                // @todo make read-write vector view for columns
                 virtual std::unique_ptr<abstract_vector<ELEMENTTYPE>>
                     get_column( size_t column ) const = 0;
                 virtual std::unique_ptr<abstract_vector<ELEMENTTYPE>> get_row(
@@ -98,12 +95,59 @@ namespace NCPA {
                 virtual abstract_matrix<ELEMENTTYPE>& transpose() = 0;
                 virtual size_t upper_bandwidth() const            = 0;
 
+                // Conjugate, adjoint (conjugate transpose), and Hermitian check
+                virtual abstract_matrix<ELEMENTTYPE>& conjugate() {
+                    if constexpr (NCPA::types::is_complex_v<ELEMENTTYPE>) {
+                        for (size_t r = 0; r < rows(); ++r) {
+                            for (size_t c = 0; c < columns(); ++c) {
+                                if (!is_zero( r, c, 0.0 )) {
+                                    set( r, c, std::conj( get( r, c ) ) );
+                                }
+                            }
+                        }
+                    }
+                    return *this;
+                }
+
+                virtual abstract_matrix<ELEMENTTYPE>& adjoint() {
+                    this->transpose();
+                    return this->conjugate();
+                }
+
+                virtual bool is_hermitian() const {
+                    if (!is_square()) {
+                        return false;
+                    }
+                    if (is_empty()) {
+                        return true;
+                    }
+                    if constexpr (NCPA::types::is_complex_v<ELEMENTTYPE>) {
+                        for (size_t row = 0; row < rows(); ++row) {
+                            if (!NCPA::math::equals(
+                                    get( row, row ),
+                                    std::conj( get( row, row ) ) )) {
+                                return false;
+                            }
+                            for (size_t col = row + 1; col < columns(); ++col) {
+                                if (!NCPA::math::equals(
+                                        get( row, col ),
+                                        std::conj( get( col, row ) ) )) {
+                                    return false;
+                                }
+                            }
+                        }
+                        return true;
+                    } else {
+                        return is_symmetric();
+                    }
+                }
+
                 virtual abstract_matrix<ELEMENTTYPE>& add(
                     const abstract_matrix<ELEMENTTYPE>& b,
                     ELEMENTTYPE modifier = 1.0 ) {
                     check_size( b );
-                    for (size_t row = 0; row < rows(); row++) {
-                        for (size_t col = 0; col < columns(); col++) {
+                    for (size_t row = 0; row < rows(); ++row) {
+                        for (size_t col = 0; col < columns(); ++col) {
                             set( row, col,
                                  get( row, col )
                                      + b.get( row, col ) * modifier );
@@ -112,12 +156,9 @@ namespace NCPA {
                     return *this;
                 }
 
-                // template<typename ANYTYPE,
-                //          ENABLE_IF_TU( std::is_convertible, ANYTYPE,
-                //                        ELEMENTTYPE )>
                 virtual abstract_matrix<ELEMENTTYPE>& add( ELEMENTTYPE b ) {
-                    for (size_t row = 0; row < rows(); row++) {
-                        for (size_t col = 0; col < columns(); col++) {
+                    for (size_t row = 0; row < rows(); ++row) {
+                        for (size_t col = 0; col < columns(); ++col) {
                             set( row, col, get( row, col ) + b );
                         }
                     }
@@ -141,14 +182,12 @@ namespace NCPA {
                         throw std::logic_error(
                             "Matrix has not been initialized!" );
                     }
-
                     if (rows() <= nrows) {
                         oss << "Index " << nrows
                             << " too large for Matrix with " << rows()
                             << " rows";
                         throw std::range_error( oss.str() );
                     }
-
                     if (columns() <= ncols) {
                         oss << "Index " << ncols
                             << " too large for Matrix with " << columns()
@@ -171,15 +210,15 @@ namespace NCPA {
 
                 virtual size_t diagonal_size( int offset = 0 ) const {
                     return matrix_diagonal_size( rows(), columns(), offset );
-                    // return std::min( rows(), columns() )
-                    //      - (size_t)std::abs( offset );
                 }
 
                 virtual std::vector<int> diagonals() const {
                     std::vector<int> diags;
                     if (!this->is_empty()) {
-                        for (int d = -(int)( this->rows() - 1 );
-                             d < (int)( this->columns() - 1 ); ++d) {
+                        const int lo = -static_cast<int>( this->rows() - 1 );
+                        const int hi = static_cast<int>( this->columns() - 1 );
+                        diags.reserve( static_cast<size_t>( hi - lo + 1 ) );
+                        for (int d = lo; d <= hi; ++d) {
                             diags.push_back( d );
                         }
                     }
@@ -188,15 +227,12 @@ namespace NCPA {
 
                 virtual bool equals(
                     const abstract_matrix<ELEMENTTYPE>& other ) const {
-                    if (rows() != other.rows()) {
+                    if (rows() != other.rows()
+                        || columns() != other.columns()) {
                         return false;
                     }
-                    if (columns() != other.columns()) {
-                        return false;
-                    }
-
-                    for (auto r = 0; r < rows(); r++) {
-                        for (auto c = 0; c < columns(); c++) {
+                    for (size_t r = 0; r < rows(); ++r) {
+                        for (size_t c = 0; c < columns(); ++c) {
                             if (!NCPA::math::equals( get( r, c ),
                                                      other.get( r, c ) )) {
                                 return false;
@@ -212,34 +248,36 @@ namespace NCPA {
 
                 virtual std::unique_ptr<abstract_vector<ELEMENTTYPE>>
                     get_diagonal( int offset = 0 ) const {
-                    size_t absoffset = (size_t)( std::abs( offset ) );
-                    this->check_size( absoffset, absoffset );
-                    size_t ndiag = diagonal_size( offset );
-                    std::vector<ELEMENTTYPE> diag( ndiag );
-                    for (size_t i = 0; i < ndiag; i++) {
-                        if (offset >= 0) {
-                            // diagonal and upper triangle
-                            diag[ i ] = get( i, i + absoffset );
-                            // diag[ i ] = _elements[ i ][ i + absoffset ];
-                        } else {
-                            diag[ i ] = get( i + absoffset, i );
-                            // diag[ i ] = _elements[ i + absoffset ][ i ];
-                        }
+                    if (this->is_empty()) {
+                        throw std::logic_error(
+                            "Matrix has not been initialized!" );
                     }
-                    std::unique_ptr<abstract_vector<ELEMENTTYPE>> vdiag
-                        = build_vector();
+                    const size_t ndiag = diagonal_size( offset );
+                    if (ndiag == 0) {
+                        std::ostringstream oss;
+                        oss << "Diagonal " << offset
+                            << " out of range for Matrix of size " << rows()
+                            << "x" << columns();
+                        throw std::range_error( oss.str() );
+                    }
+                    const matrix_coordinate_t start
+                        = matrix_diagonal_start( offset );
+                    std::vector<ELEMENTTYPE> diag( ndiag );
+                    for (size_t i = 0; i < ndiag; ++i) {
+                        diag[ i ] = get( start.row + i, start.column + i );
+                    }
+                    auto vdiag = build_vector();
                     vdiag->set( diag );
                     return vdiag;
                 }
 
                 virtual abstract_matrix<ELEMENTTYPE>& identity(
                     size_t nrows, size_t ncols ) {
+                    if (nrows != ncols) {
+                        throw std::logic_error(
+                            "identity(): Matrix must be square" );
+                    }
                     return this->clear().resize( nrows, ncols ).identity();
-                    // ELEMENTTYPE one = NCPA::math::one<ELEMENTTYPE>();
-                    // for ( auto i = 0; i < diagonal_size( 0 ); i++ ) {
-                    //     this->set( i, i, one );
-                    // }
-                    // return *this;
                 }
 
                 virtual abstract_matrix<ELEMENTTYPE>& identity() {
@@ -247,25 +285,27 @@ namespace NCPA {
                         throw std::logic_error(
                             "identity(): Matrix must be square" );
                     }
-                    ELEMENTTYPE one = NCPA::math::one<ELEMENTTYPE>();
+                    const ELEMENTTYPE one = NCPA::constants::one<ELEMENTTYPE>();
                     this->zero();
-                    for (auto i = 0; i < this->diagonal_size( 0 ); i++) {
+                    const size_t d = this->diagonal_size( 0 );
+                    for (size_t i = 0; i < d; ++i) {
                         this->set( i, i, one );
                     }
                     return *this;
                 }
 
-                // @todo expand logic
                 virtual bool is_band_diagonal() const { return false; }
+
+                virtual bool is_block_matrix() const { return false; }
 
                 virtual bool is_diagonal() const {
                     if (is_empty()) {
                         return true;
                     }
-                    ELEMENTTYPE zero = NCPA::math::zero<ELEMENTTYPE>();
-                    for (auto i = 0; i < rows(); i++) {
-                        for (auto j = 0; j < columns(); j++) {
-                            if (i != j && get( i, j ) != zero) {
+                    for (size_t i = 0; i < rows(); ++i) {
+                        for (size_t j = 0; j < columns(); ++j) {
+                            if (i != j
+                                && !NCPA::constants::is_zero( get( i, j ) )) {
                                 return false;
                             }
                         }
@@ -283,8 +323,10 @@ namespace NCPA {
                     if (!is_square() || !is_diagonal()) {
                         return false;
                     }
-                    for (size_t i = 0; i < diagonal_size( 0 ); i++) {
-                        if (get( i, i ) != NCPA::math::one<ELEMENTTYPE>()) {
+                    const ELEMENTTYPE one = NCPA::constants::one<ELEMENTTYPE>();
+                    const size_t d        = diagonal_size( 0 );
+                    for (size_t i = 0; i < d; ++i) {
+                        if (!NCPA::math::equals( get( i, i ), one )) {
                             return false;
                         }
                     }
@@ -295,10 +337,9 @@ namespace NCPA {
                     if (is_empty()) {
                         return true;
                     }
-                    ELEMENTTYPE zero = NCPA::math::zero<ELEMENTTYPE>();
-                    for (size_t i = 0; i < rows() - 1; i++) {
-                        for (size_t j = i + 1; j < columns(); j++) {
-                            if (get( i, j ) != zero) {
+                    for (size_t i = 0; i < rows(); ++i) {
+                        for (size_t j = i + 1; j < columns(); ++j) {
+                            if (!NCPA::constants::is_zero( get( i, j ) )) {
                                 return false;
                             }
                         }
@@ -317,9 +358,10 @@ namespace NCPA {
                     if (is_empty() || is_diagonal()) {
                         return true;
                     }
-                    for (size_t row = 0; row < rows(); row++) {
-                        for (size_t col = row + 1; col < columns(); col++) {
-                            if (get( row, col ) != get( col, row )) {
+                    for (size_t row = 0; row < rows(); ++row) {
+                        for (size_t col = row + 1; col < columns(); ++col) {
+                            if (!NCPA::math::equals( get( row, col ),
+                                                     get( col, row ) )) {
                                 return false;
                             }
                         }
@@ -331,12 +373,11 @@ namespace NCPA {
                     if (is_empty()) {
                         return true;
                     }
-                    ELEMENTTYPE zero = NCPA::math::zero<ELEMENTTYPE>();
-                    int nr           = (int)rows();
-                    int nc           = (int)columns();
-                    for (int i = 0; i < rows(); i++) {
-                        for (int j = 0; j < columns(); j++) {
-                            if (std::abs( i - j ) > 1 && get( i, j ) != zero) {
+                    for (size_t i = 0; i < rows(); ++i) {
+                        for (size_t j = 0; j < columns(); ++j) {
+                            const size_t dist = ( i > j ) ? ( i - j ) : ( j - i );
+                            if (dist > 1
+                                && !NCPA::constants::is_zero( get( i, j ) )) {
                                 return false;
                             }
                         }
@@ -348,10 +389,10 @@ namespace NCPA {
                     if (is_empty()) {
                         return true;
                     }
-                    ELEMENTTYPE zero = NCPA::math::zero<ELEMENTTYPE>();
-                    for (size_t i = 1; i < rows(); i++) {
-                        for (size_t j = 0; j < i; j++) {
-                            if (get( i, j ) != zero) {
+                    for (size_t i = 1; i < rows(); ++i) {
+                        const size_t jmax = std::min( i, columns() );
+                        for (size_t j = 0; j < jmax; ++j) {
+                            if (!NCPA::constants::is_zero( get( i, j ) )) {
                                 return false;
                             }
                         }
@@ -370,19 +411,20 @@ namespace NCPA {
                             << " rows in matrix";
                         throw std::invalid_argument( oss.str() );
                     }
-                    std::unique_ptr<abstract_vector<ELEMENTTYPE>> product
-                        = build_vector( columns() );
-                    for (size_t i = 0; i < columns(); i++) {
-                        ELEMENTTYPE sum = NCPA::math::zero<ELEMENTTYPE>();
-                        for (size_t j = 0; j < rows(); j++) {
+                    auto product         = build_vector( columns() );
+                    const ELEMENTTYPE z0 = NCPA::constants::zero<ELEMENTTYPE>();
+                    for (size_t i = 0; i < columns(); ++i) {
+                        ELEMENTTYPE sum = z0;
+                        for (size_t j = 0; j < rows(); ++j) {
                             sum += get( j, i ) * v.get( j );
                         }
-                        product->set( i, sum );
+                        if (!NCPA::constants::is_zero( sum )) {
+                            product->set( i, sum );
+                        }
                     }
                     return product;
                 }
 
-                // @todo separate into lower and upper
                 virtual size_t max_off_diagonal() const {
                     check_size( 0, 0 );
                     return std::min( rows(), columns() ) - 1;
@@ -391,27 +433,47 @@ namespace NCPA {
                 virtual std::unique_ptr<abstract_matrix<ELEMENTTYPE>> multiply(
                     const abstract_matrix<ELEMENTTYPE>& b ) const {
                     check_size_for_mult( b );
-                    std::unique_ptr<abstract_matrix<ELEMENTTYPE>> product
-                        = fresh_clone();
+                    auto product = fresh_clone();
                     product->resize( rows(), b.columns() );
-                    std::vector<std::unique_ptr<abstract_vector<ELEMENTTYPE>>>
-                        b_cols( b.columns() );
+                    if (rows() == 0 || columns() == 0 || b.columns() == 0) {
+                        return product;
+                    }
+                    const std::ptrdiff_t aubw
+                        = static_cast<std::ptrdiff_t>( this->upper_bandwidth() );
+                    const std::ptrdiff_t albw
+                        = static_cast<std::ptrdiff_t>( this->lower_bandwidth() );
+                    const std::ptrdiff_t bubw
+                        = static_cast<std::ptrdiff_t>( b.upper_bandwidth() );
+                    const std::ptrdiff_t blbw
+                        = static_cast<std::ptrdiff_t>( b.lower_bandwidth() );
+                    const std::ptrdiff_t max_r
+                        = static_cast<std::ptrdiff_t>( this->rows() ) - 1;
+                    const std::ptrdiff_t max_c
+                        = static_cast<std::ptrdiff_t>( b.columns() ) - 1;
 
-                    int aubw = this->upper_bandwidth();
-                    int albw = this->lower_bandwidth();
-                    int bubw = b.upper_bandwidth();
-                    int blbw = b.lower_bandwidth();
-                    for (int k = 0; k < (int)this->columns(); ++k) {
-                        int rmin = std::max( 0, k - aubw );
-                        int rmax = std::min( k + albw, (int)this->rows() - 1 );
-                        int cmin = std::max( 0, k - blbw );
-                        int cmax = std::min( k + bubw, (int)b.columns() - 1 );
-                        for (int r = rmin; r <= rmax; ++r) {
-                            for (int c = cmin; c <= cmax; ++c) {
-                                product->set( r, c,
-                                              product->get( r, c )
-                                                  + this->get( r, k )
-                                                        * b.get( k, c ) );
+                    for (size_t k = 0; k < this->columns(); ++k) {
+                        const std::ptrdiff_t sk
+                            = static_cast<std::ptrdiff_t>( k );
+                        const size_t rmin = static_cast<size_t>(
+                            std::max<std::ptrdiff_t>( 0, sk - aubw ) );
+                        const size_t rmax = static_cast<size_t>(
+                            std::min<std::ptrdiff_t>( max_r, sk + albw ) );
+                        const size_t cmin = static_cast<size_t>(
+                            std::max<std::ptrdiff_t>( 0, sk - blbw ) );
+                        const size_t cmax = static_cast<size_t>(
+                            std::min<std::ptrdiff_t>( max_c, sk + bubw ) );
+                        for (size_t r = rmin; r <= rmax; ++r) {
+                            const ELEMENTTYPE a_rk = this->get( r, k );
+                            if (NCPA::constants::is_zero( a_rk )) {
+                                continue;
+                            }
+                            for (size_t c = cmin; c <= cmax; ++c) {
+                                const ELEMENTTYPE b_kc = b.get( k, c );
+                                if (!NCPA::constants::is_zero( b_kc )) {
+                                    product->set(
+                                        r, c,
+                                        product->get( r, c ) + a_rk * b_kc );
+                                }
                             }
                         }
                     }
@@ -429,24 +491,23 @@ namespace NCPA {
                             << v.size() << " elements in vector";
                         throw std::invalid_argument( oss.str() );
                     }
-                    NCPA_DEBUG << "Using abstract right_multiply()"
-                               << std::endl;
-                    std::unique_ptr<abstract_vector<ELEMENTTYPE>> product
-                        = build_vector( rows() );
-                    for (size_t i = 0; i < rows(); i++) {
-                        ELEMENTTYPE sum = NCPA::math::zero<ELEMENTTYPE>();
-                        for (size_t j = 0; j < columns(); j++) {
+                    auto product         = build_vector( rows() );
+                    const ELEMENTTYPE z0 = NCPA::constants::zero<ELEMENTTYPE>();
+                    for (size_t i = 0; i < rows(); ++i) {
+                        ELEMENTTYPE sum = z0;
+                        for (size_t j = 0; j < columns(); ++j) {
                             sum += get( i, j ) * v.get( j );
                         }
-                        product->set( i, sum );
+                        if (!NCPA::constants::is_zero( sum )) {
+                            product->set( i, sum );
+                        }
                     }
                     return product;
                 }
 
-                virtual abstract_matrix<ELEMENTTYPE>& scale(
-                    ELEMENTTYPE val ) {
-                    for (size_t row = 0; row < rows(); row++) {
-                        for (size_t col = 0; col < columns(); col++) {
+                virtual abstract_matrix<ELEMENTTYPE>& scale( ELEMENTTYPE val ) {
+                    for (size_t row = 0; row < rows(); ++row) {
+                        for (size_t col = 0; col < columns(); ++col) {
                             set( row, col, get( row, col ) * val );
                         }
                     }
@@ -456,8 +517,8 @@ namespace NCPA {
                 virtual abstract_matrix<ELEMENTTYPE>& scale(
                     const abstract_matrix<ELEMENTTYPE>& b ) {
                     check_size( b );
-                    for (size_t row = 0; row < rows(); row++) {
-                        for (size_t col = 0; col < columns(); col++) {
+                    for (size_t row = 0; row < rows(); ++row) {
+                        for (size_t col = 0; col < columns(); ++col) {
                             set( row, col,
                                  get( row, col ) * b.get( row, col ) );
                         }
@@ -468,23 +529,30 @@ namespace NCPA {
                 virtual abstract_matrix<ELEMENTTYPE>& set_column(
                     size_t column, const std::vector<size_t>& row_inds,
                     const std::vector<ELEMENTTYPE>& vals ) {
-                    return set_column( column, row_inds.size(), &row_inds[ 0 ],
-                                       &vals[ 0 ] );
+                    if (row_inds.size() != vals.size()) {
+                        throw std::invalid_argument(
+                            "set_column: index and value vector sizes do not "
+                            "match" );
+                    }
+                    if (row_inds.empty()) {
+                        return *this;
+                    }
+                    return set_column( column, row_inds.size(),
+                                       row_inds.data(), vals.data() );
                 }
 
                 virtual abstract_matrix<ELEMENTTYPE>& set_column(
                     size_t column, std::initializer_list<size_t> row_inds,
-                    std::initializer_list<ELEMENTTYPE>& vals ) {
+                    std::initializer_list<ELEMENTTYPE> vals ) {
                     return set_column( column, std::vector<size_t>( row_inds ),
                                        std::vector<ELEMENTTYPE>( vals ) );
                 }
 
                 virtual abstract_matrix<ELEMENTTYPE>& set_column(
                     size_t column, const std::vector<ELEMENTTYPE>& vals ) {
-                    return set_column(
-                        column,
-                        NCPA::arrays::index_vector<size_t>( vals.size() ),
-                        vals );
+                    std::vector<size_t> inds( vals.size() );
+                    std::iota( inds.begin(), inds.end(), size_t { 0 } );
+                    return set_column( column, inds, vals );
                 }
 
                 virtual abstract_matrix<ELEMENTTYPE>& set_column(
@@ -500,50 +568,45 @@ namespace NCPA {
 
                 virtual abstract_matrix<ELEMENTTYPE>& set_diagonal(
                     size_t nvals, const ELEMENTTYPE *vals, int offset = 0 ) {
-                    size_t absoffset = (size_t)std::abs( offset );
-                    if (absoffset > max_off_diagonal()) {
+                    if (this->is_empty()) {
+                        throw std::logic_error(
+                            "Matrix has not been initialized!" );
+                    }
+                    const size_t dsize = diagonal_size( offset );
+                    if (dsize == 0) {
                         std::ostringstream oss;
-                        oss << absoffset
-                            << "'th off-diagonal requested, but"
-                               " matrix of size "
-                            << rows() << "x" << columns() << " only has "
-                            << max_off_diagonal() << " off-diagonals";
+                        oss << "Diagonal " << offset
+                            << " out of range for matrix of size " << rows()
+                            << "x" << columns();
                         throw std::range_error( oss.str() );
                     }
-                    if (nvals > diagonal_size( offset )) {
+                    if (nvals > dsize) {
                         std::ostringstream oss;
-                        oss << nvals << " samples is too many for the "
-                            << absoffset << "'th diagonal of a " << rows()
-                            << "x" << columns() << " matrix; max size is "
-                            << diagonal_size( offset ) << ".";
+                        oss << nvals << " samples is too many for diagonal "
+                            << offset << " of a " << rows() << "x" << columns()
+                            << " matrix; max size is " << dsize << ".";
                         throw std::invalid_argument( oss.str() );
                     }
-                    for (size_t i = 0; i < nvals; i++) {
-                        if (offset >= 0) {
-                            // upper triangle
-                            // std::cout << "Setting [" << i << "," <<
-                            // i+absoffset << "]" << std::endl;
-                            set( i, i + absoffset, vals[ i ] );
-                        } else {
-                            // lower triangle
-                            // std::cout << "Setting [" << i+absoffset <<
-                            // "," << i << "]" << std::endl;
-                            set( i + absoffset, i, vals[ i ] );
-                        }
+                    const matrix_coordinate_t start
+                        = matrix_diagonal_start( offset );
+                    for (size_t i = 0; i < nvals; ++i) {
+                        set( start.row + i, start.column + i, vals[ i ] );
                     }
                     return *this;
                 }
 
                 virtual abstract_matrix<ELEMENTTYPE>& set_diagonal(
                     const std::vector<ELEMENTTYPE>& vals, int offset = 0 ) {
-                    return set_diagonal(
-                        std::min( vals.size(), diagonal_size( offset ) ),
-                        NCPA::arrays::as_array( vals ), offset );
+                    const size_t n
+                        = std::min( vals.size(), diagonal_size( offset ) );
+                    if (n == 0) {
+                        return *this;
+                    }
+                    return set_diagonal( n, vals.data(), offset );
                 }
 
                 virtual abstract_matrix<ELEMENTTYPE>& set_diagonal(
-                    std::initializer_list<ELEMENTTYPE>& vals,
-                    int offset = 0 ) {
+                    std::initializer_list<ELEMENTTYPE> vals, int offset = 0 ) {
                     return set_diagonal( std::vector<ELEMENTTYPE>( vals ),
                                          offset );
                 }
@@ -564,26 +627,30 @@ namespace NCPA {
                 virtual abstract_matrix<ELEMENTTYPE>& set_row(
                     size_t row, const std::vector<size_t>& column_inds,
                     const std::vector<ELEMENTTYPE>& vals ) {
-                    // std::cout << "Called vector-vector set_row in
-                    // abstract matrix" << std::endl;
-                    return set_row( row, column_inds.size(), &column_inds[ 0 ],
-                                    &vals[ 0 ] );
+                    if (column_inds.size() != vals.size()) {
+                        throw std::invalid_argument(
+                            "set_row: index and value vector sizes do not "
+                            "match" );
+                    }
+                    if (column_inds.empty()) {
+                        return *this;
+                    }
+                    return set_row( row, column_inds.size(),
+                                    column_inds.data(), vals.data() );
                 }
 
                 virtual abstract_matrix<ELEMENTTYPE>& set_row(
                     size_t row, std::initializer_list<size_t> column_inds,
-                    std::initializer_list<ELEMENTTYPE>& vals ) {
-                    // std::cout << "Called initializer-list set_row in
-                    // abstract matrix" << std::endl;
+                    std::initializer_list<ELEMENTTYPE> vals ) {
                     return set_row( row, std::vector<size_t>( column_inds ),
                                     std::vector<ELEMENTTYPE>( vals ) );
                 }
 
                 virtual abstract_matrix<ELEMENTTYPE>& set_row(
                     size_t row, const std::vector<ELEMENTTYPE>& vals ) {
-                    return set_row(
-                        row, NCPA::arrays::index_vector<size_t>( vals.size() ),
-                        vals );
+                    std::vector<size_t> inds( vals.size() );
+                    std::iota( inds.begin(), inds.end(), size_t { 0 } );
+                    return set_row( row, inds, vals );
                 }
 
                 virtual abstract_matrix<ELEMENTTYPE>& set_row(
@@ -599,11 +666,12 @@ namespace NCPA {
 
                 virtual abstract_matrix<ELEMENTTYPE>& zero( size_t row,
                                                             size_t col ) {
-                    return set( row, col, NCPA::math::zero<ELEMENTTYPE>() );
+                    return set( row, col,
+                                NCPA::constants::zero<ELEMENTTYPE>() );
                 }
 
                 virtual abstract_matrix<ELEMENTTYPE>& zero() {
-                    return scale( NCPA::math::zero<ELEMENTTYPE>() );
+                    return set( NCPA::constants::zero<ELEMENTTYPE>() );
                 }
 
                 virtual abstract_matrix<ELEMENTTYPE>& operator+=(
@@ -664,46 +732,23 @@ namespace NCPA {
                     std::ostream& output,
                     const abstract_matrix<ELEMENTTYPE>& D ) {
                     output << "[ ";
-                    for (size_t i = 0; i < D.rows(); i++) {
+                    for (size_t i = 0; i < D.rows(); ++i) {
                         if (i > 0) {
                             output << "  ";
                         }
                         output << "[ ";
-                        for (size_t j = 0; j < D.columns(); j++) {
+                        for (size_t j = 0; j < D.columns(); ++j) {
                             if (j > 0) {
                                 output << ", ";
                             }
                             output << D.get( i, j );
                         }
-                        output << " ]" << std::endl;
+                        output << " ]\n";
                     }
-                    output << "]" << std::endl;
+                    output << "]\n";
                     return output;
                 }
         };
 
-
     }  // namespace linear
 }  // namespace NCPA
-
-// template<typename ELEMENTTYPE>
-// std::ostream& operator<<(
-//     std::ostream& output,
-//     const NCPA::linear::abstract_matrix<ELEMENTTYPE>& D ) {
-//     output << "[ ";
-//     for (size_t i = 0; i < D.rows(); i++) {
-//         if (i > 0) {
-//             output << "  ";
-//         }
-//         output << "[ ";
-//         for (size_t j = 0; j < D.columns(); j++) {
-//             if (j > 0) {
-//                 output << ", ";
-//             }
-//             output << D.get( i, j );
-//         }
-//         output << " ]" << std::endl;
-//     }
-//     output << "]" << std::endl;
-//     return output;
-// }

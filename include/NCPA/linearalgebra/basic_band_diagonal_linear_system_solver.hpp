@@ -1,5 +1,10 @@
 #pragma once
 
+/**
+ * @file basic_band_diagonal_linear_system_solver.hpp
+ * @brief Linear system solver specialized for band-diagonal matrices.
+ */
+
 #include "NCPA/arrays.hpp"
 #include "NCPA/cloneable.hpp"
 #include "NCPA/linearalgebra/abstract_linear_system_solver.hpp"
@@ -12,13 +17,11 @@
 #include "NCPA/math.hpp"
 #include "NCPA/types.hpp"
 
+#include <algorithm>
 #include <cmath>
-#include <complex>
-#include <cstring>
-#include <initializer_list>
-#include <map>
 #include <memory>
 #include <sstream>
+#include <stdexcept>
 #include <vector>
 
 namespace NCPA {
@@ -31,31 +34,23 @@ namespace NCPA {
                   basic_band_diagonal_linear_system_solver<ELEMENTTYPE>,
                   abstract_linear_system_solver<ELEMENTTYPE>> {
             public:
-                basic_band_diagonal_linear_system_solver() {}
+                basic_band_diagonal_linear_system_solver() = default;
 
-                // copy constructor
                 basic_band_diagonal_linear_system_solver(
                     const basic_band_diagonal_linear_system_solver<
                         ELEMENTTYPE>& other ) :
                     Cloneable<
                         basic_band_diagonal_linear_system_solver<ELEMENTTYPE>,
-                        abstract_linear_system_solver<ELEMENTTYPE>>( other ) {
-                    _lu = other._lu;
-                }
+                        abstract_linear_system_solver<ELEMENTTYPE>>( other ),
+                    _lu { other._lu } {}
 
-                /**
-                 * Move constructor.
-                 * @param source The vector to assimilate.
-                 */
                 basic_band_diagonal_linear_system_solver(
                     basic_band_diagonal_linear_system_solver<ELEMENTTYPE>&&
                         source ) noexcept {
                     swap( *this, source );
                 }
 
-                virtual ~basic_band_diagonal_linear_system_solver() {
-                    this->clear();
-                }
+                virtual ~basic_band_diagonal_linear_system_solver() = default;
 
                 friend void swap(
                     basic_band_diagonal_linear_system_solver<ELEMENTTYPE>& a,
@@ -72,32 +67,35 @@ namespace NCPA {
                                 ELEMENTTYPE>,
                             abstract_linear_system_solver<ELEMENTTYPE>>&>(
                             b ) );
-                    // swap( a._mat, b._mat );
                     swap( a._lu, b._lu );
                 }
 
-                /**
-                 * Assignment operator.
-                 * @param other The vector to assign to this.
-                 */
                 basic_band_diagonal_linear_system_solver<ELEMENTTYPE>&
                     operator=(
                         basic_band_diagonal_linear_system_solver<ELEMENTTYPE>
-                            other ) {
+                            other ) noexcept {
                     swap( *this, other );
                     return *this;
+                }
+
+                virtual bool ready() const override {
+                    return static_cast<bool>( _lu );
                 }
 
                 virtual abstract_linear_system_solver<ELEMENTTYPE>& clear()
                     override {
                     _lu.clear();
-                    return *static_cast<
-                        abstract_linear_system_solver<ELEMENTTYPE> *>( this );
+                    return *this;
                 }
 
                 virtual abstract_linear_system_solver<ELEMENTTYPE>&
                     set_system_matrix( const Matrix<ELEMENTTYPE>& M,
                                        bool check = true ) override {
+                    if (!M) {
+                        throw std::invalid_argument(
+                            "basic_band_diagonal_linear_system_solver: System "
+                            "matrix is uninitialized!" );
+                    }
                     if (check && !M.is_band_diagonal()) {
                         throw std::logic_error(
                             "System matrix must be band-diagonal" );
@@ -107,97 +105,64 @@ namespace NCPA {
                             "System matrix must be square!" );
                     }
                     this->clear();
-                    // NCPA_DEBUG << "Decomposing into LU structure..." <<
-                    // std::endl;
                     _lu.decompose( M );
-                    return *static_cast<
-                        abstract_linear_system_solver<ELEMENTTYPE> *>( this );
+                    return *this;
                 }
 
                 virtual NCPA::linear::Vector<ELEMENTTYPE> solve(
                     const NCPA::linear::Vector<ELEMENTTYPE>& rhs ) override {
-                    int n                                      = rhs.size();
+                    if (!this->ready()) {
+                        throw std::logic_error(
+                            "basic_band_diagonal_linear_system_solver: System "
+                            "matrix has not been set!" );
+                    }
                     const band_diagonal_matrix<ELEMENTTYPE> *A = &( _lu._A );
+                    const size_t n = rhs.size();
                     if (n != A->rows()) {
                         std::ostringstream oss;
-                        oss << "solver: size mismatch between system "
-                               "matrix "
+                        oss << "solver: size mismatch between system matrix "
                                "size ["
                             << A->rows() << "x" << A->columns()
                             << "] and input vector size " << n;
                         throw std::logic_error( oss.str() );
                     }
 
-                    NCPA::linear::Vector<ELEMENTTYPE> b = rhs;
-                    int p = A->lower_bandwidth(), q = A->upper_bandwidth();
-                    // size_t nloops = 0;
-                    for (int j = 1; j <= n; j++) {
-                        int ni = std::min( j + p, n );
-                        for (int i = j + 1; i <= ni; i++) {
-                            b[ i - 1 ] -= A->get( i - 1, j - 1 ) * b[ j - 1 ];
-                            // nloops++;
+                    Vector<ELEMENTTYPE> b = rhs;
+                    if (n == 0) {
+                        return b;
+                    }
+                    std::vector<ELEMENTTYPE> bv = rhs.as_std();
+                    const size_t p   = A->lower_bandwidth();
+                    const size_t q   = A->upper_bandwidth();
+                    const double tol = std::abs( _lu.tolerance() );
+
+                    // Forward substitution
+                    for (size_t j = 0; j < n; ++j) {
+                        const size_t imax = std::min( j + p + 1, n );
+                        for (size_t i = j + 1; i < imax; ++i) {
+                            bv[ i ] -= A->get( i, j ) * bv[ j ];
                         }
                     }
-                    for (int j = n; j > 0; j--) {
-                        b[ j - 1 ] /= A->get( j - 1, j - 1 );
-                        int ni      = std::max( j - q, 1 );
-                        for (int i = ni; i <= j - 1; i++) {
-                            b[ i - 1 ] -= A->get( i - 1, j - 1 ) * b[ j - 1 ];
-                            // nloops++;
+
+                    // Back substitution
+                    for (size_t jj = n; jj > 0; --jj) {
+                        const size_t j = jj - 1;
+                        const ELEMENTTYPE diag = A->get( j, j );
+                        if (std::abs( diag ) <= tol) {
+                            throw std::runtime_error(
+                                "basic_band_diagonal_linear_system_solver: "
+                                "Zero pivot encountered" );
+                        }
+                        bv[ j ] /= diag;
+                        const size_t imin = ( j > q ) ? ( j - q ) : 0;
+                        for (size_t i = imin; i < j; ++i) {
+                            bv[ i ] -= A->get( i, j ) * bv[ j ];
                         }
                     }
-                    // std::cout << nloops << " loops run" << std::endl;
+
+                    b.set( bv );
                     return b;
                 }
-
-                // Implements an adaptation of the Thomas algorithm as
-                // shown in
-                // https://github.com/aababaei/Thomas-Algorithm-Banded-Matrix/blob/main/THMS.f90
-                // virtual NCPA::linear::Vector<ELEMENTTYPE> solve_thomas(
-                //     const NCPA::linear::Vector<ELEMENTTYPE>& b ) {
-                //     size_t N = b.size();
-                //     if ( N != _mat.rows() ) {
-                //         std::ostringstream oss;
-                //         oss << "solver: size mismatch between system "
-                //                "matrix "
-                //                "size ["
-                //             << _mat.rows() << "x" << _mat.columns()
-                //             << "] and input vector size " << b.size();
-                //         throw std::logic_error( oss.str() );
-                //     }
-
-                //     NCPA::linear::Vector<ELEMENTTYPE> x = b;
-                //     std::vector<std::vector<ELEMENTTYPE>> T
-                //         = _mat._contents;
-                //     size_t nrows = _mat.rows();
-                //     size_t kl = _mat._n_lower, ku = _mat._n_upper;
-                //     size_t ni, nj;
-
-                //     for ( size_t k = 0; k < nrows - 1; k++ ) {
-                //         ni = std::min( k + kl + 1, nrows );
-                //         for ( size_t i = k + 1; i < ni; i++ ) {
-                //             ELEMENTTYPE u
-                //                 = T[ k + kl - i ][ i ] / T[ kl ][ k ];
-                //             nj = k + kl + ku - i + 1;
-                //             for ( size_t j = k + kl - i + 1; j < nj;
-                //                   j++ ) {
-                //                 T[ j ][ i ] -= T[ i + j - k ][ k ] * u;
-                //             }
-                //             x[ i ] -= x[ k ] * u;
-                //         }
-                //     }
-
-                //     for ( int i = nrows - 1; i >= 0; i-- ) {
-                //         int k         = i + 1;
-                //         ELEMENTTYPE S = 0.0;
-                //         int j         = kl + 1;
-                //         while ( j < kl + ku + 1 && k < nrows ) {
-                //             S += T[ j++ ][ i ] * x[ k++ ];
-                //         }
-                //         x[ i ] = ( x[ i ] - S ) / T[ kl ][ i ];
-                //     }
-                //     return x;
-                // }
 
                 virtual NCPA::linear::Vector<ELEMENTTYPE> solve(
                     const NCPA::linear::Matrix<ELEMENTTYPE>& b ) override {
@@ -205,17 +170,14 @@ namespace NCPA {
                         return solve( *b.get_column( 0 ) );
                     } else if (b.is_row_matrix()) {
                         return solve( *b.get_row( 0 ) );
-                    } else {
-                        throw std::logic_error(
-                            "solve(): input Matrix is neither a column "
-                            "matrix nor a row matrix!" );
                     }
+                    throw std::logic_error(
+                        "solve(): input Matrix is neither a column matrix nor "
+                        "a row matrix!" );
                 }
 
             private:
-                // NCPA::linear::band_diagonal_matrix<ELEMENTTYPE> _mat;
                 NCPA::linear::BandDiagonalLUDecomposition<ELEMENTTYPE> _lu;
-                const ELEMENTTYPE _zero = NCPA::math::zero<ELEMENTTYPE>();
         };
     }  // namespace linear
 }  // namespace NCPA

@@ -635,7 +635,17 @@ namespace NCPA {
                     if (_args.find( name ) != _args.end()) {
                         return true;
                     }
-                    return _alias_map.find( name ) != _alias_map.end();
+                    if (_alias_map.find( name ) != _alias_map.end()) {
+                        return true;
+                    }
+                    for (const auto& kv : _args) {
+                        for (const auto& al : kv.second.aliases()) {
+                            if (al == name) {
+                                return true;
+                            }
+                        }
+                    }
+                    return false;
                 }
 
                 std::string resolve_name( std::string_view name ) const {
@@ -646,6 +656,13 @@ namespace NCPA {
                     auto ait = _alias_map.find( name );
                     if (ait != _alias_map.end()) {
                         return ait->second;
+                    }
+                    for (const auto& kv : _args) {
+                        for (const auto& al : kv.second.aliases()) {
+                            if (al == name) {
+                                return kv.first;
+                            }
+                        }
                     }
                     throw ArgumentNotDefined( "Argument \""
                                               + std::string( name )

@@ -1,10 +1,20 @@
 #pragma once
 
+/**
+ * @file builders.hpp
+ * @brief Factory classes (`VectorFactory`, `MatrixFactory`, `SolverFactory`)
+ *        for constructing polymorphic `Vector`, `Matrix`, and `Solver`
+ *        instances from enum tags.
+ */
+
 #include "NCPA/linearalgebra/band_diagonal_matrix.hpp"
+#include "NCPA/linearalgebra/basic_band_diagonal_linear_system_solver.hpp"
 #include "NCPA/linearalgebra/basic_linear_system_solver.hpp"
 #include "NCPA/linearalgebra/basic_tridiagonal_linear_system_solver.hpp"
-#include "NCPA/linearalgebra/block_tridiagonal_linear_system_solver.hpp"
+#include "NCPA/linearalgebra/block_matrix.hpp"
 #include "NCPA/linearalgebra/block_outrigger_linear_system_solver.hpp"
+#include "NCPA/linearalgebra/block_tridiagonal_linear_system_solver.hpp"
+#include "NCPA/linearalgebra/BlockMatrix.hpp"
 #include "NCPA/linearalgebra/declarations.hpp"
 #include "NCPA/linearalgebra/defines.hpp"
 #include "NCPA/linearalgebra/dense_matrix.hpp"
@@ -12,8 +22,10 @@
 #include "NCPA/linearalgebra/Matrix.hpp"
 #include "NCPA/linearalgebra/Solver.hpp"
 #include "NCPA/linearalgebra/sparse_vector.hpp"
+#include "NCPA/linearalgebra/symmetric_matrix.hpp"
 #include "NCPA/linearalgebra/Vector.hpp"
 
+#include <memory>
 #include <stdexcept>
 
 namespace NCPA {
@@ -26,17 +38,16 @@ namespace NCPA {
                     switch (vectype) {
                         case vector_t::DENSE:
                             return Vector<ELEMENTTYPE>(
-                                std::unique_ptr<abstract_vector<ELEMENTTYPE>>(
-                                    new dense_vector<ELEMENTTYPE>( n ) ) );
-                            break;
+                                std::make_unique<dense_vector<ELEMENTTYPE>>(
+                                    n ) );
                         case vector_t::SPARSE:
                             return Vector<ELEMENTTYPE>(
-                                std::unique_ptr<abstract_vector<ELEMENTTYPE>>(
-                                    new sparse_vector<ELEMENTTYPE>( n ) ) );
-                            break;
+                                std::make_unique<sparse_vector<ELEMENTTYPE>>(
+                                    n ) );
                         default:
-                            throw std::logic_error( "Unknown or unsupported "
-                                                    "vector type requested" );
+                            throw std::logic_error(
+                                "Unknown or unsupported vector type "
+                                "requested" );
                     }
                 }
         };
@@ -50,31 +61,36 @@ namespace NCPA {
                     switch (mattype) {
                         case matrix_t::DENSE:
                             return Matrix<ELEMENTTYPE>(
-                                std::unique_ptr<abstract_matrix<ELEMENTTYPE>>(
-                                    new dense_matrix<ELEMENTTYPE>( nrows,
-                                                                   ncols ) ) );
-                            break;
+                                std::make_unique<dense_matrix<ELEMENTTYPE>>(
+                                    nrows, ncols ) );
                         case matrix_t::BAND_DIAGONAL:
                             return Matrix<ELEMENTTYPE>(
-                                std::unique_ptr<abstract_matrix<ELEMENTTYPE>>(
-                                    new band_diagonal_matrix<ELEMENTTYPE>(
-                                        nrows, ncols ) ) );
-                            break;
+                                std::make_unique<
+                                    band_diagonal_matrix<ELEMENTTYPE>>(
+                                    nrows, ncols ) );
                         case matrix_t::SYMMETRIC:
                             return Matrix<ELEMENTTYPE>(
-                                std::unique_ptr<abstract_matrix<ELEMENTTYPE>>(
-                                    new symmetric_matrix<ELEMENTTYPE>(
-                                        nrows, ncols ) ) );
-                            break;
+                                std::make_unique<
+                                    symmetric_matrix<ELEMENTTYPE>>( nrows,
+                                                                    ncols ) );
                         case matrix_t::SYMMETRIC_FINITE_DIFFERENCE:
                             return Matrix<ELEMENTTYPE>(
-                                std::unique_ptr<abstract_matrix<ELEMENTTYPE>>(
-                                    new symmetric_matrix<ELEMENTTYPE>(
-                                        nrows, ncols, true ) ) );
-                            break;
+                                std::make_unique<
+                                    symmetric_matrix<ELEMENTTYPE>>(
+                                    nrows, ncols, true ) );
+                        case matrix_t::BLOCK:
+                            if (nrows > 0 && ncols > 0) {
+                                return Matrix<ELEMENTTYPE>(
+                                    std::make_unique<block_matrix<ELEMENTTYPE>>(
+                                        1, 1, nrows, ncols, matrix_t::DENSE ) );
+                            }
+                            return Matrix<ELEMENTTYPE>(
+                                std::make_unique<block_matrix<ELEMENTTYPE>>(
+                                    matrix_t::DENSE ) );
                         default:
-                            throw std::logic_error( "Unknown or unsupported "
-                                                    "matrix type requested" );
+                            throw std::logic_error(
+                                "Unknown or unsupported matrix type "
+                                "requested" );
                     }
                 }
         };
@@ -86,34 +102,26 @@ namespace NCPA {
                     switch (family) {
                         case solver_t::BASIC:
                             return Solver<ELEMENTTYPE>(
-                                std::unique_ptr<abstract_linear_system_solver<
-                                    ELEMENTTYPE>>(
-                                    new basic_linear_system_solver<
-                                        ELEMENTTYPE>() ) );
-                            break;
+                                std::make_unique<
+                                    basic_linear_system_solver<ELEMENTTYPE>>() );
                         case solver_t::TRIDIAGONAL:
                             return Solver<ELEMENTTYPE>(
-                                std::unique_ptr<abstract_linear_system_solver<
-                                    ELEMENTTYPE>>(
-                                    new basic_tridiagonal_linear_system_solver<
-                                        ELEMENTTYPE>() ) );
-                            break;
+                                std::make_unique<
+                                    basic_tridiagonal_linear_system_solver<
+                                        ELEMENTTYPE>>() );
                         case solver_t::BAND_DIAGONAL:
-                            return Solver<
-                                ELEMENTTYPE>( std::unique_ptr<
-                                              abstract_linear_system_solver<
-                                                  ELEMENTTYPE>>(
-                                new basic_band_diagonal_linear_system_solver<
-                                    ELEMENTTYPE>() ) );
-                            break;
+                            return Solver<ELEMENTTYPE>(
+                                std::make_unique<
+                                    basic_band_diagonal_linear_system_solver<
+                                        ELEMENTTYPE>>() );
                         case solver_t::BLOCK_TRIDIAGONAL:
                         case solver_t::BLOCK_OUTRIGGER:
                             throw std::invalid_argument(
-                                "Block matrix must specify a block type" );
-                            break;
+                                "Block solver must specify a block type" );
                         default:
-                            throw std::logic_error( "Unknown or unsupported "
-                                                    "solver type requested" );
+                            throw std::logic_error(
+                                "Unknown or unsupported solver type "
+                                "requested" );
                     }
                 }
 
@@ -122,18 +130,14 @@ namespace NCPA {
                     switch (family) {
                         case solver_t::BLOCK_TRIDIAGONAL:
                             return Solver<ELEMENTTYPE>(
-                                std::unique_ptr<abstract_linear_system_solver<
-                                    ELEMENTTYPE>>(
-                                    new block_tridiagonal_linear_system_solver<
-                                        ELEMENTTYPE>( blocktype ) ) );
-                            break;
+                                std::make_unique<
+                                    block_tridiagonal_linear_system_solver<
+                                        ELEMENTTYPE>>( blocktype ) );
                         case solver_t::BLOCK_OUTRIGGER:
                             return Solver<ELEMENTTYPE>(
-                                std::unique_ptr<abstract_linear_system_solver<
-                                    ELEMENTTYPE>>(
-                                    new block_outrigger_linear_system_solver<
-                                        ELEMENTTYPE>( blocktype ) ) );
-                            break;
+                                std::make_unique<
+                                    block_outrigger_linear_system_solver<
+                                        ELEMENTTYPE>>( blocktype ) );
                         default:
                             return build( family );
                     }

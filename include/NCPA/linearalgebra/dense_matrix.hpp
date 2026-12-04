@@ -1,7 +1,11 @@
+/**
+ * @file dense_matrix.hpp
+ * @brief Row-major contiguous dense matrix implementation of `abstract_matrix`.
+ */
 #pragma once
 
 #include "NCPA/arrays.hpp"
-#include "NCPA/defines.hpp"
+#include "NCPA/constants.hpp"
 #include "NCPA/linearalgebra/abstract_matrix.hpp"
 #include "NCPA/linearalgebra/abstract_vector.hpp"
 #include "NCPA/linearalgebra/declarations.hpp"
@@ -10,52 +14,56 @@
 #include "NCPA/math.hpp"
 #include "NCPA/types.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <complex>
-#include <cstring>
+#include <cstddef>
 #include <initializer_list>
-#include <map>
 #include <memory>
 #include <sstream>
+#include <stdexcept>
+#include <string>
+#include <type_traits>
 #include <vector>
-
-// NCPA_LINEARALGEBRA_DECLARE_FRIEND_FUNCTIONS( NCPA::linear::dense_matrix,
-//                                              ELEMENTTYPE );
 
 namespace NCPA {
     namespace linear {
+
         template<typename ELEMENTTYPE>
-        class dense_matrix<ELEMENTTYPE, _ENABLE_IF_ELEMENTTYPE_IS_NUMERIC>
+        class dense_matrix<
+            ELEMENTTYPE,
+            std::enable_if_t<NCPA::types::is_numeric_v<ELEMENTTYPE>>>
             : public abstract_matrix<ELEMENTTYPE> {
             public:
-                dense_matrix() : abstract_matrix<ELEMENTTYPE>() {}
+                dense_matrix() = default;
 
-                dense_matrix( size_t nrows, size_t ncols ) : dense_matrix() {
-                    if (nrows > 0 && ncols > 0) {
-                        resize( nrows, ncols );
-                    }
-                }
+                dense_matrix( size_t nrows, size_t ncols ) :
+                    _contents( nrows * ncols,
+                               NCPA::constants::zero<ELEMENTTYPE>() ),
+                    _rows( nrows ),
+                    _cols( ncols ) {}
 
                 dense_matrix( const dense_matrix<ELEMENTTYPE>& other ) :
-                    dense_matrix<ELEMENTTYPE>( other.rows(),
-                                               other.columns() ) {
-                    _contents = other._contents;
-                    // std::memcpy( _contents, other._contents,
-                    //              other.rows() * other.columns()
-                    //                  * sizeof( ELEMENTTYPE ) );
+                    _contents( other._contents ),
+                    _rows( other._rows ),
+                    _cols( other._cols ),
+                    _finalized( other._finalized ) {}
+
+                dense_matrix( dense_matrix<ELEMENTTYPE>&& source ) noexcept :
+                    _contents( std::move( source._contents ) ),
+                    _rows( source._rows ),
+                    _cols( source._cols ),
+                    _finalized( source._finalized ) {
+                    source._rows = 0;
+                    source._cols = 0;
                 }
 
-                dense_matrix( const abstract_matrix<ELEMENTTYPE>& other ) :
-                    dense_matrix<ELEMENTTYPE>() {
+                explicit dense_matrix(
+                    const abstract_matrix<ELEMENTTYPE>& other ) {
                     this->copy( other );
                 }
 
-                virtual ~dense_matrix() {
-                    // if (_contents != nullptr) {
-                    //     delete[] _contents;
-                    //     _contents = nullptr;
-                    // }
-                }
+                virtual ~dense_matrix() = default;
 
                 dense_matrix<ELEMENTTYPE>& operator=(
                     dense_matrix<ELEMENTTYPE> other ) {
@@ -64,7 +72,7 @@ namespace NCPA {
                 }
 
                 dense_matrix<ELEMENTTYPE>& operator=(
-                    abstract_matrix<ELEMENTTYPE> other ) {
+                    const abstract_matrix<ELEMENTTYPE>& other ) {
                     dense_matrix<ELEMENTTYPE> othercopy( other );
                     swap( *this, othercopy );
                     return *this;
@@ -81,19 +89,46 @@ namespace NCPA {
                     swap( a._finalized, b._finalized );
                 }
 
-                // bring some methods in unchanged
                 using abstract_matrix<ELEMENTTYPE>::add;
+                using abstract_matrix<ELEMENTTYPE>::identity;
                 using abstract_matrix<ELEMENTTYPE>::scale;
-                using abstract_matrix<ELEMENTTYPE>::set_row;
                 using abstract_matrix<ELEMENTTYPE>::set_column;
+                using abstract_matrix<ELEMENTTYPE>::set_diagonal;
+                using abstract_matrix<ELEMENTTYPE>::set_row;
+                using abstract_matrix<ELEMENTTYPE>::zero;
 
-                template<typename ANYTYPE,
-                         ENABLE_IF_TU( std::is_convertible, ANYTYPE,
-                                       ELEMENTTYPE )>
-                abstract_matrix<ELEMENTTYPE>& add( ANYTYPE b ) {
-                    for (auto it = _contents.begin(); it != _contents.end();
-                         ++it) {
-                        *it += b;
+                // Contiguous row-major buffer access for BLAS/LAPACK backends
+                ELEMENTTYPE *data() noexcept { return _contents.data(); }
+
+                const ELEMENTTYPE *data() const noexcept {
+                    return _contents.data();
+                }
+
+                virtual dense_matrix<ELEMENTTYPE>& add(
+                    ELEMENTTYPE b ) override {
+                    for (auto& elem : _contents) {
+                        elem += b;
+                    }
+                    return *this;
+                }
+
+                virtual dense_matrix<ELEMENTTYPE>& add(
+                    const abstract_matrix<ELEMENTTYPE>& b,
+                    ELEMENTTYPE modifier = 1.0 ) override {
+                    this->check_size( b );
+                    if (const auto *db
+                        = dynamic_cast<const dense_matrix<ELEMENTTYPE> *>(
+                            &b )) {
+                        for (size_t i = 0; i < _contents.size(); ++i) {
+                            _contents[ i ] += db->_contents[ i ] * modifier;
+                        }
+                    } else {
+                        for (size_t r = 0; r < _rows; ++r) {
+                            for (size_t c = 0; c < _cols; ++c) {
+                                _contents[ r * _cols + c ]
+                                    += b.get( r, c ) * modifier;
+                            }
+                        }
                     }
                     return *this;
                 }
@@ -108,39 +143,32 @@ namespace NCPA {
                             = NCPA::arrays::zeros<ELEMENTTYPE>( nrows, ncols );
                     } else if (nrows != rows() || ncols != columns()) {
                         throw std::invalid_argument(
-                            "Size mismatch between vector and target "
-                            "array" );
+                            "Size mismatch between matrix and target array" );
                     }
-                    for (size_t i = 0; i < rows(); i++) {
-                        // for (size_t j = 0; j < columns(); j++) {
-                            std::memcpy( vals[ i ],
-                                         _contents.data() + _rc2ind( i, 0 ),
-                                         _cols * sizeof( ELEMENTTYPE ) );
-                        // }
+                    for (size_t i = 0; i < rows(); ++i) {
+                        std::copy_n( _contents.data() + _rc2ind( i, 0 ), _cols,
+                                     vals[ i ] );
                     }
                     return *this;
                 }
 
                 virtual size_t bandwidth() const override {
+                    if (this->is_empty()) {
+                        return 0;
+                    }
                     return this->upper_bandwidth() + this->lower_bandwidth()
                          + 1;
                 }
 
                 virtual std::unique_ptr<abstract_vector<ELEMENTTYPE>>
                     build_vector( size_t n = 0 ) const override {
-                    return std::unique_ptr<abstract_vector<ELEMENTTYPE>>(
-                        new dense_vector<ELEMENTTYPE>( n ) );
+                    return std::make_unique<dense_vector<ELEMENTTYPE>>( n );
                 }
 
                 virtual dense_matrix<ELEMENTTYPE>& clean(
                     ELEMENTTYPE tol ) override {
-                    // auto atol = std::abs( tol );
-                    for (auto it = _contents.begin(); it != _contents.end();
-                         ++it) {
-                        NCPA::constants::zero_out( *it, tol );
-                        // if (std::abs( *it ) < atol) {
-                        //     *it = _zero;
-                        // }
+                    for (auto& elem : _contents) {
+                        NCPA::constants::zero_out( elem, tol );
                     }
                     return *this;
                 }
@@ -154,18 +182,35 @@ namespace NCPA {
 
                 virtual std::unique_ptr<abstract_matrix<ELEMENTTYPE>> clone()
                     const override {
-                    return std::unique_ptr<abstract_matrix<ELEMENTTYPE>>(
-                        new dense_matrix( *this ) );
+                    return std::make_unique<dense_matrix<ELEMENTTYPE>>( *this );
                 }
 
                 virtual size_t columns() const override { return _cols; }
 
+                virtual dense_matrix<ELEMENTTYPE>& conjugate() override {
+                    if constexpr (NCPA::types::is_complex_v<ELEMENTTYPE>) {
+                        for (auto& elem : _contents) {
+                            elem = std::conj( elem );
+                        }
+                    }
+                    return *this;
+                }
+
                 virtual dense_matrix<ELEMENTTYPE>& copy(
                     const abstract_matrix<ELEMENTTYPE>& other ) override {
+                    if (const auto *db
+                        = dynamic_cast<const dense_matrix<ELEMENTTYPE> *>(
+                            &other )) {
+                        _rows      = db->_rows;
+                        _cols      = db->_cols;
+                        _contents  = db->_contents;
+                        _finalized = db->_finalized;
+                        return *this;
+                    }
                     resize( other.rows(), other.columns() );
-                    for (auto i = 0; i < other.rows(); i++) {
-                        for (auto j = 0; j < other.columns(); j++) {
-                            set( i, j, other.get( i, j ) );
+                    for (size_t i = 0; i < _rows; ++i) {
+                        for (size_t j = 0; j < _cols; ++j) {
+                            _contents[ i * _cols + j ] = other.get( i, j );
                         }
                     }
                     return *this;
@@ -173,35 +218,31 @@ namespace NCPA {
 
                 virtual std::unique_ptr<abstract_matrix<ELEMENTTYPE>>
                     fresh_clone() const override {
-                    return std::unique_ptr<abstract_matrix<ELEMENTTYPE>>(
-                        new dense_matrix() );
+                    return std::make_unique<dense_matrix<ELEMENTTYPE>>();
                 }
 
                 virtual const ELEMENTTYPE& get( size_t row,
                                                 size_t col ) const override {
-                    // return _contents.[ _rc2ind( row, col ) ];
-                    return _contents.at( _rc2ind( row, col ) );
+                    _check_bounds( row, col );
+                    return _contents[ _rc2ind( row, col ) ];
                 }
 
                 virtual std::unique_ptr<abstract_vector<ELEMENTTYPE>>
                     get_column( size_t column ) const override {
                     this->check_size( 0, column );
-                    std::vector<ELEMENTTYPE> vcol( rows() );
-                    for (size_t row = 0; row < rows(); row++) {
-                        vcol[ row ] = this->get( row, column );
-                        // vcol[ row ] = _elements[ row ][ column ];
+                    std::vector<ELEMENTTYPE> vcol( _rows );
+                    for (size_t row = 0; row < _rows; ++row) {
+                        vcol[ row ] = _contents[ row * _cols + column ];
                     }
-                    return std::unique_ptr<abstract_vector<ELEMENTTYPE>>(
-                        new dense_vector<ELEMENTTYPE>( vcol ) );
+                    return std::make_unique<dense_vector<ELEMENTTYPE>>(
+                        std::move( vcol ) );
                 }
 
                 virtual std::unique_ptr<abstract_vector<ELEMENTTYPE>> get_row(
                     size_t row ) const override {
                     this->check_size( row, 0 );
-                    return std::unique_ptr<abstract_vector<ELEMENTTYPE>>(
-                        new dense_vector<ELEMENTTYPE>(
-                            this->columns(),
-                            _contents.data() + _rc2ind( row, 0 ) ) );
+                    return std::make_unique<dense_vector<ELEMENTTYPE>>(
+                        _cols, _contents.data() + _rc2ind( row, 0 ) );
                 }
 
                 virtual std::string id() const override {
@@ -210,23 +251,18 @@ namespace NCPA {
 
                 virtual bool is_this_subclass(
                     const abstract_matrix<ELEMENTTYPE>& b ) const override {
-                    if (auto *derived
-                        = dynamic_cast<const dense_matrix<ELEMENTTYPE> *>(
-                            &b )) {
-                        return true;
-                    } else {
-                        return false;
-                    }
+                    return dynamic_cast<const dense_matrix<ELEMENTTYPE> *>(
+                               &b )
+                        != nullptr;
                 }
 
                 virtual bool is_zero( double tol = 1.0e-12 ) const override {
                     if (this->is_empty()) {
                         return true;
                     }
-                    double atol = std::abs( tol );
-                    for (auto it = _contents.begin(); it != _contents.end();
-                         ++it) {
-                        if (std::abs( *it ) > atol) {
+                    const double atol = std::abs( tol );
+                    for (const auto& elem : _contents) {
+                        if (static_cast<double>( std::abs( elem ) ) > atol) {
                             return false;
                         }
                     }
@@ -235,46 +271,150 @@ namespace NCPA {
 
                 virtual bool is_zero( size_t r, size_t c,
                                       double tol = 1.0e-12 ) const override {
-                    return ( std::abs( this->get( r, c ) ) <= tol );
+                    return static_cast<double>( std::abs( this->get( r, c ) ) )
+                        <= std::abs( tol );
                 }
 
                 virtual size_t lower_bandwidth() const override {
-                    return ( this->rows() > this->columns()
-                                 ? this->diagonal_size( 0 ) - 1 + this->rows()
-                                       - this->columns()
-                                 : this->diagonal_size( 0 ) - 1 );
-                    // int off = this->max_off_diagonal();
-                    // while (off > 0) {
-                    //     if (this->get_diagonal( -off
-                    //     )->count_nonzero_indices()
-                    //         > 0) {
-                    //         return (size_t)off;
-                    //     }
-                    //     off--;
-                    // }
-                    // return 0;
+                    if (_rows <= 1 || _cols == 0) {
+                        return 0;
+                    }
+                    return _rows - 1;
+                }
+
+                virtual std::unique_ptr<abstract_vector<ELEMENTTYPE>>
+                    left_multiply(
+                        const abstract_vector<ELEMENTTYPE>& v ) const override {
+                    if (_rows != v.size()) {
+                        std::ostringstream oss;
+                        oss << "Size mismatch in vector-matrix "
+                               "multiplication: "
+                            << v.size() << " elements in vector vs " << _rows
+                            << " rows in matrix";
+                        throw std::invalid_argument( oss.str() );
+                    }
+                    auto product = std::make_unique<dense_vector<ELEMENTTYPE>>(
+                        _cols );
+                    ELEMENTTYPE *out = product->data();
+                    if (const auto *dv
+                        = dynamic_cast<const dense_vector<ELEMENTTYPE> *>(
+                            &v )) {
+                        const ELEMENTTYPE *vx = dv->data();
+                        for (size_t r = 0; r < _rows; ++r) {
+                            const ELEMENTTYPE vr = vx[ r ];
+                            if (NCPA::constants::is_zero( vr )) {
+                                continue;
+                            }
+                            const ELEMENTTYPE *rowp = _contents.data()
+                                                    + r * _cols;
+                            for (size_t c = 0; c < _cols; ++c) {
+                                out[ c ] += vr * rowp[ c ];
+                            }
+                        }
+                    } else {
+                        for (const auto& kv : v.nonzero()) {
+                            const ELEMENTTYPE *rowp = _contents.data()
+                                                    + kv.first * _cols;
+                            for (size_t c = 0; c < _cols; ++c) {
+                                out[ c ] += kv.second * rowp[ c ];
+                            }
+                        }
+                    }
+                    return product;
+                }
+
+                virtual std::unique_ptr<abstract_vector<ELEMENTTYPE>>
+                    right_multiply(
+                        const abstract_vector<ELEMENTTYPE>& v ) const override {
+                    if (_cols != v.size()) {
+                        std::ostringstream oss;
+                        oss << "Size mismatch in matrix-vector "
+                               "multiplication: "
+                            << _cols << " columns in matrix vs " << v.size()
+                            << " elements in vector";
+                        throw std::invalid_argument( oss.str() );
+                    }
+                    auto product = std::make_unique<dense_vector<ELEMENTTYPE>>(
+                        _rows );
+                    ELEMENTTYPE *out = product->data();
+                    if (const auto *dv
+                        = dynamic_cast<const dense_vector<ELEMENTTYPE> *>(
+                            &v )) {
+                        const ELEMENTTYPE *vx = dv->data();
+                        for (size_t r = 0; r < _rows; ++r) {
+                            const ELEMENTTYPE *rowp = _contents.data()
+                                                    + r * _cols;
+                            ELEMENTTYPE sum = _zero;
+                            for (size_t c = 0; c < _cols; ++c) {
+                                sum += rowp[ c ] * vx[ c ];
+                            }
+                            out[ r ] = sum;
+                        }
+                    } else {
+                        const auto nz = v.nonzero();
+                        for (size_t r = 0; r < _rows; ++r) {
+                            const ELEMENTTYPE *rowp = _contents.data()
+                                                    + r * _cols;
+                            ELEMENTTYPE sum = _zero;
+                            for (const auto& kv : nz) {
+                                sum += rowp[ kv.first ] * kv.second;
+                            }
+                            out[ r ] = sum;
+                        }
+                    }
+                    return product;
+                }
+
+                virtual std::unique_ptr<abstract_matrix<ELEMENTTYPE>> multiply(
+                    const abstract_matrix<ELEMENTTYPE>& b ) const override {
+                    this->check_size_for_mult( b );
+                    if (const auto *db
+                        = dynamic_cast<const dense_matrix<ELEMENTTYPE> *>(
+                            &b )) {
+                        const size_t m = _rows;
+                        const size_t k = _cols;
+                        const size_t n = db->_cols;
+                        auto prod = std::make_unique<dense_matrix<ELEMENTTYPE>>(
+                            m, n );
+                        ELEMENTTYPE *C       = prod->data();
+                        const ELEMENTTYPE *A = _contents.data();
+                        const ELEMENTTYPE *B = db->_contents.data();
+                        // Cache-friendly i-p-j loop order
+                        for (size_t i = 0; i < m; ++i) {
+                            ELEMENTTYPE *ci = C + i * n;
+                            for (size_t p = 0; p < k; ++p) {
+                                const ELEMENTTYPE aip = A[ i * k + p ];
+                                if (NCPA::constants::is_zero( aip )) {
+                                    continue;
+                                }
+                                const ELEMENTTYPE *bp = B + p * n;
+                                for (size_t j = 0; j < n; ++j) {
+                                    ci[ j ] += aip * bp[ j ];
+                                }
+                            }
+                        }
+                        return prod;
+                    }
+                    return abstract_matrix<ELEMENTTYPE>::multiply( b );
                 }
 
                 virtual dense_matrix<ELEMENTTYPE>& resize(
                     size_t rows, size_t cols ) override {
                     if (_contents.empty() || _rows == 0 || _cols == 0) {
-                        this->clear();  // make sure we're clean
-                        _contents = std::vector<ELEMENTTYPE>( rows * cols );
-                        _rows     = rows;
-                        _cols     = cols;
+                        _contents.assign( rows * cols, _zero );
+                        _rows = rows;
+                        _cols = cols;
                     } else {
-                        // ELEMENTTYPE *newcontents
-                        //     = NCPA::arrays::zeros<ELEMENTTYPE>( rows * cols
-                        //     );
-                        std::vector<ELEMENTTYPE> newcontents( rows * cols );
-                        for (size_t r = 0; r < std::min( rows, _rows ); ++r) {
-                            std::memcpy( newcontents.data() + r * cols,
-                                         _contents.data() + _rc2ind( r, 0 ),
-                                         std::min( _cols, cols )
-                                             * sizeof( ELEMENTTYPE ) );
+                        std::vector<ELEMENTTYPE> newcontents( rows * cols,
+                                                              _zero );
+                        const size_t min_r = std::min( rows, _rows );
+                        const size_t min_c = std::min( cols, _cols );
+                        for (size_t r = 0; r < min_r; ++r) {
+                            std::copy_n( _contents.data() + _rc2ind( r, 0 ),
+                                         min_c,
+                                         newcontents.data() + r * cols );
                         }
-                        this->clear();
-                        _contents = newcontents;
+                        _contents = std::move( newcontents );
                         _rows     = rows;
                         _cols     = cols;
                     }
@@ -283,98 +423,159 @@ namespace NCPA {
 
                 virtual size_t rows() const override { return _rows; }
 
-                template<typename ANYTYPE,
-                         ENABLE_IF_TU( std::is_convertible, ANYTYPE,
-                                       ELEMENTTYPE )>
-                dense_matrix<ELEMENTTYPE>& scale( ANYTYPE val ) {
-                    for (auto it = _contents.begin(); it != _contents.end();
-                         ++it) {
-                        *it *= val;
+                virtual dense_matrix<ELEMENTTYPE>& scale(
+                    ELEMENTTYPE val ) override {
+                    if (NCPA::constants::is_zero( val )) {
+                        std::fill( _contents.begin(), _contents.end(), _zero );
+                    } else {
+                        for (auto& elem : _contents) {
+                            elem *= val;
+                        }
                     }
                     return *this;
                 }
 
-                // set individual elements
+                virtual dense_matrix<ELEMENTTYPE>& scale(
+                    const abstract_matrix<ELEMENTTYPE>& b ) override {
+                    this->check_size( b );
+                    if (const auto *db
+                        = dynamic_cast<const dense_matrix<ELEMENTTYPE> *>(
+                            &b )) {
+                        for (size_t i = 0; i < _contents.size(); ++i) {
+                            _contents[ i ] *= db->_contents[ i ];
+                        }
+                    } else {
+                        for (size_t r = 0; r < _rows; ++r) {
+                            for (size_t c = 0; c < _cols; ++c) {
+                                _contents[ r * _cols + c ] *= b.get( r, c );
+                            }
+                        }
+                    }
+                    return *this;
+                }
+
                 virtual dense_matrix<ELEMENTTYPE>& set(
                     size_t row, size_t col, ELEMENTTYPE val ) override {
-                    _contents.at( _rc2ind( row, col ) ) = val;
+                    _check_bounds( row, col );
+                    _contents[ _rc2ind( row, col ) ] = val;
                     return *this;
                 }
 
                 virtual dense_matrix<ELEMENTTYPE>& set(
                     ELEMENTTYPE val ) override {
-                    _contents = std::vector<ELEMENTTYPE>( _rows * _cols, val );
+                    std::fill( _contents.begin(), _contents.end(), val );
                     return *this;
                 }
 
-                // set multiple elements in one column
                 virtual dense_matrix<ELEMENTTYPE>& set_column(
                     size_t column, size_t nvals, const size_t *row_inds,
                     const ELEMENTTYPE *vals ) override {
-                    for (size_t i = 0; i < nvals; i++) {
+                    if (column >= _cols) {
+                        this->check_size( 0, column );
+                    }
+                    for (size_t i = 0; i < nvals; ++i) {
                         this->set( row_inds[ i ], column, vals[ i ] );
                     }
                     return *this;
                 }
 
-                // set multiple elements in one row
                 virtual dense_matrix<ELEMENTTYPE>& set_row(
                     size_t row, size_t nvals, const size_t *column_inds,
                     const ELEMENTTYPE *vals ) override {
-                    size_t start = _rc2ind( row, 0 );
-                    for (size_t i = 0; i < nvals; i++) {
-                        _contents.at( start + column_inds[ i ] ) = vals[ i ];
+                    if (row >= _rows) {
+                        this->check_size( row, 0 );
+                    }
+                    const size_t start = _rc2ind( row, 0 );
+                    for (size_t i = 0; i < nvals; ++i) {
+                        if (column_inds[ i ] >= _cols) {
+                            _check_bounds( row, column_inds[ i ] );
+                        }
+                        _contents[ start + column_inds[ i ] ] = vals[ i ];
                     }
                     return *this;
                 }
 
                 virtual dense_matrix<ELEMENTTYPE>& swap_columns(
                     size_t ind1, size_t ind2 ) override {
-                    auto col1 = this->get_column( ind1 );
-                    auto col2 = this->get_column( ind2 );
-                    this->set_column( ind1, *col2 );
-                    this->set_column( ind2, *col1 );
+                    this->check_size( 0, ind1 );
+                    this->check_size( 0, ind2 );
+                    if (ind1 == ind2) {
+                        return *this;
+                    }
+                    for (size_t r = 0; r < _rows; ++r) {
+                        std::swap( _contents[ r * _cols + ind1 ],
+                                   _contents[ r * _cols + ind2 ] );
+                    }
                     return *this;
                 }
 
                 virtual dense_matrix<ELEMENTTYPE>& swap_rows(
                     size_t ind1, size_t ind2 ) override {
-                    auto row1 = this->get_row( ind1 );
-                    auto row2 = this->get_row( ind2 );
-                    this->set_row( ind2, *row1 );
-                    this->set_row( ind1, *row2 );
+                    this->check_size( ind1, 0 );
+                    this->check_size( ind2, 0 );
+                    if (ind1 == ind2) {
+                        return *this;
+                    }
+                    auto it1 = _contents.begin()
+                             + static_cast<std::ptrdiff_t>( ind1 * _cols );
+                    auto it2 = _contents.begin()
+                             + static_cast<std::ptrdiff_t>( ind2 * _cols );
+                    std::swap_ranges( it1,
+                                      it1 + static_cast<std::ptrdiff_t>( _cols ),
+                                      it2 );
                     return *this;
                 }
 
                 virtual dense_matrix<ELEMENTTYPE>& transpose() override {
-                    std::unique_ptr<abstract_matrix<ELEMENTTYPE>> orig
-                        = this->clone();
-                    this->clear().resize( orig->columns(), orig->rows() );
-                    for (size_t i = 0; i < orig->rows(); ++i) {
-                        for (size_t j = 0; j < orig->columns(); ++j) {
-                            this->set( j, i, orig->get( i, j ) );
+                    if (_rows == _cols) {
+                        for (size_t i = 0; i < _rows; ++i) {
+                            for (size_t j = i + 1; j < _cols; ++j) {
+                                std::swap( _contents[ i * _cols + j ],
+                                           _contents[ j * _cols + i ] );
+                            }
                         }
+                    } else {
+                        std::vector<ELEMENTTYPE> transposed( _rows * _cols );
+                        for (size_t i = 0; i < _rows; ++i) {
+                            for (size_t j = 0; j < _cols; ++j) {
+                                transposed[ j * _rows + i ]
+                                    = _contents[ i * _cols + j ];
+                            }
+                        }
+                        _contents = std::move( transposed );
+                        std::swap( _rows, _cols );
                     }
                     return *this;
                 }
 
                 virtual size_t upper_bandwidth() const override {
-                    return ( this->rows() > this->columns()
-                                 ? this->diagonal_size( 0 ) - 1
-                                 : this->diagonal_size( 0 ) - 1
-                                       + this->columns() - this->rows() );
+                    if (_cols <= 1 || _rows == 0) {
+                        return 0;
+                    }
+                    return _cols - 1;
                 }
 
             protected:
-                std::vector<ELEMENTTYPE> _contents;
-                size_t _rows = 0, _cols = 0;
-                bool _finalized = false;
+                void _check_bounds( size_t row, size_t col ) const {
+                    if (row >= _rows || col >= _cols) {
+                        std::ostringstream oss;
+                        oss << "Index (" << row << ", " << col
+                            << ") out of range for " << _rows << "x" << _cols
+                            << " dense_matrix";
+                        throw std::out_of_range( oss.str() );
+                    }
+                }
 
-                const ELEMENTTYPE _zero = NCPA::math::zero<ELEMENTTYPE>();
-
-                size_t _rc2ind( size_t row, size_t col ) const {
+                size_t _rc2ind( size_t row, size_t col ) const noexcept {
                     return row * _cols + col;
                 }
+
+                std::vector<ELEMENTTYPE> _contents;
+                size_t _rows            = 0;
+                size_t _cols            = 0;
+                bool _finalized         = true;
+                const ELEMENTTYPE _zero = NCPA::constants::zero<ELEMENTTYPE>();
         };
+
     }  // namespace linear
 }  // namespace NCPA

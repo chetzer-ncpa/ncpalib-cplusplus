@@ -1,7 +1,14 @@
 #pragma once
 
+/**
+ * @file MatrixPolynomial.hpp
+ * @brief Lazy cache of matrix powers \f$Q, Q^2, \dots, Q^k\f$ and polynomial
+ *        evaluation \f$c_0 I + \sum_{i=1}^k c_i Q^i\f$.
+ */
+
 #include "NCPA/linearalgebra/declarations.hpp"
 #include "NCPA/linearalgebra/Matrix.hpp"
+#include "NCPA/linearalgebra/Vector.hpp"
 
 #include <algorithm>
 #include <stdexcept>
@@ -13,27 +20,28 @@ namespace NCPA {
         template<typename T>
         class MatrixPolynomial : public std::vector<Matrix<T>> {
             public:
-                MatrixPolynomial() : std::vector<Matrix<T>>() {}
+                MatrixPolynomial() = default;
 
-                MatrixPolynomial( const Matrix<T>& base, size_t order = 0 ) :
+                MatrixPolynomial( const Matrix<T>& base, size_t order = 1 ) :
                     MatrixPolynomial<T>() {
                     this->set_base( base );
-                    this->compute( order );
+                    if (order > 1) {
+                        this->compute( order );
+                    }
                 }
 
                 MatrixPolynomial( const MatrixPolynomial<T>& other ) :
-                    MatrixPolynomial<T>() {
-                    this->assign( other.cbegin(), other.cend() );
-                }
+                    std::vector<Matrix<T>>( other ) {}
 
                 MatrixPolynomial( MatrixPolynomial<T>&& source ) noexcept :
-                    MatrixPolynomial<T>() {
+                    std::vector<Matrix<T>>() {
                     swap( *this, source );
                 }
 
-                virtual ~MatrixPolynomial() {}
+                virtual ~MatrixPolynomial() = default;
 
-                MatrixPolynomial<T>& operator=( MatrixPolynomial<T> other ) {
+                MatrixPolynomial<T>& operator=(
+                    MatrixPolynomial<T> other ) noexcept {
                     swap( *this, other );
                     return *this;
                 }
@@ -45,17 +53,16 @@ namespace NCPA {
                           static_cast<std::vector<Matrix<T>>&>( b ) );
                 }
 
-                // contents: this->at(0) = Q, this->at(1) = Q^2, etc.
-                // So order() = this->size(),
-                virtual int order() const { return this->size(); }
+                // Contents: this->at(0) = Q, this->at(1) = Q^2, etc.
+                virtual size_t order() const { return this->size(); }
 
-                virtual MatrixPolynomial<T>& compute( size_t order ) {
+                virtual MatrixPolynomial<T>& compute( size_t target_order ) {
                     if (this->empty()) {
-                        throw std::logic_error( "MatrixPolynomial.compute(): "
-                                                "No base matrix set!" );
+                        throw std::logic_error(
+                            "MatrixPolynomial.compute(): No base matrix "
+                            "set!" );
                     }
-                    // size_t n_mats = order + 1;
-                    while (this->size() < order) {
+                    while (this->size() < target_order) {
                         this->_compute_next_power();
                     }
                     return *this;
@@ -68,20 +75,35 @@ namespace NCPA {
                 }
 
                 virtual Matrix<T>& power( size_t pow ) {
+                    if (pow == 0) {
+                        throw std::out_of_range(
+                            "MatrixPolynomial.power(): power must be >= 1" );
+                    }
                     this->compute( pow );
+                    return this->at( pow - 1 );
+                }
+
+                virtual const Matrix<T>& power( size_t pow ) const {
+                    if (pow == 0 || pow > this->size()) {
+                        throw std::out_of_range(
+                            "MatrixPolynomial.power(): requested power not "
+                            "computed" );
+                    }
                     return this->at( pow - 1 );
                 }
 
                 virtual Matrix<T> scale_and_sum(
                     const std::vector<T>& coeffs ) {
-                    // if (coeffs.size() != this->size()) {
-                    //     std::ostringstream oss;
-                    //     oss << "Matrix polynomial order " << this->size()
-                    //         << " and coefficient vector size " <<
-                    //         coeffs.size()
-                    //         << " do not match!";
-                    //     throw std::out_of_range( oss.str() );
-                    // }
+                    if (this->empty()) {
+                        throw std::logic_error(
+                            "MatrixPolynomial.scale_and_sum(): No base matrix "
+                            "set!" );
+                    }
+                    if (coeffs.empty()) {
+                        throw std::invalid_argument(
+                            "MatrixPolynomial.scale_and_sum(): Coefficient "
+                            "vector is empty!" );
+                    }
                     Matrix<T> sum = this->front();
                     sum.identity().scale( coeffs[ 0 ] );
 

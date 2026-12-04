@@ -333,7 +333,16 @@ namespace NCPA {
                 virtual double get( const std::string& key,
                                     double r ) override {
                     if (this->contains_scalar( key )) {
-                        return _scalar_splines[ key ].eval_f( r );
+                        auto it = _scalar_splines.find( key );
+                        if (it != _scalar_splines.end()) {
+                            return it->second.eval_f( r );
+                        }
+                        const auto& vals = _scalar_properties.at( key ).second;
+                        if (vals.empty()) {
+                            throw std::range_error(
+                                "Scalar property " + key + " has no values!" );
+                        }
+                        return vals.front();
                     } else {
                         return _at( r ).get( key );
                     }
@@ -628,12 +637,29 @@ namespace NCPA {
                     _scalar_splines.clear();
                     for (auto propit = _scalar_properties.cbegin();
                          propit != _scalar_properties.cend(); ++propit) {
+                        const size_t n = propit->second.first.size();
+                        if (n < 2) {
+                            continue;
+                        }
+                        auto interp_type = _1d_interpolator_type;
+                        if (n < 3) {
+#if NCPA_ENABLE_GSL
+                            interp_type = NCPA::interpolation::
+                                interpolator_1d_type_t::GSL_LINEAR;
+#elif NCPA_ENABLE_LANL
+                            interp_type = NCPA::interpolation::
+                                interpolator_1d_type_t::LANL_LINEAR;
+#else
+                            interp_type = NCPA::interpolation::
+                                interpolator_1d_type_t::NEAREST_NEIGHBOR;
+#endif
+                        }
                         _scalar_splines[ propit->first ]
                             = NCPA::interpolation::
                                 InterpolatorFactory<double, double>::build(
-                                    _1d_interpolator_type );
+                                    interp_type );
                         _scalar_splines[ propit->first ]
-                            .init( propit->second.first.size() )
+                            .init( n )
                             .fill( propit->second.first,
                                    propit->second.second )
                             .ready();

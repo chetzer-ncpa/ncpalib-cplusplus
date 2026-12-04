@@ -152,20 +152,19 @@ TEST( NCPADSPLibraryTest, FFTWGeneratesExpectedForwardRealTransform ) {
     vector<complex<double>> output;
     f1->compute( input, output, fft_sign_t::POSITIVE );
 
-    // with these settings, bin posbin should be (0,NFFT/2),
-    // bin NFFT-posbin should be (0,-NFFT/2), and zero otherwise.
-    // sign is flipped from previous test because FFTW does real-to-complex
-    // transforms as forward (sign-positive) only
+    // with these settings, bin posbin should be (0, +NFFT/2),
+    // bin NFFT-posbin should be (0, -NFFT/2), and zero otherwise,
+    // matching fft_sign_t::POSITIVE (e^{+i w t}).
     size_t posbin = nfft / 2 / ncycles;
     for (size_t i = 0; i < nfft; ++i) {
         if (i == posbin) {
             EXPECT_NEAR( output.at( i ).real(), 0.0, 1e-12 );
             EXPECT_DOUBLE_EQ( ( output.at( i ).imag() ),
-                              -(double)( nfft / 2 ) );
+                              (double)( nfft / 2 ) );
         } else if (i == ( nfft - posbin )) {
             EXPECT_NEAR( output.at( i ).real(), 0.0, 1e-12 );
             EXPECT_DOUBLE_EQ( ( output.at( i ).imag() ),
-                              (double)( nfft / 2 ) );
+                              -(double)( nfft / 2 ) );
         } else {
             EXPECT_NEAR( output.at( i ).real(), 0.0, 1e-12 );
             EXPECT_NEAR( output.at( i ).imag(), 0.0, 1e-12 );

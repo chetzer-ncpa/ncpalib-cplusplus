@@ -1,31 +1,43 @@
+/**
+ * @file abstract_vector.hpp
+ * @brief Polymorphic abstract base class for `NCPA::linear` vector storage
+ *        backends (dense, sparse, or future PETSc/LAPACK wrappers).
+ */
 #pragma once
 
 #include "NCPA/arrays.hpp"
 #include "NCPA/cloneable.hpp"
+#include "NCPA/constants.hpp"
 #include "NCPA/linearalgebra/declarations.hpp"
 #include "NCPA/linearalgebra/defines.hpp"
 #include "NCPA/math.hpp"
 #include "NCPA/types.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <complex>
-#include <cstring>
+#include <cstddef>
 #include <initializer_list>
+#include <iterator>
 #include <map>
 #include <memory>
 #include <sstream>
+#include <stdexcept>
+#include <type_traits>
 #include <vector>
 
 namespace NCPA {
     namespace linear {
+
         template<typename ELEMENTTYPE>
         class abstract_vector
             : public virtual CloneBase<abstract_vector<ELEMENTTYPE>> {
             public:
                 virtual ~abstract_vector() = default;
 
-                friend void swap( abstract_vector<ELEMENTTYPE>& a,
-                                  abstract_vector<ELEMENTTYPE>& b ) noexcept {}
+                friend void swap( abstract_vector<ELEMENTTYPE>& /*a*/,
+                                  abstract_vector<ELEMENTTYPE>& /*b*/ ) noexcept {
+                }
 
                 virtual abstract_vector<ELEMENTTYPE>& add(
                     const abstract_vector<ELEMENTTYPE>& b,
@@ -74,9 +86,60 @@ namespace NCPA {
                 virtual abstract_vector<ELEMENTTYPE>& zero(
                     std::initializer_list<size_t> n ) = 0;
 
-                // implementations, not abstract
+                // Optional backend assembly/finalization lifecycle (e.g. PETSc)
+                virtual abstract_vector<ELEMENTTYPE>& finalize() {
+                    return *this;
+                }
+
+                virtual bool is_finalized() const { return true; }
+
+                // Hermitian inner product, Euclidean 2-norm, and in-place
+                // complex conjugation (default implementations; derived
+                // classes may override for speed)
+                virtual ELEMENTTYPE hermitian_dot(
+                    const abstract_vector<ELEMENTTYPE>& b ) const {
+                    if (b.size() != this->size()) {
+                        throw std::invalid_argument(
+                            "hermitian_dot requires vectors of equal size" );
+                    }
+                    ELEMENTTYPE sum = NCPA::constants::zero<ELEMENTTYPE>();
+                    for (size_t i = 0; i < this->size(); ++i) {
+                        if constexpr (NCPA::types::is_complex_v<ELEMENTTYPE>) {
+                            sum += std::conj( this->get( i ) ) * b.get( i );
+                        } else {
+                            sum += this->get( i ) * b.get( i );
+                        }
+                    }
+                    return sum;
+                }
+
+                virtual double norm() const {
+                    double sum_sq = 0.0;
+                    for (size_t i = 0; i < this->size(); ++i) {
+                        if constexpr (NCPA::types::is_complex_v<ELEMENTTYPE>) {
+                            sum_sq += static_cast<double>(
+                                std::norm( this->get( i ) ) );
+                        } else {
+                            double v = static_cast<double>( this->get( i ) );
+                            sum_sq  += v * v;
+                        }
+                    }
+                    return std::sqrt( sum_sq );
+                }
+
+                virtual abstract_vector<ELEMENTTYPE>& conjugate() {
+                    if constexpr (NCPA::types::is_complex_v<ELEMENTTYPE>) {
+                        for (size_t i = 0; i < this->size(); ++i) {
+                            this->set( i, std::conj( this->get( i ) ) );
+                        }
+                    }
+                    return *this;
+                }
+
+                // Concrete shared methods
                 template<typename OTHERTYPE>
-                bool equals( const abstract_vector<OTHERTYPE>& other ) const {
+                bool equals( const abstract_vector<OTHERTYPE>& /*other*/ )
+                    const {
                     return false;
                 }
 
@@ -85,7 +148,7 @@ namespace NCPA {
                     if (size() != other.size()) {
                         return false;
                     }
-                    for (auto i = 0; i < size(); i++) {
+                    for (size_t i = 0; i < size(); ++i) {
                         if (get( i ) != other.get( i )) {
                             return false;
                         }
@@ -95,11 +158,7 @@ namespace NCPA {
 
                 virtual abstract_vector<ELEMENTTYPE>& splice(
                     const abstract_vector<ELEMENTTYPE>& v, size_t start ) {
-                    if (start > v.size()) {
-                        throw std::range_error(
-                            "Start point is past the end of the vector" );
-                    }
-                    return this->splice( v, start, v.size() - start );
+                    return this->splice( v, start, v.size() );
                 }
 
                 virtual abstract_vector<ELEMENTTYPE>& operator+=(
@@ -165,22 +224,20 @@ namespace NCPA {
                 }
 
                 virtual std::vector<size_t> nonzero_index_union(
-                    const abstract_vector<ELEMENTTYPE>& b ) {
+                    const abstract_vector<ELEMENTTYPE>& b ) const {
                     auto nz_a = nonzero_indices();
                     auto nz_b = b.nonzero_indices();
                     std::vector<size_t> keep;
-
                     std::set_union( nz_a.cbegin(), nz_a.cend(), nz_b.cbegin(),
                                     nz_b.cend(), std::back_inserter( keep ) );
                     return keep;
                 }
 
                 virtual std::vector<size_t> nonzero_index_intersection(
-                    const abstract_vector<ELEMENTTYPE>& b ) {
+                    const abstract_vector<ELEMENTTYPE>& b ) const {
                     auto nz_a = nonzero_indices();
                     auto nz_b = b.nonzero_indices();
                     std::vector<size_t> keep;
-
                     std::set_intersection( nz_a.cbegin(), nz_a.cend(),
                                            nz_b.cbegin(), nz_b.cend(),
                                            std::back_inserter( keep ) );
@@ -190,7 +247,3 @@ namespace NCPA {
 
     }  // namespace linear
 }  // namespace NCPA
-
-// template<typename T>
-// static void swap( NCPA::linear::abstract_vector<T>& a,
-//                   NCPA::linear::abstract_vector<T>& b ) noexcept {}
