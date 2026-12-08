@@ -1,8 +1,8 @@
 /**
  * @file NCPA/units.hpp
  * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
- * @date December 4, 2026
- * @version 1.0.0
+ * @date December 8, 2026
+ * @version 2.0.0
  * @brief Umbrella header for the NCPA physical units and dimensional conversion module.
  *
  * Includes unit definitions, conversion registries, exception types, type traits,
@@ -25,10 +25,10 @@
  * @namespace NCPA::units
  * @brief Physical unit definitions, unit conversion registry, and unit-aware value wrappers.
  *
- * Provides `Unit` for defining base and derived physical units with affine
- * conversion rules, `Units` for global string-based unit lookup and conversion,
- * and `WithUnits` for attaching physical units to numeric scalars and iterable
- * containers.
+ * Provides `Unit` for defining base and derived physical units with callable
+ * conversion functions (or multiplicative scale factors), `Units` for global
+ * string-based unit lookup and conversion, and `WithUnits` for attaching
+ * physical units to numeric scalars and iterable containers.
  */
 #pragma once
 

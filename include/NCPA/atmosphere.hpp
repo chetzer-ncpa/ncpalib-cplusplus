@@ -1,8 +1,8 @@
 /**
  * @file NCPA/atmosphere.hpp
  * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
- * @date December 4, 2026
- * @version 1.0.0
+ * @date December 8, 2026
+ * @version 1.2.1
  * @brief Top-level umbrella header for the `NCPA::atmos` library.
  *
  * Includes the unified dimension-agnostic atmosphere API (`Atmosphere`,

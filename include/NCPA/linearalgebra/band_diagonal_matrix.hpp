@@ -1,8 +1,8 @@
 /**
  * @file NCPA/linearalgebra/band_diagonal_matrix.hpp
  * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
- * @date December 4, 2026
- * @version 1.0.0
+ * @date December 8, 2026
+ * @version 1.1.0
  * @brief Band-diagonal matrix storage backend implementing `abstract_matrix`.
  *
  * Implements `NCPA::linear::band_diagonal_matrix`, storing only diagonals
@@ -64,7 +64,8 @@ namespace NCPA {
         NCPA_LINEARALGEBRA_DECLARE_SPECIALIZED_TEMPLATE  //
             class band_diagonal_matrix<ELEMENTTYPE,
                                        _ENABLE_IF_ELEMENTTYPE_IS_NUMERIC>
-            : public abstract_matrix<ELEMENTTYPE> {
+            : public Cloneable<band_diagonal_matrix<ELEMENTTYPE>,
+                               abstract_matrix<ELEMENTTYPE>> {
             public:
                 using abstract_matrix<ELEMENTTYPE>::set_row;
                 using abstract_matrix<ELEMENTTYPE>::set_column;
@@ -112,7 +113,8 @@ namespace NCPA {
                  */
                 band_diagonal_matrix(
                     const band_diagonal_matrix<ELEMENTTYPE>& other ) :
-                    abstract_matrix<ELEMENTTYPE>( other ),
+                    Cloneable<band_diagonal_matrix<ELEMENTTYPE>,
+                              abstract_matrix<ELEMENTTYPE>>( other ),
                     _nrows { other._nrows },
                     _ncols { other._ncols },
                     _n_lower { other._n_lower },
@@ -153,8 +155,13 @@ namespace NCPA {
                     band_diagonal_matrix<ELEMENTTYPE>& a,
                     band_diagonal_matrix<ELEMENTTYPE>& b ) noexcept {
                     using std::swap;
-                    swap( static_cast<abstract_matrix<ELEMENTTYPE>&>( a ),
-                          static_cast<abstract_matrix<ELEMENTTYPE>&>( b ) );
+                    swap(
+                        static_cast<Cloneable<band_diagonal_matrix<ELEMENTTYPE>,
+                                              abstract_matrix<ELEMENTTYPE>>&>(
+                            a ),
+                        static_cast<Cloneable<band_diagonal_matrix<ELEMENTTYPE>,
+                                              abstract_matrix<ELEMENTTYPE>>&>(
+                            b ) );
                     swap( a._nrows, b._nrows );
                     swap( a._ncols, b._ncols );
                     swap( a._n_lower, b._n_lower );
@@ -417,16 +424,6 @@ namespace NCPA {
                 }
 
                 /**
-                 * @brief Creates a deep copy of this band-diagonal matrix.
-                 * @return Owning pointer to the cloned matrix.
-                 */
-                virtual std::unique_ptr<abstract_matrix<ELEMENTTYPE>> clone()
-                    const override {
-                    return std::make_unique<band_diagonal_matrix<ELEMENTTYPE>>(
-                        *this );
-                }
-
-                /**
                  * @brief Returns the number of columns.
                  * @return Column count.
                  */
@@ -584,16 +581,6 @@ namespace NCPA {
                         }
                     }
                     return true;
-                }
-
-                /**
-                 * @brief Creates a new empty 0x0 `band_diagonal_matrix`.
-                 * @return Owning pointer to the new empty matrix.
-                 */
-                virtual std::unique_ptr<abstract_matrix<ELEMENTTYPE>>
-                    fresh_clone() const override {
-                    return std::make_unique<
-                        band_diagonal_matrix<ELEMENTTYPE>>();
                 }
 
                 /**

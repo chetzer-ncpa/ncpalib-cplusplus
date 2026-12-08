@@ -1,8 +1,8 @@
 /**
  * @file NCPA/linearalgebra.hpp
  * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
- * @date December 4, 2026
- * @version 1.0.0
+ * @date December 8, 2026
+ * @version 1.1.0
  * @brief Umbrella header for the `NCPA::linear` linear algebra library.
  *
  * Includes all public vector, matrix, block matrix, matrix polynomial,

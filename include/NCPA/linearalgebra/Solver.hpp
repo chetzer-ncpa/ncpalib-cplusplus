@@ -1,8 +1,8 @@
 /**
  * @file NCPA/linearalgebra/Solver.hpp
  * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
- * @date December 4, 2026
- * @version 1.0.0
+ * @date December 8, 2026
+ * @version 1.1.0
  * @brief Value-semantics wrapper for polymorphic linear system solvers.
  *
  * `NCPA::linear::Solver<ELEMENTTYPE>` wraps any concrete
@@ -25,6 +25,7 @@
 #pragma once
 
 #include "NCPA/arrays.hpp"
+#include "NCPA/cloneable.hpp"
 #include "NCPA/linearalgebra/abstract_linear_system_solver.hpp"
 #include "NCPA/linearalgebra/declarations.hpp"
 #include "NCPA/linearalgebra/defines.hpp"
@@ -48,7 +49,8 @@ namespace NCPA {
          * @tparam ELEMENTTYPE Numeric scalar type of the linear system.
          */
         NCPA_LINEARALGEBRA_DECLARE_SPECIALIZED_TEMPLATE  //
-            class Solver<ELEMENTTYPE, _ENABLE_IF_ELEMENTTYPE_IS_NUMERIC> {
+            class Solver<ELEMENTTYPE, _ENABLE_IF_ELEMENTTYPE_IS_NUMERIC>
+            : public ConcreteCloneBase<Solver<ELEMENTTYPE>> {
             public:
                 /**
                  * @brief Constructs an uninitialized `Solver` with no backend.
@@ -71,7 +73,8 @@ namespace NCPA {
                  *        wrapped solver backend.
                  * @param other Solver to copy.
                  */
-                Solver( const Solver<ELEMENTTYPE>& other ) {
+                Solver( const Solver<ELEMENTTYPE>& other ) :
+                    ConcreteCloneBase<Solver<ELEMENTTYPE>>( other ) {
                     if (other._ptr) {
                         _ptr = other._ptr->clone();
                     }
@@ -99,14 +102,6 @@ namespace NCPA {
                     Solver<ELEMENTTYPE> other ) noexcept {
                     swap( *this, other );
                     return *this;
-                }
-
-                /**
-                 * @brief Creates a heap-allocated deep copy of this solver.
-                 * @return Unique pointer to the cloned `Solver`.
-                 */
-                std::unique_ptr<Solver<ELEMENTTYPE>> clone() const {
-                    return std::make_unique<Solver<ELEMENTTYPE>>( *this );
                 }
 
                 /**

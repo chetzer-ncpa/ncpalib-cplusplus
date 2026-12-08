@@ -1,8 +1,8 @@
 /**
  * @file NCPA/atmosphere/readers/NCPAPropReader2D.hpp
  * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
- * @date December 4, 2026
- * @version 1.0.0
+ * @date December 8, 2026
+ * @version 1.1.0
  * @brief `Configurable` reader for 2-D `ncpaprop` range-dependent atmosphere
  *        summary files.
  *
@@ -61,7 +61,9 @@ namespace NCPA {
          * `"mode"` (`GRID`, `PIECEWISE_STRATIFIED`, or `STRATIFIED`) and
          * assembles a 2-D `Atmosphere` with axes `("R", <vertical_label>)`.
          */
-        class NCPAPropReader2D : public abstract_atmosphere_reader {
+        class NCPAPropReader2D
+            : public NCPA::Cloneable<NCPAPropReader2D,
+                                     abstract_atmosphere_reader> {
             public:
                 /**
                  * @brief Default constructor registering `"filename"`,
@@ -111,14 +113,6 @@ namespace NCPA {
                         this->set_parameter( "header_filename",
                                              header_filename );
                     }
-                }
-
-                /**
-                 * @brief Creates a deep polymorphic copy of this reader.
-                 * @return Owning pointer to the cloned `NCPAPropReader2D`.
-                 */
-                reader_ptr_t clone() const override {
-                    return std::make_unique<NCPAPropReader2D>( *this );
                 }
 
                 using abstract_atmosphere_reader::read;

@@ -1,8 +1,8 @@
 /**
  * @file NCPA/linearalgebra/Matrix.hpp
  * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
- * @date December 4, 2026
- * @version 1.0.0
+ * @date December 8, 2026
+ * @version 1.1.0
  * @brief Value-semantics wrapper for polymorphic linear-algebra matrices.
  *
  * `NCPA::linear::Matrix<ELEMENTTYPE>` wraps any concrete
@@ -25,6 +25,7 @@
 #pragma once
 
 #include "NCPA/arrays.hpp"
+#include "NCPA/cloneable.hpp"
 #include "NCPA/linearalgebra/abstract_matrix.hpp"
 #include "NCPA/linearalgebra/declarations.hpp"
 #include "NCPA/linearalgebra/defines.hpp"
@@ -52,7 +53,8 @@ namespace NCPA {
          * @tparam ELEMENTTYPE Numeric element type (real or complex).
          */
         template<typename ELEMENTTYPE>
-        class Matrix<ELEMENTTYPE, _ENABLE_IF_ELEMENTTYPE_IS_NUMERIC> {
+        class Matrix<ELEMENTTYPE, _ENABLE_IF_ELEMENTTYPE_IS_NUMERIC>
+            : public ConcreteCloneBase<Matrix<ELEMENTTYPE>> {
             public:
                 friend class Vector<ELEMENTTYPE>;
                 friend class LUDecomposition<ELEMENTTYPE>;
@@ -81,7 +83,8 @@ namespace NCPA {
                  * @brief Copy-construct by deep-cloning the underlying matrix.
                  * @param other Matrix to copy.
                  */
-                Matrix( const Matrix<ELEMENTTYPE>& other ) {
+                Matrix( const Matrix<ELEMENTTYPE>& other ) :
+                    ConcreteCloneBase<Matrix<ELEMENTTYPE>>( other ) {
                     if (other._ptr) {
                         _ptr = other._ptr->clone();
                     }
@@ -120,14 +123,6 @@ namespace NCPA {
                     Matrix<ELEMENTTYPE> other ) noexcept {
                     swap( *this, other );
                     return *this;
-                }
-
-                /**
-                 * @brief Create a heap-allocated deep copy of this matrix.
-                 * @return Owning pointer to the cloned `Matrix`.
-                 */
-                virtual std::unique_ptr<Matrix<ELEMENTTYPE>> clone() const {
-                    return std::make_unique<Matrix<ELEMENTTYPE>>( *this );
                 }
 
                 /**

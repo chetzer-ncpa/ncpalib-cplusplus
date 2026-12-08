@@ -1,8 +1,8 @@
 /**
  * @file NCPA/atmosphere/readers/NCPAPropReader1D.hpp
  * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
- * @date December 4, 2026
- * @version 1.0.0
+ * @date December 8, 2026
+ * @version 1.1.0
  * @brief `Configurable` reader for 1-D `ncpaprop` ASCII atmosphere profiles.
  *
  * Parses `ncpaprop` 1-D files containing `#% <col>, <key>, <units>[, <val>]`
@@ -54,7 +54,9 @@ namespace NCPA {
          * parameters and produces a 1-D `Atmosphere` whose axis label matches
          * the column-1 header key (typically `"Z"`).
          */
-        class NCPAPropReader1D : public abstract_atmosphere_reader {
+        class NCPAPropReader1D
+            : public NCPA::Cloneable<NCPAPropReader1D,
+                                     abstract_atmosphere_reader> {
             public:
                 /**
                  * @brief Default constructor registering `"filename"` and
@@ -87,14 +89,6 @@ namespace NCPA {
                         this->set_parameter( "header_filename",
                                              header_filename );
                     }
-                }
-
-                /**
-                 * @brief Creates a deep polymorphic copy of this reader.
-                 * @return Owning pointer to the cloned `NCPAPropReader1D`.
-                 */
-                reader_ptr_t clone() const override {
-                    return std::make_unique<NCPAPropReader1D>( *this );
                 }
 
                 using abstract_atmosphere_reader::read;

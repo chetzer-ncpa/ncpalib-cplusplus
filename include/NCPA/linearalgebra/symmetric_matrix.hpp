@@ -1,8 +1,8 @@
 /**
  * @file NCPA/linearalgebra/symmetric_matrix.hpp
  * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
- * @date December 4, 2026
- * @version 1.0.0
+ * @date December 8, 2026
+ * @version 1.1.0
  * @brief Symmetric band-diagonal matrix implementation storing only the main
  *        diagonal and upper superdiagonals.
  *
@@ -60,7 +60,8 @@ namespace NCPA {
         NCPA_LINEARALGEBRA_DECLARE_SPECIALIZED_TEMPLATE  //
             class symmetric_matrix<ELEMENTTYPE,
                                    _ENABLE_IF_ELEMENTTYPE_IS_NUMERIC>
-            : public band_diagonal_matrix<ELEMENTTYPE> {
+            : public Cloneable<symmetric_matrix<ELEMENTTYPE>,
+                               band_diagonal_matrix<ELEMENTTYPE>> {
             public:
                 using band_diagonal_matrix<ELEMENTTYPE>::get;
                 using band_diagonal_matrix<ELEMENTTYPE>::set;
@@ -89,7 +90,8 @@ namespace NCPA {
                 symmetric_matrix( size_t nrows, size_t ncols,
                                   size_t n_offdiags,
                                   bool has_ones_on_last_diagonals ) :
-                    band_diagonal_matrix<ELEMENTTYPE>(),
+                    Cloneable<symmetric_matrix<ELEMENTTYPE>,
+                              band_diagonal_matrix<ELEMENTTYPE>>(),
                     _n_offdiag { n_offdiags },
                     _ones_on_last_diagonals { has_ones_on_last_diagonals } {
                     if (nrows != ncols) {
@@ -138,7 +140,8 @@ namespace NCPA {
                  */
                 symmetric_matrix(
                     const symmetric_matrix<ELEMENTTYPE>& other ) :
-                    band_diagonal_matrix<ELEMENTTYPE>( other ),
+                    Cloneable<symmetric_matrix<ELEMENTTYPE>,
+                              band_diagonal_matrix<ELEMENTTYPE>>( other ),
                     _n_offdiag { other._n_offdiag },
                     _ones_on_last_diagonals {
                         other._ones_on_last_diagonals
@@ -178,9 +181,14 @@ namespace NCPA {
                 friend void swap( symmetric_matrix<ELEMENTTYPE>& a,
                                   symmetric_matrix<ELEMENTTYPE>& b ) noexcept {
                     using std::swap;
-                    swap(
-                        static_cast<band_diagonal_matrix<ELEMENTTYPE>&>( a ),
-                        static_cast<band_diagonal_matrix<ELEMENTTYPE>&>( b ) );
+                    swap( static_cast<
+                              Cloneable<symmetric_matrix<ELEMENTTYPE>,
+                                        band_diagonal_matrix<ELEMENTTYPE>>&>(
+                              a ),
+                          static_cast<
+                              Cloneable<symmetric_matrix<ELEMENTTYPE>,
+                                        band_diagonal_matrix<ELEMENTTYPE>>&>(
+                              b ) );
                     swap( a._n_offdiag, b._n_offdiag );
                     swap( a._ones_on_last_diagonals,
                           b._ones_on_last_diagonals );
@@ -405,16 +413,6 @@ namespace NCPA {
                 }
 
                 /**
-                 * @brief Create a polymorphic deep copy of this matrix.
-                 * @return Owning pointer to the cloned matrix.
-                 */
-                virtual std::unique_ptr<abstract_matrix<ELEMENTTYPE>> clone()
-                    const override {
-                    return std::make_unique<symmetric_matrix<ELEMENTTYPE>>(
-                        *this );
-                }
-
-                /**
                  * @brief Copy the main and upper diagonals from another square matrix.
                  * @param other Source matrix.
                  * @return Reference to `*this`.
@@ -541,15 +539,6 @@ namespace NCPA {
                         }
                     }
                     return true;
-                }
-
-                /**
-                 * @brief Create a default-constructed empty `symmetric_matrix`.
-                 * @return Owning pointer to the new empty matrix.
-                 */
-                virtual std::unique_ptr<abstract_matrix<ELEMENTTYPE>>
-                    fresh_clone() const override {
-                    return std::make_unique<symmetric_matrix<ELEMENTTYPE>>();
                 }
 
                 /**

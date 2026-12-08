@@ -1,0 +1,1 @@
+2026-12-08  v2.0.0  unit.hpp: Replace Unit's scale/prescale/postscale parameters with to_reference and from_reference conversion callables (retaining a multiplicative scale convenience constructor) and update Unit::equals() to compare canonical name and reference chain.

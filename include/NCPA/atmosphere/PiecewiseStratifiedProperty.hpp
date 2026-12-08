@@ -1,8 +1,8 @@
 /**
  * @file NCPA/atmosphere/PiecewiseStratifiedProperty.hpp
  * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
- * @date December 4, 2026
- * @version 1.0.0
+ * @date December 8, 2026
+ * @version 1.1.0
  * @brief 2-D piecewise-stratified atmospheric property (stepped along axis 0,
  *        continuously interpolated 1-D profiles along axis 1).
  *
@@ -51,7 +51,9 @@ namespace NCPA {
          * `(r[i] + r[i+1]) / 2`. Along axis 1 (inner coordinate, e.g. altitude),
          * the selected 1-D `AtmosphericProperty` is evaluated continuously.
          */
-        class PiecewiseStratifiedProperty : public AtmosphericPropertyBase {
+        class PiecewiseStratifiedProperty
+            : public NCPA::Cloneable<PiecewiseStratifiedProperty,
+                                     AtmosphericPropertyBase> {
             public:
                 /// @brief Default constructor creating an empty property.
                 PiecewiseStratifiedProperty() = default;
@@ -106,16 +108,6 @@ namespace NCPA {
                         }
                     }
                     _sort_and_build_change_points();
-                }
-
-                /**
-                 * @brief Creates a deep polymorphic copy of this property.
-                 * @return Owning pointer to the cloned `PiecewiseStratifiedProperty`.
-                 */
-                std::unique_ptr<AtmosphericPropertyBase> clone()
-                    const override {
-                    return std::make_unique<PiecewiseStratifiedProperty>(
-                        *this );
                 }
 
                 /**

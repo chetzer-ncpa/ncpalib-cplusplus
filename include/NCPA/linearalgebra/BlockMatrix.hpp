@@ -1,8 +1,8 @@
 /**
  * @file NCPA/linearalgebra/BlockMatrix.hpp
  * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
- * @date December 4, 2026
- * @version 1.0.0
+ * @date December 8, 2026
+ * @version 1.1.0
  * @brief Value-semantics block-matrix wrapper deriving from `Matrix<ELEMENTTYPE>`.
  *
  * Because `BlockMatrix<ELEMENTTYPE>` inherits from `Matrix<ELEMENTTYPE>` and
@@ -54,7 +54,7 @@ namespace NCPA {
          */
         NCPA_LINEARALGEBRA_DECLARE_SPECIALIZED_TEMPLATE  //
             class BlockMatrix<ELEMENTTYPE, _ENABLE_IF_ELEMENTTYPE_IS_NUMERIC>
-            : public Matrix<ELEMENTTYPE> {
+            : public Cloneable<BlockMatrix<ELEMENTTYPE>, Matrix<ELEMENTTYPE>> {
             public:
                 using Matrix<ELEMENTTYPE>::get;
                 using Matrix<ELEMENTTYPE>::inverse;
@@ -88,7 +88,7 @@ namespace NCPA {
                  * @param mattype Storage type for each sub-block.
                  */
                 explicit BlockMatrix( matrix_t mattype ) :
-                    Matrix<ELEMENTTYPE>(
+                    Cloneable<BlockMatrix<ELEMENTTYPE>, Matrix<ELEMENTTYPE>>(
                         std::make_unique<block_matrix<ELEMENTTYPE>>(
                             mattype ) ) {}
 
@@ -105,7 +105,7 @@ namespace NCPA {
                 BlockMatrix( size_t rows_of_blocks, size_t cols_of_blocks,
                              size_t rows_per_block, size_t cols_per_block,
                              matrix_t mattype = matrix_t::DENSE ) :
-                    Matrix<ELEMENTTYPE>(
+                    Cloneable<BlockMatrix<ELEMENTTYPE>, Matrix<ELEMENTTYPE>>(
                         std::make_unique<block_matrix<ELEMENTTYPE>>(
                             rows_of_blocks, cols_of_blocks, rows_per_block,
                             cols_per_block, mattype ) ) {}
@@ -116,14 +116,16 @@ namespace NCPA {
                  * @param mat Concrete block matrix to clone.
                  */
                 BlockMatrix( const block_matrix<ELEMENTTYPE>& mat ) :
-                    Matrix<ELEMENTTYPE>( mat.clone() ) {}
+                    Cloneable<BlockMatrix<ELEMENTTYPE>, Matrix<ELEMENTTYPE>>(
+                        mat.clone() ) {}
 
                 /**
                  * @brief Copy constructor performing a deep copy.
                  * @param other Block matrix to copy.
                  */
                 BlockMatrix( const BlockMatrix<ELEMENTTYPE>& other ) :
-                    Matrix<ELEMENTTYPE>( other ) {
+                    Cloneable<BlockMatrix<ELEMENTTYPE>, Matrix<ELEMENTTYPE>>(
+                        other ) {
                     if (!this->_ptr) {
                         this->_ptr = std::make_unique<
                             block_matrix<ELEMENTTYPE>>( matrix_t::INVALID );
@@ -135,7 +137,7 @@ namespace NCPA {
                  * @param source Block matrix to move from.
                  */
                 BlockMatrix( BlockMatrix<ELEMENTTYPE>&& source ) noexcept :
-                    Matrix<ELEMENTTYPE>(
+                    Cloneable<BlockMatrix<ELEMENTTYPE>, Matrix<ELEMENTTYPE>>(
                         std::make_unique<block_matrix<ELEMENTTYPE>>(
                             matrix_t::INVALID ) ) {
                     swap( *this, source );
@@ -153,8 +155,10 @@ namespace NCPA {
                  */
                 friend void swap( BlockMatrix<ELEMENTTYPE>& a,
                                   BlockMatrix<ELEMENTTYPE>& b ) noexcept {
-                    swap( static_cast<Matrix<ELEMENTTYPE>&>( a ),
-                          static_cast<Matrix<ELEMENTTYPE>&>( b ) );
+                    swap( static_cast<Cloneable<BlockMatrix<ELEMENTTYPE>,
+                                                Matrix<ELEMENTTYPE>>&>( a ),
+                          static_cast<Cloneable<BlockMatrix<ELEMENTTYPE>,
+                                                Matrix<ELEMENTTYPE>>&>( b ) );
                 }
 
                 /**
@@ -166,16 +170,6 @@ namespace NCPA {
                     BlockMatrix<ELEMENTTYPE> other ) noexcept {
                     swap( *this, other );
                     return *this;
-                }
-
-                /**
-                 * @brief Creates a polymorphic heap-allocated deep copy of
-                 *        this `BlockMatrix`.
-                 * @return Unique pointer to the cloned `BlockMatrix`.
-                 */
-                virtual std::unique_ptr<Matrix<ELEMENTTYPE>> clone()
-                    const override {
-                    return std::make_unique<BlockMatrix<ELEMENTTYPE>>( *this );
                 }
 
                 /**

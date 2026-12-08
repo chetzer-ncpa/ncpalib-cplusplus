@@ -1,8 +1,8 @@
 /**
  * @file NCPA/atmosphere/GridProperty.hpp
  * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
- * @date December 4, 2026
- * @version 1.0.0
+ * @date December 8, 2026
+ * @version 1.1.0
  * @brief N-dimensional (1D, 2D, or 3D) interpolated atmospheric property with
  *        per-axis and value units.
  *
@@ -58,9 +58,16 @@ namespace NCPA {
          * @tparam N Number of spatial dimensions (must be 1, 2, or 3).
          */
         template<size_t N>
-        class GridProperty : public AtmosphericPropertyBase {
+        class GridProperty
+            : public NCPA::Cloneable<GridProperty<N>,
+                                     AtmosphericPropertyBase> {
             static_assert( N >= 1 && N <= 3,
                            "GridProperty dimensionality N must be 1, 2, or 3" );
+
+            protected:
+                using AtmosphericPropertyBase::_strict;
+                using AtmosphericPropertyBase::_validate_axis;
+                using AtmosphericPropertyBase::_validate_coord_count;
 
             public:
                 /**
@@ -224,7 +231,8 @@ namespace NCPA {
                  * @param other Property to copy.
                  */
                 GridProperty( const GridProperty& other ) :
-                    AtmosphericPropertyBase( other ),
+                    NCPA::Cloneable<GridProperty<N>, AtmosphericPropertyBase>(
+                        other ),
                     _axes( other._axes ),
                     _values( other._values ),
                     _interp_type( other._interp_type ),
@@ -258,15 +266,6 @@ namespace NCPA {
                     swap( a._extrap_types, b._extrap_types );
                     swap( a._interp, b._interp );
                     swap( a._dirty, b._dirty );
-                }
-
-                /**
-                 * @brief Creates a deep polymorphic copy of this grid property.
-                 * @return Owning pointer to the cloned `GridProperty<N>`.
-                 */
-                std::unique_ptr<AtmosphericPropertyBase> clone()
-                    const override {
-                    return std::make_unique<GridProperty<N>>( *this );
                 }
 
                 /**

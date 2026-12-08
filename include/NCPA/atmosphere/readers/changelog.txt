@@ -1,0 +1,2 @@
+2026-12-08  v1.1.0  AtmosphereReaderBase.hpp, NCPAPropReader1D.hpp, NCPAPropReader2D.hpp, WRFReader3D.hpp: Migrate abstract_atmosphere_reader to NCPA::CloneBase and concrete reader subclasses to NCPA::Cloneable instead of manual clone() overrides.
+2026-12-08  v1.0.0  WRFReader3D.hpp: Fix compile errors, dimension/stagger indexing, LATprime loop bound, missing spline ready() calls, unknown NetCDF unit fallback, HAVERSINE_DEGREES axis units, dz validation, redundant _compute_p work (adding _compute_t(T, P) overload), and add constructors and Doxygen docs.

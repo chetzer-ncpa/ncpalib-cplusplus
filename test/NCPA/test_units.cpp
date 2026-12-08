@@ -6,6 +6,7 @@
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
 
+#include <cmath>
 #include <complex>
 #include <stdexcept>
 #include <vector>
@@ -26,11 +27,18 @@ class _TEST_TITLE_ : public ::testing::Test {
             KM = Unit( "km", { "kilometers" }, &M, 1.0e3 );
 
             K    = Unit( "K", { "Kelvin" } );
-            C    = Unit( "C", { "degrees C", "Celsius", "degC" }, &K, 1.0,
-                         273.15 );
-            F    = Unit( "F", { "degrees F", "Fahrenheit", "degF" }, &C,
-                         5.0 / 9.0, -32.0 );
-            FAKE = Unit( "FAKE", {}, &F, 1.0, 0.0, -5.0 );
+            C    = Unit(
+                "C", { "degrees C", "Celsius", "degC" }, &K,
+                []( double c ) { return c + 273.15; },
+                []( double k ) { return k - 273.15; } );
+            F    = Unit(
+                "F", { "degrees F", "Fahrenheit", "degF" }, &C,
+                []( double f ) { return ( f - 32.0 ) * 5.0 / 9.0; },
+                []( double c ) { return c * 9.0 / 5.0 + 32.0; } );
+            FAKE = Unit(
+                "FAKE", {}, &F,
+                []( double v ) { return v - 5.0; },
+                []( double v ) { return v + 5.0; } );
 
             testval1 = 4.35;
 
@@ -94,13 +102,26 @@ TEST_F( _TEST_TITLE_, BaseReferencesSelfIdentify ) {
 
 TEST_F( _TEST_TITLE_, EqualsReturnsTrueForEquality ) {
     EXPECT_TRUE( C.equals( C ) );
-    Unit Cdup
-        = Unit( "Cdup", { "degrees C", "Celsius", "degC" }, &K, 1.0, 273.15 );
-    EXPECT_TRUE( Cdup.equals( C ) );
+    Unit Ccopy(
+        "C", { "degrees C", "Celsius", "degC" }, &K,
+        []( double c ) { return c + 273.15; },
+        []( double k ) { return k - 273.15; } );
+    EXPECT_TRUE( Ccopy.equals( C ) );
 }
 
 TEST_F( _TEST_TITLE_, EqualsReturnsFalseForInequality ) {
     EXPECT_FALSE( C.equals( F ) );
+    EXPECT_FALSE( C.equals( nullptr ) );
+    Unit Crenamed(
+        "Cdup", { "degrees C", "Celsius", "degC" }, &K,
+        []( double c ) { return c + 273.15; },
+        []( double k ) { return k - 273.15; } );
+    EXPECT_FALSE( Crenamed.equals( C ) );
+    Unit CwrongRef(
+        "C", {}, &M,
+        []( double c ) { return c + 273.15; },
+        []( double k ) { return k - 273.15; } );
+    EXPECT_FALSE( CwrongRef.equals( C ) );
 }
 
 TEST_F( _TEST_TITLE_, ToReferenceWorksCorrectly ) {
@@ -895,4 +916,49 @@ TEST_F( _TEST_TITLE_, ValidStringsAllResolveAndRespectExclusions ) {
     EXPECT_NE( std::find( no_spaces_or_slashes.begin(),
                           no_spaces_or_slashes.end(), "km" ),
                no_spaces_or_slashes.end() );
+}
+
+TEST_F( _TEST_TITLE_, NonlinearLambdaUnitConversions ) {
+    Unit watts( "W", { "watts" } );
+    Unit milliwatts( "mW", { "milliwatts" }, &watts, 1.0e-3 );
+    Unit dbw(
+        "dBW", {}, &watts,
+        []( double db ) { return std::pow( 10.0, db / 10.0 ); },
+        []( double w ) { return 10.0 * std::log10( w ); } );
+
+    EXPECT_DOUBLE_EQ( dbw.to_reference( 0.0 ), 1.0 );
+    EXPECT_DOUBLE_EQ( dbw.to_reference( 20.0 ), 100.0 );
+    EXPECT_DOUBLE_EQ( dbw.from_reference( 100.0 ), 20.0 );
+
+    // Multi-hop conversion mixing nonlinear lambda unit and multiplicative scale unit
+    EXPECT_DOUBLE_EQ( dbw.convert_to( 0.0, milliwatts ), 1000.0 );
+    EXPECT_DOUBLE_EQ( milliwatts.convert_to( 1000.0, dbw ), 0.0 );
+    EXPECT_NEAR( milliwatts.convert_to( 1.0, dbw ), -30.0, 1e-12 );
+
+    // Works seamlessly with WithUnits<double> and WithUnits<std::vector<double>>
+    WithUnits<double> power( 30.0, dbw );
+    EXPECT_DOUBLE_EQ( power.get_as( watts ), 1000.0 );
+    WithUnits<std::vector<double>> powers( { 1.0, 10.0, 100.0 }, watts );
+    auto in_dbw = powers.get_as( dbw );
+    ASSERT_EQ( in_dbw.size(), 3u );
+    EXPECT_DOUBLE_EQ( in_dbw[ 0 ], 0.0 );
+    EXPECT_DOUBLE_EQ( in_dbw[ 1 ], 10.0 );
+    EXPECT_DOUBLE_EQ( in_dbw[ 2 ], 20.0 );
+}
+
+TEST_F( _TEST_TITLE_, ConstructorValidationThrowsOnInvalidArguments ) {
+    Unit::conversion_fn_t id = []( double v ) { return v; };
+    Unit::conversion_fn_t empty;
+
+    EXPECT_THROW(
+        ( Unit( "bad1", {}, &M, empty, id ) ), std::invalid_argument );
+    EXPECT_THROW(
+        ( Unit( "bad2", {}, &M, id, empty ) ), std::invalid_argument );
+    EXPECT_THROW( ( Unit( "bad3", {}, &M, 0.0 ) ), std::invalid_argument );
+
+    // Default-constructed Unit has identity conversions
+    Unit def;
+    EXPECT_TRUE( def.is_base_reference() );
+    EXPECT_DOUBLE_EQ( def.to_reference( 42.0 ), 42.0 );
+    EXPECT_DOUBLE_EQ( def.from_reference( 42.0 ), 42.0 );
 }

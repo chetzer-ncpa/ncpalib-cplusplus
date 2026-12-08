@@ -685,3 +685,119 @@ TEST_F( _TEST_TITLE_, ConfigurableReadersRead1DAnd2DFormats ) {
     EXPECT_DOUBLE_EQ( a2_strat.eval_f( "T", 0.0, 1.0 ),
                       a2_strat.eval_f( "T", 500.0, 1.0 ) );
 }
+
+TEST_F( _TEST_TITLE_, AtmosphereReadersUseCloneableFramework ) {
+    static_assert(
+        std::is_base_of_v<NCPA::CloneBase<abstract_atmosphere_reader>,
+                          abstract_atmosphere_reader> );
+    static_assert(
+        NCPA::can_clone_to_v<NCPAPropReader1D, abstract_atmosphere_reader> );
+    static_assert(
+        NCPA::can_clone_to_v<NCPAPropReader2D, abstract_atmosphere_reader> );
+
+    // 1-D reader: clone() preserves configured parameters; default_clone() resets them
+    NCPAPropReader1D r1( filename1d );
+    reader_ptr_t r1_copy = r1.clone();
+    ASSERT_NE( r1_copy, nullptr );
+    EXPECT_EQ( r1_copy->get_parameter<std::string>( "filename" ), filename1d );
+    r1_copy->set_parameter( "filename", std::string( "other.ncpaprop" ) );
+    EXPECT_EQ( r1.get_parameter<std::string>( "filename" ), filename1d );
+
+    reader_ptr_t r1_default = r1.default_clone();
+    ASSERT_NE( r1_default, nullptr );
+    EXPECT_TRUE( r1_default->get_parameter<std::string>( "filename" ).empty() );
+    EXPECT_TRUE( r1_default->has_parameter( "header_filename" ) );
+
+    // 2-D reader: clone() preserves mode/range_units/filename; default_clone() restores defaults
+    NCPAPropReader2D r2( filename2d, reader_mode_t::PIECEWISE_STRATIFIED, "m" );
+    reader_ptr_t r2_copy = r2.clone();
+    ASSERT_NE( r2_copy, nullptr );
+    EXPECT_EQ( r2_copy->get_parameter<std::string>( "filename" ), filename2d );
+    EXPECT_EQ( r2_copy->get_parameter<reader_mode_t>( "mode" ),
+               reader_mode_t::PIECEWISE_STRATIFIED );
+    EXPECT_EQ( r2_copy->get_parameter<std::string>( "range_units" ), "m" );
+
+    reader_ptr_t r2_default = r2.default_clone();
+    ASSERT_NE( r2_default, nullptr );
+    EXPECT_TRUE( r2_default->get_parameter<std::string>( "filename" ).empty() );
+    EXPECT_EQ( r2_default->get_parameter<reader_mode_t>( "mode" ),
+               reader_mode_t::GRID );
+    EXPECT_EQ( r2_default->get_parameter<std::string>( "range_units" ), "km" );
+
+    // Value-semantics AtmosphereReader wrapper deep copy via polymorphic clone()
+    AtmosphereReader wrapped( r1.clone() );
+    AtmosphereReader wrapped_copy( wrapped );
+    wrapped_copy.set_parameter( "filename", std::string( "changed.ncpaprop" ) );
+    EXPECT_EQ( wrapped.get_parameter<std::string>( "filename" ), filename1d );
+    Atmosphere atm = wrapped.read();
+    EXPECT_EQ( atm.dimensions(), 1u );
+}
+
+TEST_F( _TEST_TITLE_, AtmosphericPropertiesUseCloneableFramework ) {
+    static_assert(
+        std::is_base_of_v<NCPA::CloneBase<AtmosphericPropertyBase>,
+                          AtmosphericPropertyBase> );
+    static_assert(
+        NCPA::can_clone_to_v<ScalarProperty, AtmosphericPropertyBase> );
+    static_assert(
+        NCPA::can_clone_to_v<GridProperty<1>, AtmosphericPropertyBase> );
+    static_assert(
+        NCPA::can_clone_to_v<GridProperty<2>, AtmosphericPropertyBase> );
+    static_assert(
+        NCPA::can_clone_to_v<GridProperty<3>, AtmosphericPropertyBase> );
+    static_assert( NCPA::can_clone_to_v<PiecewiseStratifiedProperty,
+                                        AtmosphericPropertyBase> );
+
+    // ScalarProperty: clone() deep-copies value/units; default_clone() creates zero unitless scalar
+    ScalarProperty sp( 150.0, "m" );
+    property_ptr_t sp_copy = sp.clone();
+    ASSERT_NE( sp_copy, nullptr );
+    EXPECT_EQ( sp_copy->dimensions(), 0u );
+    EXPECT_DOUBLE_EQ( sp_copy->eval_f( nullptr, 0 ), 150.0 );
+    sp_copy->convert_units( NCPA::units::KILOMETERS );
+    EXPECT_DOUBLE_EQ( sp.eval_f( nullptr, 0 ), 150.0 );
+    EXPECT_DOUBLE_EQ( sp_copy->eval_f( nullptr, 0 ), 0.15 );
+
+    property_ptr_t sp_def = sp.default_clone();
+    ASSERT_NE( sp_def, nullptr );
+    EXPECT_EQ( sp_def->dimensions(), 0u );
+    EXPECT_EQ( sp_def->get_units(), nullptr );
+    EXPECT_DOUBLE_EQ( sp_def->eval_f( nullptr, 0 ), 0.0 );
+
+    // GridProperty<1>: clone() preserves grid/values; default_clone() creates empty 1-D grid
+    axis_units_t z( { 0.0, 1.0, 2.0 }, "km" );
+    axis_units_t t( { 300.0, 290.0, 280.0 }, "K" );
+    GridProperty<1> gp( z, t );
+    property_ptr_t gp_copy = gp.clone();
+    ASSERT_NE( gp_copy, nullptr );
+    double c1 = 1.5;
+    EXPECT_EQ( gp_copy->dimensions(), 1u );
+    EXPECT_NEAR( gp_copy->eval_f( &c1, 1 ), 285.0, 1e-9 );
+    gp_copy->convert_units( NCPA::units::CELSIUS );
+    EXPECT_NEAR( gp.eval_f( &c1, 1 ), 285.0, 1e-9 );
+    EXPECT_NEAR( gp_copy->eval_f( &c1, 1 ), 285.0 - 273.15, 1e-9 );
+
+    property_ptr_t gp_def = gp.default_clone();
+    ASSERT_NE( gp_def, nullptr );
+    EXPECT_EQ( gp_def->dimensions(), 1u );
+    EXPECT_EQ( gp_def->size( 0 ), 0u );
+
+    // PiecewiseStratifiedProperty: clone() deep-copies profiles; default_clone() creates empty 2-D property
+    axis_units_t r( { 0.0, 100.0 }, "km" );
+    std::vector<AtmosphericProperty> profs;
+    profs.emplace_back( std::make_unique<GridProperty<1>>( z, t ) );
+    axis_units_t t2( { 280.0, 270.0, 260.0 }, "K" );
+    profs.emplace_back( std::make_unique<GridProperty<1>>( z, t2 ) );
+    PiecewiseStratifiedProperty pw( r, std::move( profs ) );
+
+    property_ptr_t pw_copy = pw.clone();
+    ASSERT_NE( pw_copy, nullptr );
+    double c2[ 2 ] = { 80.0, 1.0 };
+    EXPECT_EQ( pw_copy->dimensions(), 2u );
+    EXPECT_NEAR( pw_copy->eval_f( c2, 2 ), 270.0, 1e-9 );
+
+    property_ptr_t pw_def = pw.default_clone();
+    ASSERT_NE( pw_def, nullptr );
+    EXPECT_EQ( pw_def->dimensions(), 2u );
+    EXPECT_THROW( { (void)pw_def->size( 0 ); }, std::logic_error );
+}

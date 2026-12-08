@@ -1,22 +1,23 @@
 /**
  * @file NCPA/atmosphere/AtmosphericPropertyBase.hpp
  * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
- * @date December 4, 2026
- * @version 1.0.0
+ * @date December 8, 2026
+ * @version 1.1.0
  * @brief Abstract polymorphic base class for 0D-3D atmospheric properties.
  *
  * Defines `NCPA::atmos::AtmosphericPropertyBase`, the dimension-agnostic
  * interface implemented by built-in grid, scalar, and piecewise-stratified
  * properties, as well as user-defined procedural or on-the-fly file-backed
  * properties (such as streaming slices from large NetCDF/WRF datasets).
+ * Inherits polymorphic cloning (`clone()` and `default_clone()`) from
+ * `NCPA::CloneBase<AtmosphericPropertyBase>`.
  *
  * @code{.cpp}
  * // Example: custom analytic (grid-free) 1-D isothermal temperature property
- * class AnalyticTemp : public NCPA::atmos::AtmosphericPropertyBase {
+ * class AnalyticTemp
+ *     : public NCPA::Cloneable<AnalyticTemp,
+ *                              NCPA::atmos::AtmosphericPropertyBase> {
  *   public:
- *     std::unique_ptr<AtmosphericPropertyBase> clone() const override {
- *         return std::make_unique<AnalyticTemp>( *this );
- *     }
  *     size_t dimensions() const override { return 1; }
  *     NCPA::atmos::units_ptr_t get_units() const override { return _u; }
  *     void convert_units( const NCPA::units::Unit& u ) override { ... }
@@ -31,6 +32,7 @@
 #pragma once
 
 #include "NCPA/atmosphere/declarations.hpp"
+#include "NCPA/cloneable.hpp"
 #include "NCPA/exceptions.hpp"
 #include "NCPA/interpolation.hpp"
 #include "NCPA/units.hpp"
@@ -49,24 +51,21 @@ namespace NCPA {
          * @brief Abstract polymorphic base class for 0-D through 3-D
          *        atmospheric properties.
          *
-         * Subclasses must implement cloning, dimensionality/unit queries and
-         * conversions, and value/derivative evaluation (`eval_f`, `eval_df`,
-         * `eval_ddf`). Grid-specific operations (e.g., `size`, `axis`,
-         * `resample`, `set_interpolator`) default to throwing
-         * `NCPA::NotImplementedError` so analytic or streamed properties do
-         * not need to materialize grids.
+         * Inherits polymorphic cloning (`clone()` and `default_clone()`) from
+         * `NCPA::CloneBase<AtmosphericPropertyBase>`. Concrete subclasses
+         * should inherit from
+         * `NCPA::Cloneable<Derived, AtmosphericPropertyBase>` and implement
+         * dimensionality/unit queries and conversions, and value/derivative
+         * evaluation (`eval_f`, `eval_df`, `eval_ddf`). Grid-specific
+         * operations (e.g., `size`, `axis`, `resample`, `set_interpolator`)
+         * default to throwing `NCPA::NotImplementedError` so analytic or
+         * streamed properties do not need to materialize grids.
          */
-        class AtmosphericPropertyBase {
+        class AtmosphericPropertyBase
+            : public NCPA::CloneBase<AtmosphericPropertyBase> {
             public:
                 /// @brief Virtual destructor.
                 virtual ~AtmosphericPropertyBase() = default;
-
-                /**
-                 * @brief Creates a deep polymorphic copy of this property.
-                 * @return Owning pointer to the cloned property.
-                 */
-                virtual std::unique_ptr<AtmosphericPropertyBase> clone() const
-                    = 0;
 
                 // Dimensionality & units
                 /**

@@ -11,3 +11,6 @@
 */.vscode
 */scratch.txt
 scratch/*
+doc/html/
+doc/pdf/
+__pycache__/

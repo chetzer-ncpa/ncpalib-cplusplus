@@ -1,8 +1,8 @@
 /**
  * @file NCPA/linearalgebra/abstract_matrix.hpp
  * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
- * @date December 4, 2026
- * @version 1.0.0
+ * @date December 8, 2026
+ * @version 1.1.0
  * @brief Polymorphic abstract base class for `NCPA::linear` matrix storage backends.
  *
  * Defines `NCPA::linear::abstract_matrix`, the virtual interface shared by
@@ -23,6 +23,7 @@
 #pragma once
 
 #include "NCPA/arrays.hpp"
+#include "NCPA/cloneable.hpp"
 #include "NCPA/constants.hpp"
 #include "NCPA/linearalgebra/declarations.hpp"
 #include "NCPA/linearalgebra/defines.hpp"
@@ -51,10 +52,15 @@ namespace NCPA {
 
         /**
          * @brief Abstract polymorphic base class for numerical matrix backends.
+         *
+         * Inherits polymorphic cloning (`clone()` and `default_clone()`) from
+         * `NCPA::CloneBase<abstract_matrix<ELEMENTTYPE>>`.
+         *
          * @tparam ELEMENTTYPE Numeric element type stored in the matrix.
          */
         template<typename ELEMENTTYPE>
-        class abstract_matrix {
+        class abstract_matrix
+            : public CloneBase<abstract_matrix<ELEMENTTYPE>> {
             public:
                 /**
                  * @brief Virtual destructor.
@@ -108,17 +114,10 @@ namespace NCPA {
                 virtual abstract_matrix<ELEMENTTYPE>& clear() = 0;
 
                 /**
-                 * @brief Creates a deep copy of this matrix backend.
-                 * @return Owning pointer to the cloned matrix.
-                 */
-                virtual std::unique_ptr<abstract_matrix<ELEMENTTYPE>> clone()
-                    const                      = 0;
-
-                /**
                  * @brief Returns the number of columns in the matrix.
                  * @return Column count.
                  */
-                virtual size_t columns() const = 0;
+                virtual size_t columns() const                = 0;
 
                 /**
                  * @brief Copies dimensions and element values from another matrix.
@@ -129,11 +128,17 @@ namespace NCPA {
                     const abstract_matrix<ELEMENTTYPE>& other ) = 0;
 
                 /**
-                 * @brief Creates an empty default-constructed matrix of the same dynamic backend type.
+                 * @brief Creates an empty matrix of the same dynamic backend type.
+                 *
+                 * Defaults to `default_clone()`, and may be overridden by backends
+                 * that preserve configuration metadata (such as `block_matrix`).
+                 *
                  * @return Owning pointer to the new empty matrix.
                  */
                 virtual std::unique_ptr<abstract_matrix<ELEMENTTYPE>>
-                    fresh_clone() const = 0;
+                    fresh_clone() const {
+                    return this->default_clone();
+                }
 
                 /**
                  * @brief Returns a const reference to the element at `(row, col)`.

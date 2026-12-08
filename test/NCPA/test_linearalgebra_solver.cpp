@@ -459,3 +459,26 @@ TEST_F( _TEST_TITLE_, BlockOutriggerSolverWorksForRandomMatrices) {
         EXPECT_NEAR( soln[ i ], testsoln[ i ], tol );
     }
 }
+
+TEST_F( _TEST_TITLE_, SolverUsesConcreteCloneBase ) {
+    static_assert( std::is_base_of_v<NCPA::ConcreteCloneBase<Solver<double>>,
+                                     Solver<double>> );
+    static_assert( NCPA::can_clone_to_v<Solver<double>, Solver<double>> );
+
+    dmat.identity( 3, 3 );
+    invec.resize( 3 ).set( { 1.0, 2.0, 3.0 } );
+    solver = SolverFactory<double>::build( solver_t::BASIC );
+    solver.set_system_matrix( dmat );
+
+    std::unique_ptr<Solver<double>> cloned = solver.clone();
+    ASSERT_NE( cloned, nullptr );
+    EXPECT_TRUE( static_cast<bool>( *cloned ) );
+    Vector<double> sol = cloned->solve( invec );
+    for (size_t i = 0; i < 3; ++i) {
+        EXPECT_DOUBLE_EQ( sol.get( i ), invec.get( i ) );
+    }
+
+    std::unique_ptr<Solver<double>> def_cloned = solver.default_clone();
+    ASSERT_NE( def_cloned, nullptr );
+    EXPECT_FALSE( static_cast<bool>( *def_cloned ) );
+}

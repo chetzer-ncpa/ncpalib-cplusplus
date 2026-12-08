@@ -1,8 +1,8 @@
 /**
  * @file NCPA/linearalgebra/dense_matrix.hpp
  * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
- * @date December 4, 2026
- * @version 1.0.0
+ * @date December 8, 2026
+ * @version 1.1.0
  * @brief Row-major contiguous dense matrix implementation of `abstract_matrix`.
  *
  * Implements `NCPA::linear::dense_matrix`, storing matrix elements in a
@@ -52,7 +52,8 @@ namespace NCPA {
         class dense_matrix<
             ELEMENTTYPE,
             std::enable_if_t<NCPA::types::is_numeric_v<ELEMENTTYPE>>>
-            : public abstract_matrix<ELEMENTTYPE> {
+            : public Cloneable<dense_matrix<ELEMENTTYPE>,
+                               abstract_matrix<ELEMENTTYPE>> {
             public:
                 /**
                  * @brief Default constructor creating an empty 0x0 dense matrix.
@@ -75,6 +76,8 @@ namespace NCPA {
                  * @param other Dense matrix to copy.
                  */
                 dense_matrix( const dense_matrix<ELEMENTTYPE>& other ) :
+                    Cloneable<dense_matrix<ELEMENTTYPE>,
+                              abstract_matrix<ELEMENTTYPE>>( other ),
                     _contents( other._contents ),
                     _rows( other._rows ),
                     _cols( other._cols ),
@@ -138,8 +141,12 @@ namespace NCPA {
                 friend void swap( dense_matrix<ELEMENTTYPE>& a,
                                   dense_matrix<ELEMENTTYPE>& b ) noexcept {
                     using std::swap;
-                    swap( static_cast<abstract_matrix<ELEMENTTYPE>&>( a ),
-                          static_cast<abstract_matrix<ELEMENTTYPE>&>( b ) );
+                    swap( static_cast<Cloneable<dense_matrix<ELEMENTTYPE>,
+                                                abstract_matrix<ELEMENTTYPE>>&>(
+                              a ),
+                          static_cast<Cloneable<dense_matrix<ELEMENTTYPE>,
+                                                abstract_matrix<ELEMENTTYPE>>&>(
+                              b ) );
                     swap( a._contents, b._contents );
                     swap( a._rows, b._rows );
                     swap( a._cols, b._cols );
@@ -284,15 +291,6 @@ namespace NCPA {
                 }
 
                 /**
-                 * @brief Returns a deep copy of this dense matrix.
-                 * @return Owning pointer to the cloned matrix.
-                 */
-                virtual std::unique_ptr<abstract_matrix<ELEMENTTYPE>> clone()
-                    const override {
-                    return std::make_unique<dense_matrix<ELEMENTTYPE>>( *this );
-                }
-
-                /**
                  * @brief Returns the number of columns.
                  * @return Column count.
                  */
@@ -334,15 +332,6 @@ namespace NCPA {
                         }
                     }
                     return *this;
-                }
-
-                /**
-                 * @brief Creates an empty 0x0 `dense_matrix`.
-                 * @return Owning pointer to the new empty matrix.
-                 */
-                virtual std::unique_ptr<abstract_matrix<ELEMENTTYPE>>
-                    fresh_clone() const override {
-                    return std::make_unique<dense_matrix<ELEMENTTYPE>>();
                 }
 
                 /**

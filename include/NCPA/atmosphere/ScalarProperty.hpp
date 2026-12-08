@@ -1,8 +1,8 @@
 /**
  * @file NCPA/atmosphere/ScalarProperty.hpp
  * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
- * @date December 4, 2026
- * @version 1.0.0
+ * @date December 8, 2026
+ * @version 1.1.0
  * @brief 0-D (scalar) atmospheric property with units.
  *
  * Represents a spatially constant atmospheric quantity (such as reference
@@ -39,7 +39,8 @@ namespace NCPA {
          * scalar for 0-D coordinate queries and returns `0.0` for all first
          * and second derivatives.
          */
-        class ScalarProperty : public AtmosphericPropertyBase {
+        class ScalarProperty
+            : public NCPA::Cloneable<ScalarProperty, AtmosphericPropertyBase> {
             public:
                 /// @brief Default constructor creating a zero-valued unitless scalar.
                 ScalarProperty() = default;
@@ -77,15 +78,6 @@ namespace NCPA {
                  */
                 ScalarProperty( double value, std::string_view u ) :
                     _value( value, u ) {}
-
-                /**
-                 * @brief Creates a deep copy of this scalar property.
-                 * @return Owning pointer to the cloned `ScalarProperty`.
-                 */
-                std::unique_ptr<AtmosphericPropertyBase> clone()
-                    const override {
-                    return std::make_unique<ScalarProperty>( *this );
-                }
 
                 /**
                  * @brief Returns the dimensionality (`0` for scalar properties).

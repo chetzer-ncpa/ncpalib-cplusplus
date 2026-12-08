@@ -1,8 +1,8 @@
 /**
  * @file NCPA/linearalgebra/block_matrix.hpp
  * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
- * @date December 4, 2026
- * @version 1.0.0
+ * @date December 8, 2026
+ * @version 1.1.0
  * @brief Concrete `abstract_matrix` backend storing a uniform grid of `Matrix<ELEMENTTYPE>` sub-blocks.
  *
  * Implements `NCPA::linear::block_matrix<ELEMENTTYPE>`, which represents a
@@ -67,7 +67,8 @@ namespace NCPA {
          */
         NCPA_LINEARALGEBRA_DECLARE_SPECIALIZED_TEMPLATE  //
             class block_matrix<ELEMENTTYPE, _ENABLE_IF_ELEMENTTYPE_IS_NUMERIC>
-            : public abstract_matrix<ELEMENTTYPE> {
+            : public Cloneable<block_matrix<ELEMENTTYPE>,
+                               abstract_matrix<ELEMENTTYPE>> {
             public:
                 using abstract_matrix<ELEMENTTYPE>::set_row;
                 using abstract_matrix<ELEMENTTYPE>::set_column;
@@ -116,7 +117,8 @@ namespace NCPA {
                  * @param other Block matrix to copy.
                  */
                 block_matrix( const block_matrix<ELEMENTTYPE>& other ) :
-                    abstract_matrix<ELEMENTTYPE>( other ),
+                    Cloneable<block_matrix<ELEMENTTYPE>,
+                              abstract_matrix<ELEMENTTYPE>>( other ),
                     _rows_of_blocks { other._rows_of_blocks },
                     _cols_of_blocks { other._cols_of_blocks },
                     _rows_per_block { other._rows_per_block },
@@ -146,8 +148,12 @@ namespace NCPA {
                 friend void swap( block_matrix<ELEMENTTYPE>& a,
                                   block_matrix<ELEMENTTYPE>& b ) noexcept {
                     using std::swap;
-                    swap( static_cast<abstract_matrix<ELEMENTTYPE>&>( a ),
-                          static_cast<abstract_matrix<ELEMENTTYPE>&>( b ) );
+                    swap( static_cast<Cloneable<block_matrix<ELEMENTTYPE>,
+                                                abstract_matrix<ELEMENTTYPE>>&>(
+                              a ),
+                          static_cast<Cloneable<block_matrix<ELEMENTTYPE>,
+                                                abstract_matrix<ELEMENTTYPE>>&>(
+                              b ) );
                     swap( a._rows_of_blocks, b._rows_of_blocks );
                     swap( a._cols_of_blocks, b._cols_of_blocks );
                     swap( a._rows_per_block, b._rows_per_block );
@@ -517,16 +523,6 @@ namespace NCPA {
                     _rows_per_block = 0;
                     _cols_per_block = 0;
                     return *this;
-                }
-
-                /**
-                 * @brief Creates a heap-allocated deep copy of this
-                 *        `block_matrix`.
-                 * @return Unique pointer to the cloned matrix.
-                 */
-                virtual std::unique_ptr<abstract_matrix<ELEMENTTYPE>> clone()
-                    const override {
-                    return std::make_unique<block_matrix<ELEMENTTYPE>>( *this );
                 }
 
                 /**
