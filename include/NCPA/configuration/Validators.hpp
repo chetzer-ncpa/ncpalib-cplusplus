@@ -1,5 +1,8 @@
 /**
- * @file Validators.hpp
+ * @file NCPA/configuration/Validators.hpp
+ * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
+ * @date December 4, 2026
+ * @version 1.0.0
  * @brief Predefined typed, unit-aware, container, enum, and filesystem
  *        validator factories for `NCPA::config::Parameter`.
  *
@@ -45,6 +48,16 @@
  *     []( const std::string& s ) { return s.find( ' ' ) == std::string::npos; },
  *     "must not contain spaces" ) );
  * @endcode
+ */
+
+/**
+ * @namespace NCPA::config::validators
+ * @brief Factory functions producing `NCPA::config::Validation` predicates.
+ *
+ * Includes scalar comparison validators (supporting both plain values and
+ * `NCPA::units::WithUnits`), set-membership and enum validators, string/vector
+ * size and element-wise validators, filesystem existence checks, unit
+ * compatibility checks, and custom typed predicate wrappers.
  */
 #pragma once
 
@@ -118,9 +131,15 @@ namespace NCPA {
                 }
             }  // namespace details
 
-            // -------------------------------------------------------------
-            // Generic typed custom validators
-            // -------------------------------------------------------------
+            /**
+             * @brief Creates a `Validation` from a typed boolean predicate.
+             * @tparam T Parameter value type extracted via `Parameter::as<T>()`.
+             * @tparam Pred Callable taking `const T&` and returning `bool`.
+             * @param pred Predicate returning `true` when the value is valid.
+             * @param message Failure message appended to the parameter label on failure.
+             * @param description Concise constraint description for help text (defaults to `message`).
+             * @return Configured `Validation` object.
+             */
             template<typename T, typename Pred>
             Validation custom( Pred pred, std::string message,
                                std::string description = "" ) {
@@ -146,6 +165,14 @@ namespace NCPA {
                     std::move( description ) );
             }
 
+            /**
+             * @brief Creates a `Validation` from a typed callable returning a `ValidationResult`.
+             * @tparam T Parameter value type extracted via `Parameter::as<T>()`.
+             * @tparam Fn Callable taking `const T&` and returning `ValidationResult`.
+             * @param fn Validation function returning a detailed `ValidationResult`.
+             * @param description Optional concise constraint description for help text.
+             * @return Configured `Validation` object.
+             */
             template<typename T, typename Fn>
             Validation custom_result( Fn fn, std::string description = "" ) {
                 return Validation(
@@ -162,9 +189,17 @@ namespace NCPA {
                     std::move( description ) );
             }
 
-            // -------------------------------------------------------------
-            // Scalar comparison validators (plain T and WithUnits<T>)
-            // -------------------------------------------------------------
+            /**
+             * @brief Creates a validator checking equality against `target` (plain or `WithUnits<T>`).
+             *
+             * Uses `NCPA::math::equals` for floating-point and complex values and
+             * converts units automatically when `target` is a `WithUnits` object.
+             *
+             * @tparam T Target value type or `NCPA::units::WithUnits<Inner>`.
+             * @param target Expected value.
+             * @param message Optional custom failure message.
+             * @return Configured `Validation` object.
+             */
             template<typename T>
             Validation equal_to( T target, std::string message = "" ) {
                 std::string desc = "== " + details::format_value( target );
@@ -214,6 +249,13 @@ namespace NCPA {
                 }
             }
 
+            /**
+             * @brief Creates a validator checking inequality against `target` (plain or `WithUnits<T>`).
+             * @tparam T Disallowed value type or `NCPA::units::WithUnits<Inner>`.
+             * @param target Value the parameter must not equal.
+             * @param message Optional custom failure message.
+             * @return Configured `Validation` object.
+             */
             template<typename T>
             Validation not_equal_to( T target, std::string message = "" ) {
                 std::string desc = "!= " + details::format_value( target );
@@ -263,6 +305,13 @@ namespace NCPA {
                 }
             }
 
+            /**
+             * @brief Creates a validator checking that a parameter is strictly greater than `bound`.
+             * @tparam T Bound type or `NCPA::units::WithUnits<Inner>`.
+             * @param bound Exclusive lower bound.
+             * @param message Optional custom failure message.
+             * @return Configured `Validation` object.
+             */
             template<typename T>
             Validation greater_than( T bound, std::string message = "" ) {
                 std::string desc = "> " + details::format_value( bound );
@@ -300,6 +349,13 @@ namespace NCPA {
                 }
             }
 
+            /**
+             * @brief Creates a validator checking that a parameter is greater than or equal to `bound`.
+             * @tparam T Bound type or `NCPA::units::WithUnits<Inner>`.
+             * @param bound Inclusive lower bound.
+             * @param message Optional custom failure message.
+             * @return Configured `Validation` object.
+             */
             template<typename T>
             Validation greater_than_or_equal( T bound,
                                               std::string message = "" ) {
@@ -338,6 +394,13 @@ namespace NCPA {
                 }
             }
 
+            /**
+             * @brief Creates a validator checking that a parameter is strictly less than `bound`.
+             * @tparam T Bound type or `NCPA::units::WithUnits<Inner>`.
+             * @param bound Exclusive upper bound.
+             * @param message Optional custom failure message.
+             * @return Configured `Validation` object.
+             */
             template<typename T>
             Validation less_than( T bound, std::string message = "" ) {
                 std::string desc = "< " + details::format_value( bound );
@@ -375,6 +438,13 @@ namespace NCPA {
                 }
             }
 
+            /**
+             * @brief Creates a validator checking that a parameter is less than or equal to `bound`.
+             * @tparam T Bound type or `NCPA::units::WithUnits<Inner>`.
+             * @param bound Inclusive upper bound.
+             * @param message Optional custom failure message.
+             * @return Configured `Validation` object.
+             */
             template<typename T>
             Validation less_than_or_equal( T bound,
                                            std::string message = "" ) {
@@ -413,6 +483,15 @@ namespace NCPA {
                 }
             }
 
+            /**
+             * @brief Creates a validator checking that a parameter falls within `[lo, hi]` or `(lo, hi)`.
+             * @tparam T Bound type or `NCPA::units::WithUnits<Inner>`.
+             * @param lo Lower bound.
+             * @param hi Upper bound.
+             * @param inclusive If `true`, endpoints are included (`[lo, hi]`); if `false`, excluded (`(lo, hi)`).
+             * @param message Optional custom failure message.
+             * @return Configured `Validation` object.
+             */
             template<typename T>
             Validation in_range( T lo, T hi, bool inclusive = true,
                                  std::string message = "" ) {
@@ -461,6 +540,12 @@ namespace NCPA {
                 }
             }
 
+            /**
+             * @brief Creates a validator checking that a parameter is strictly greater than zero.
+             * @tparam T Numeric comparison type (defaults to `double`).
+             * @param message Optional custom failure message.
+             * @return Configured `Validation` object.
+             */
             template<typename T = double>
             Validation is_positive( std::string message = "" ) {
                 return greater_than<T>(
@@ -468,6 +553,12 @@ namespace NCPA {
                     message.empty() ? "must be positive" : std::move( message ) );
             }
 
+            /**
+             * @brief Creates a validator checking that a parameter is strictly less than zero.
+             * @tparam T Numeric comparison type (defaults to `double`).
+             * @param message Optional custom failure message.
+             * @return Configured `Validation` object.
+             */
             template<typename T = double>
             Validation is_negative( std::string message = "" ) {
                 return less_than<T>(
@@ -475,6 +566,12 @@ namespace NCPA {
                     message.empty() ? "must be negative" : std::move( message ) );
             }
 
+            /**
+             * @brief Creates a validator checking that a parameter is greater than or equal to zero.
+             * @tparam T Numeric comparison type (defaults to `double`).
+             * @param message Optional custom failure message.
+             * @return Configured `Validation` object.
+             */
             template<typename T = double>
             Validation is_nonnegative( std::string message = "" ) {
                 return greater_than_or_equal<T>(
@@ -482,6 +579,12 @@ namespace NCPA {
                                              : std::move( message ) );
             }
 
+            /**
+             * @brief Creates a validator checking that a parameter equals zero.
+             * @tparam T Numeric comparison type (defaults to `double`).
+             * @param message Optional custom failure message.
+             * @return Configured `Validation` object.
+             */
             template<typename T = double>
             Validation is_zero( std::string message = "" ) {
                 return equal_to<T>(
@@ -489,6 +592,12 @@ namespace NCPA {
                     message.empty() ? "must be zero" : std::move( message ) );
             }
 
+            /**
+             * @brief Creates a validator checking that a parameter is not equal to zero.
+             * @tparam T Numeric comparison type (defaults to `double`).
+             * @param message Optional custom failure message.
+             * @return Configured `Validation` object.
+             */
             template<typename T = double>
             Validation is_nonzero( std::string message = "" ) {
                 return not_equal_to<T>(
@@ -496,9 +605,13 @@ namespace NCPA {
                                              : std::move( message ) );
             }
 
-            // -------------------------------------------------------------
-            // Membership and enum validators
-            // -------------------------------------------------------------
+            /**
+             * @brief Creates a validator checking that a parameter matches one of the allowed values.
+             * @tparam T Value type compared via `operator==`.
+             * @param allowed List of permitted values.
+             * @param message Optional custom failure message.
+             * @return Configured `Validation` object.
+             */
             template<typename T>
             Validation one_of( std::vector<T> allowed,
                                std::string message = "" ) {
@@ -521,6 +634,13 @@ namespace NCPA {
                     std::move( message ), std::move( desc ) );
             }
 
+            /**
+             * @brief Creates a validator checking that a parameter is not in `disallowed`.
+             * @tparam T Value type compared via `operator==`.
+             * @param disallowed List of forbidden values.
+             * @param message Optional custom failure message.
+             * @return Configured `Validation` object.
+             */
             template<typename T>
             Validation not_one_of( std::vector<T> disallowed,
                                    std::string message = "" ) {
@@ -544,6 +664,12 @@ namespace NCPA {
                     std::move( message ), std::move( desc ) );
             }
 
+            /**
+             * @brief Creates a validator checking that an enum parameter is listed in `EnumMapping<E>`.
+             * @tparam E Enumeration type specializing `EnumMapping<E>`.
+             * @param message Optional custom failure message.
+             * @return Configured `Validation` object whose description lists all valid enum names.
+             */
             template<typename E>
             std::enable_if_t<std::is_enum_v<E> && has_enum_mapping_v<E>,
                              Validation>
@@ -559,9 +685,11 @@ namespace NCPA {
                     std::move( message ), std::move( desc ) );
             }
 
-            // -------------------------------------------------------------
-            // String, container, and vector element validators
-            // -------------------------------------------------------------
+            /**
+             * @brief Creates a validator checking that a vector or string parameter is non-empty.
+             * @param message Optional custom failure message.
+             * @return Configured `Validation` object.
+             */
             inline Validation non_empty( std::string message = "" ) {
                 if (message.empty()) {
                     message = "must not be empty";
@@ -591,6 +719,12 @@ namespace NCPA {
                     "non-empty" );
             }
 
+            /**
+             * @brief Creates a validator checking that `Parameter::size()` is at least `n`.
+             * @param n Minimum required number of elements.
+             * @param message Optional custom failure message.
+             * @return Configured `Validation` object.
+             */
             inline Validation min_size( size_t n, std::string message = "" ) {
                 std::string desc = "size >= " + std::to_string( n );
                 if (message.empty()) {
@@ -609,6 +743,12 @@ namespace NCPA {
                     std::move( desc ) );
             }
 
+            /**
+             * @brief Creates a validator checking that `Parameter::size()` is at most `n`.
+             * @param n Maximum permitted number of elements.
+             * @param message Optional custom failure message.
+             * @return Configured `Validation` object.
+             */
             inline Validation max_size( size_t n, std::string message = "" ) {
                 std::string desc = "size <= " + std::to_string( n );
                 if (message.empty()) {
@@ -627,6 +767,16 @@ namespace NCPA {
                     std::move( desc ) );
             }
 
+            /**
+             * @brief Lifts an element-level `Validation` to validate every element of a vector parameter.
+             *
+             * Each element is wrapped in a temporary `Parameter` inheriting the
+             * parent vector's units (when supported) and tagged `<tag>[<i>]`.
+             *
+             * @tparam Elem Element type extracted via `Parameter::as<std::vector<Elem>>()`.
+             * @param elem_validator Validation applied to each element.
+             * @return Configured `Validation` object.
+             */
             template<typename Elem>
             Validation all_elements( Validation elem_validator ) {
                 std::string desc
@@ -663,9 +813,11 @@ namespace NCPA {
                     std::move( desc ) );
             }
 
-            // -------------------------------------------------------------
-            // Filesystem validators
-            // -------------------------------------------------------------
+            /**
+             * @brief Creates a validator checking that a string path refers to an existing regular file.
+             * @param message Optional custom failure message.
+             * @return Configured `Validation` object.
+             */
             inline Validation file_exists( std::string message = "" ) {
                 if (message.empty()) {
                     message = "must be an existing file";
@@ -678,6 +830,11 @@ namespace NCPA {
                     std::move( message ), "existing file" );
             }
 
+            /**
+             * @brief Creates a validator checking that a string path refers to an existing directory.
+             * @param message Optional custom failure message.
+             * @return Configured `Validation` object.
+             */
             inline Validation directory_exists( std::string message = "" ) {
                 if (message.empty()) {
                     message = "must be an existing directory";
@@ -690,9 +847,11 @@ namespace NCPA {
                     std::move( message ), "existing directory" );
             }
 
-            // -------------------------------------------------------------
-            // Unit validators
-            // -------------------------------------------------------------
+            /**
+             * @brief Creates a validator checking that a parameter has physical units attached.
+             * @param message Optional custom failure message.
+             * @return Configured `Validation` object.
+             */
             inline Validation has_units( std::string message = "" ) {
                 if (message.empty()) {
                     message = "must have units set";
@@ -709,6 +868,12 @@ namespace NCPA {
                     "has units" );
             }
 
+            /**
+             * @brief Creates a validator checking that a parameter has units convertible to `target`.
+             * @param target Reference unit to check dimensional compatibility against.
+             * @param message Optional custom failure message.
+             * @return Configured `Validation` object.
+             */
             inline Validation units_convertible_to(
                 const NCPA::units::Unit& target, std::string message = "" ) {
                 std::string desc
@@ -732,6 +897,13 @@ namespace NCPA {
                     std::move( desc ) );
             }
 
+            /**
+             * @brief Creates a validator checking that a parameter has units convertible to the unit named by `target`.
+             * @param target Unit string parsed via `NCPA::units::Units::from_string()`.
+             * @param message Optional custom failure message.
+             * @return Configured `Validation` object.
+             * @throws std::out_of_range If `target` is not a recognized unit string.
+             */
             inline Validation units_convertible_to(
                 std::string_view target, std::string message = "" ) {
                 return units_convertible_to(

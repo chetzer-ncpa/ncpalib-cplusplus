@@ -1,5 +1,8 @@
 /**
- * @file Parameter.hpp
+ * @file NCPA/configuration/Parameter.hpp
+ * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
+ * @date December 4, 2026
+ * @version 1.0.0
  * @brief Type-erased configuration parameter with optional units, enum
  *        mapping, string parsing, and attached validations.
  *
@@ -75,21 +78,38 @@ namespace NCPA {
         using NCPA::types::is_std_vector_v;
         using NCPA::units::supports_units_v;
 
-        // -----------------------------------------------------------------
-        // Enum <-> string conversion: Option B (EnumMapping<E> trait)
-        // with fallback to Option A (ADL from_string / to_string).
-        // -----------------------------------------------------------------
+        /**
+         * @brief Customization point mapping enum values to canonical strings.
+         *
+         * Specialize this struct for an enum type `E` with a static `entries`
+         * array of `std::pair<E, std::string_view>` to enable bidirectional
+         * string conversion, enum name enumeration, and `validators::is_valid_enum<E>()`.
+         *
+         * @tparam E Enumeration type to map.
+         */
         template<typename E, typename>
         struct EnumMapping {};
 
+        /**
+         * @brief Type trait checking whether `EnumMapping<E>` defines an `entries` table.
+         * @tparam E Type to inspect.
+         */
         template<typename E, typename = void>
         struct has_enum_mapping : std::false_type {};
 
+        /**
+         * @brief Partial specialization of `has_enum_mapping` when `EnumMapping<E>` defines `entries`.
+         * @tparam E Enumeration type with a valid `EnumMapping<E>` specialization.
+         */
         template<typename E>
         struct has_enum_mapping<
             E, std::void_t<decltype( EnumMapping<E>::entries )>>
             : std::true_type {};
 
+        /**
+         * @brief Convenience variable template equal to the boolean value of `has_enum_mapping<E>`.
+         * @tparam E Type to inspect.
+         */
         template<typename E>
         inline constexpr bool has_enum_mapping_v = has_enum_mapping<E>::value;
 
@@ -152,6 +172,14 @@ namespace NCPA {
             }
         }  // namespace details
 
+        /**
+         * @brief Parses a string into an enum value using `EnumMapping<E>` or ADL `from_string`.
+         * @tparam E Enumeration type.
+         * @param s String representation of the enum value (leading/trailing whitespace is trimmed).
+         * @param case_insensitive Whether matching against `EnumMapping<E>` ignores ASCII case.
+         * @return Parsed enumeration value.
+         * @throws InvalidEnum If no mapping exists or `s` does not match any known enumerator.
+         */
         template<typename E>
         std::enable_if_t<std::is_enum_v<E>, E> enum_from_string(
             std::string_view s, bool case_insensitive = true ) {
@@ -201,6 +229,13 @@ namespace NCPA {
             }
         }
 
+        /**
+         * @brief Converts an enum value to a string using `EnumMapping<E>`, ADL `to_string`, or its underlying integer.
+         * @tparam E Enumeration type.
+         * @param value Enumerator value to convert.
+         * @return String name or numeric string representation of `value`.
+         * @throws InvalidEnum If `EnumMapping<E>` is defined but does not contain `value`.
+         */
         template<typename E>
         std::enable_if_t<std::is_enum_v<E>, std::string> enum_to_string(
             E value ) {
@@ -223,6 +258,11 @@ namespace NCPA {
             }
         }
 
+        /**
+         * @brief Returns all registered canonical string names from `EnumMapping<E>`.
+         * @tparam E Enumeration type specializing `EnumMapping<E>`.
+         * @return Vector of canonical enumerator name strings in declaration order.
+         */
         template<typename E>
         std::enable_if_t<std::is_enum_v<E> && has_enum_mapping_v<E>,
                          std::vector<std::string>>
@@ -234,6 +274,12 @@ namespace NCPA {
             return names;
         }
 
+        /**
+         * @brief Checks whether an enum value is present in `EnumMapping<E>`.
+         * @tparam E Enumeration type specializing `EnumMapping<E>`.
+         * @param value Enumerator value to test.
+         * @return `true` if `value` appears in `EnumMapping<E>`, `false` otherwise.
+         */
         template<typename E>
         std::enable_if_t<std::is_enum_v<E> && has_enum_mapping_v<E>, bool>
         is_valid_enum_value( E value ) {
@@ -245,22 +291,42 @@ namespace NCPA {
             return false;
         }
 
+        /**
+         * @brief Type-erased configuration parameter with optional units, metadata, and validations.
+         *
+         * Stores scalar or vector values in a canonical `std::variant`, supports
+         * lossless or explicit conversions via `as<T>()`, attaches optional
+         * `NCPA::units::Unit` pointers for unit-capable types, and evaluates
+         * attached `Validation` checks.
+         */
         class Parameter {
             public:
+                /** @brief Canonical complex scalar storage type (`std::complex<double>`). */
                 using complex_t = std::complex<double>;
 
+                /** @brief Variant of all canonical scalar and vector value types stored by `Parameter`. */
                 using value_type = std::variant<
                     bool, int64_t, uint64_t, double, std::string, complex_t,
                     std::vector<uint8_t>, std::vector<int64_t>,
                     std::vector<uint64_t>, std::vector<double>,
                     std::vector<std::string>, std::vector<complex_t>>;
 
+                /** @brief Default-constructs an untagged boolean parameter initialized to `false`. */
                 Parameter()                             = default;
+                /** @brief Copy-constructs a parameter, including its value, units, metadata, and validations. */
                 Parameter( const Parameter& )           = default;
+                /** @brief Move-constructs a parameter. */
                 Parameter( Parameter&& ) noexcept       = default;
+                /** @brief Copy-assigns a parameter. */
                 Parameter& operator=( const Parameter& ) = default;
+                /** @brief Move-assigns a parameter. */
                 Parameter& operator=( Parameter&& ) noexcept = default;
 
+                /**
+                 * @brief Constructs an untagged parameter from an initial value.
+                 * @tparam T Value type convertible to a supported canonical storage type.
+                 * @param value Initial parameter value.
+                 */
                 template<
                     typename T,
                     std::enable_if_t<
@@ -269,6 +335,12 @@ namespace NCPA {
                     set( std::move( value ) );
                 }
 
+                /**
+                 * @brief Constructs a tagged parameter from a name and initial value.
+                 * @tparam T Value type convertible to a supported canonical storage type.
+                 * @param tag Parameter identifier name.
+                 * @param value Initial parameter value.
+                 */
                 template<
                     typename T,
                     std::enable_if_t<
@@ -283,16 +355,38 @@ namespace NCPA {
                     set( std::move( value ) );
                 }
 
+                /**
+                 * @brief Constructs an untagged parameter with a value and unit pointer.
+                 * @tparam T Value type.
+                 * @param value Initial parameter value.
+                 * @param units Pointer to the physical unit (or `nullptr` for unitless).
+                 * @throws UnitsNotSupported If `units != nullptr` and the stored type does not support units.
+                 */
                 template<typename T>
                 Parameter( T value, const NCPA::units::Unit *units ) {
                     set( std::move( value ), units );
                 }
 
+                /**
+                 * @brief Constructs an untagged parameter with a value and unit reference.
+                 * @tparam T Value type.
+                 * @param value Initial parameter value.
+                 * @param units Reference to the physical unit.
+                 * @throws UnitsNotSupported If the stored type does not support units.
+                 */
                 template<typename T>
                 Parameter( T value, const NCPA::units::Unit& units ) {
                     set( std::move( value ), &units );
                 }
 
+                /**
+                 * @brief Constructs a tagged parameter with a value and unit pointer.
+                 * @tparam T Value type.
+                 * @param tag Parameter identifier name.
+                 * @param value Initial parameter value.
+                 * @param units Pointer to the physical unit (or `nullptr` for unitless).
+                 * @throws UnitsNotSupported If `units != nullptr` and the stored type does not support units.
+                 */
                 template<typename T>
                 Parameter( std::string_view tag, T value,
                            const NCPA::units::Unit *units ) {
@@ -300,6 +394,14 @@ namespace NCPA {
                     set( std::move( value ), units );
                 }
 
+                /**
+                 * @brief Constructs a tagged parameter with a value and unit reference.
+                 * @tparam T Value type.
+                 * @param tag Parameter identifier name.
+                 * @param value Initial parameter value.
+                 * @param units Reference to the physical unit.
+                 * @throws UnitsNotSupported If the stored type does not support units.
+                 */
                 template<typename T>
                 Parameter( std::string_view tag, T value,
                            const NCPA::units::Unit& units ) {
@@ -307,6 +409,15 @@ namespace NCPA {
                     set( std::move( value ), &units );
                 }
 
+                /**
+                 * @brief Constructs a tagged parameter with a value and unit string.
+                 * @tparam T Value type.
+                 * @param tag Parameter identifier name.
+                 * @param value Initial parameter value.
+                 * @param units Unit string parsed via `NCPA::units::Units::from_string()`.
+                 * @throws UnitsNotSupported If the stored type does not support units.
+                 * @throws std::out_of_range If `units` is not a recognized unit string.
+                 */
                 template<typename T>
                 Parameter( std::string_view tag, T value,
                            std::string_view units ) {
@@ -314,11 +425,24 @@ namespace NCPA {
                     set( std::move( value ), units );
                 }
 
+                /**
+                 * @brief Constructs an untagged parameter from a `WithUnits<T>` value.
+                 * @tparam T Underlying value type wrapped by `WithUnits`.
+                 * @param value Unit-bearing value to store.
+                 * @throws UnitsNotSupported If `value` carries units not supported by the canonical type.
+                 */
                 template<typename T>
                 Parameter( const NCPA::units::WithUnits<T>& value ) {
                     set( value );
                 }
 
+                /**
+                 * @brief Constructs a tagged parameter from a `WithUnits<T>` value.
+                 * @tparam T Underlying value type wrapped by `WithUnits`.
+                 * @param tag Parameter identifier name.
+                 * @param value Unit-bearing value to store.
+                 * @throws UnitsNotSupported If `value` carries units not supported by the canonical type.
+                 */
                 template<typename T>
                 Parameter( std::string_view tag,
                            const NCPA::units::WithUnits<T>& value ) {
@@ -326,6 +450,14 @@ namespace NCPA {
                     set( value );
                 }
 
+                /**
+                 * @brief Creates an untagged parameter by parsing a string as type `T`.
+                 * @tparam T Target value type (scalar, enum, complex, or `std::vector`).
+                 * @param s String to parse (may include units for floating-point/complex types).
+                 * @return Newly constructed `Parameter`.
+                 * @throws std::invalid_argument If parsing fails or unexpected trailing characters exist.
+                 * @throws InvalidEnum If `T` is an enum and `s` is not a valid enumerator name.
+                 */
                 template<typename T>
                 static Parameter from_string( std::string_view s ) {
                     Parameter p;
@@ -333,6 +465,15 @@ namespace NCPA {
                     return p;
                 }
 
+                /**
+                 * @brief Creates a tagged parameter by parsing a string as type `T`.
+                 * @tparam T Target value type (scalar, enum, complex, or `std::vector`).
+                 * @param tag Parameter identifier name.
+                 * @param s String to parse (may include units for floating-point/complex types).
+                 * @return Newly constructed `Parameter` with its tag set to `tag`.
+                 * @throws std::invalid_argument If parsing fails or unexpected trailing characters exist.
+                 * @throws InvalidEnum If `T` is an enum and `s` is not a valid enumerator name.
+                 */
                 template<typename T>
                 static Parameter from_string( std::string_view tag,
                                               std::string_view s ) {
@@ -342,6 +483,14 @@ namespace NCPA {
                     return p;
                 }
 
+                /**
+                 * @brief Parses a string as type `T` and assigns the resulting value (and optional units).
+                 * @tparam T Target type to parse (`std::string`, `bool`, enum, integral, floating-point, complex, or `std::vector`).
+                 * @param s String representation to parse.
+                 * @return Reference to `*this` for method chaining.
+                 * @throws std::invalid_argument If `s` cannot be parsed as `T`.
+                 * @throws InvalidEnum If `T` is an enum and `s` does not match a known enumerator.
+                 */
                 template<typename T>
                 Parameter& set_from_string( std::string_view s ) {
                     if constexpr (std::is_same_v<T, std::string>) {
@@ -410,17 +559,39 @@ namespace NCPA {
                     return *this;
                 }
 
+                /**
+                 * @brief Retrieves the stored value converted to type `T`.
+                 * @tparam T Desired output type (scalar, enum, complex, string, or `std::vector`).
+                 * @return Converted value of type `T`.
+                 * @throws std::bad_cast If no conversion exists from the stored type to `T`.
+                 * @throws std::invalid_argument If string-to-value conversion fails.
+                 */
                 template<typename T>
                 T as() const {
                     return convert<T>( _value );
                 }
 
+                /**
+                 * @brief Retrieves the stored value converted to type `T`, paired with this parameter's units.
+                 * @tparam T Desired underlying value type.
+                 * @return `NCPA::units::WithUnits<T>` holding the converted value and unit pointer.
+                 * @throws std::bad_cast If conversion to `T` is not supported.
+                 */
                 template<typename T>
                 NCPA::units::WithUnits<T> as_with_units() const {
                     return NCPA::units::WithUnits<T>( convert<T>( _value ),
                                                       units() );
                 }
 
+                /**
+                 * @brief Converts the stored value in place to new physical units.
+                 *
+                 * Does nothing if this parameter has no units or `newunits` is `nullptr`.
+                 *
+                 * @param newunits Target unit pointer.
+                 * @return Reference to `*this` for method chaining.
+                 * @throws NCPA::units::UnitsNotConvertible If the current units cannot be converted to `newunits`.
+                 */
                 Parameter& convert_units( const NCPA::units::Unit *newunits ) {
                     if (!has_units() || newunits == nullptr) {
                         return *this;
@@ -440,28 +611,56 @@ namespace NCPA {
                     return *this;
                 }
 
+                /**
+                 * @brief Converts the stored value in place to new physical units.
+                 * @param newunits Reference to the target unit.
+                 * @return Reference to `*this` for method chaining.
+                 */
                 Parameter& convert_units( const NCPA::units::Unit& newunits ) {
                     return this->convert_units( &newunits );
                 }
 
+                /**
+                 * @brief Converts the stored value in place to units parsed from a string.
+                 * @param newunits Unit string parsed via `NCPA::units::Units::from_string()`.
+                 * @return Reference to `*this` for method chaining.
+                 * @throws std::out_of_range If `newunits` is not a recognized unit string.
+                 */
                 Parameter& convert_units( std::string_view newunits ) {
                     return this->convert_units(
                         NCPA::units::Units::from_string( newunits ) );
                 }
 
+                /**
+                 * @brief Returns the human-readable description of this parameter.
+                 * @return Const reference to the description string.
+                 */
                 const std::string& description() const noexcept {
                     return _description;
                 }
 
+                /**
+                 * @brief Alias for `as<T>()`.
+                 * @tparam T Desired output type.
+                 * @return Converted value of type `T`.
+                 */
                 template<typename T>
                 T get() const {
                     return as<T>();
                 }
 
+                /**
+                 * @brief Checks whether physical units are currently attached to this parameter.
+                 * @return `true` if a non-null unit is set and the stored type supports units.
+                 */
                 bool has_units() const {
                     return _units != nullptr && supports_units();
                 }
 
+                /**
+                 * @brief Checks whether the stored value is a `std::vector`.
+                 * @return `true` if the active variant alternative is a vector type.
+                 */
                 bool is_vector() const {
                     return std::visit(
                         []( const auto& v ) {
@@ -470,6 +669,10 @@ namespace NCPA {
                         _value );
                 }
 
+                /**
+                 * @brief Returns the number of elements stored in this parameter.
+                 * @return Vector length for vector-valued parameters, or `1` for scalars.
+                 */
                 size_t size() const {
                     return std::visit(
                         []( const auto& v ) -> size_t {
@@ -483,6 +686,13 @@ namespace NCPA {
                         _value );
                 }
 
+                /**
+                 * @brief Assigns both value and units from a `WithUnits<T>` instance.
+                 * @tparam T Underlying value type.
+                 * @param value Unit-bearing value to assign.
+                 * @return Reference to `*this` for method chaining.
+                 * @throws UnitsNotSupported If `value` has units but the canonical type does not support units.
+                 */
                 template<typename T>
                 Parameter& set( const NCPA::units::WithUnits<T>& value ) {
                     using Stored = storage_type_t<T>;
@@ -496,6 +706,12 @@ namespace NCPA {
                     return *this;
                 }
 
+                /**
+                 * @brief Assigns a new value, preserving existing units if the new type supports them.
+                 * @tparam T Value type.
+                 * @param value New value to store.
+                 * @return Reference to `*this` for method chaining.
+                 */
                 template<typename T>
                 Parameter& set( T value ) {
                     using Stored = storage_type_t<T>;
@@ -507,6 +723,14 @@ namespace NCPA {
                     return *this;
                 }
 
+                /**
+                 * @brief Assigns a new value together with a physical unit pointer.
+                 * @tparam T Value type.
+                 * @param value New value to store.
+                 * @param units Pointer to the physical unit (or `nullptr` for unitless).
+                 * @return Reference to `*this` for method chaining.
+                 * @throws UnitsNotSupported If `units != nullptr` and the stored type does not support units.
+                 */
                 template<typename T>
                 Parameter& set( T value, const NCPA::units::Unit *units ) {
                     using Stored = storage_type_t<T>;
@@ -519,22 +743,50 @@ namespace NCPA {
                     return *this;
                 }
 
+                /**
+                 * @brief Assigns a new value together with a physical unit reference.
+                 * @tparam T Value type.
+                 * @param value New value to store.
+                 * @param units Reference to the physical unit.
+                 * @return Reference to `*this` for method chaining.
+                 * @throws UnitsNotSupported If the stored type does not support units.
+                 */
                 template<typename T>
                 Parameter& set( T value, const NCPA::units::Unit& units ) {
                     return set( std::move( value ), &units );
                 }
 
+                /**
+                 * @brief Assigns a new value together with units parsed from a string.
+                 * @tparam T Value type.
+                 * @param value New value to store.
+                 * @param units Unit string parsed via `NCPA::units::Units::from_string()`.
+                 * @return Reference to `*this` for method chaining.
+                 * @throws UnitsNotSupported If the stored type does not support units.
+                 * @throws std::out_of_range If `units` is not a recognized unit string.
+                 */
                 template<typename T>
                 Parameter& set( T value, std::string_view units ) {
                     return set( std::move( value ),
                                 NCPA::units::Units::from_string( units ) );
                 }
 
+                /**
+                 * @brief Sets the human-readable description string.
+                 * @param desc Description text used in help formatting.
+                 * @return Reference to `*this` for method chaining.
+                 */
                 Parameter& set_description( std::string_view desc ) {
                     _description = std::string( desc );
                     return *this;
                 }
 
+                /**
+                 * @brief Sets or clears the attached physical unit without converting the stored numerical value.
+                 * @param newunits Pointer to the unit to attach (or `nullptr` to clear).
+                 * @return Reference to `*this` for method chaining.
+                 * @throws UnitsNotSupported If `newunits != nullptr` and the stored type does not support units.
+                 */
                 Parameter& set_units( const NCPA::units::Unit *newunits ) {
                     if (newunits != nullptr && !supports_units()) {
                         throw UnitsNotSupported(
@@ -544,20 +796,46 @@ namespace NCPA {
                     return *this;
                 }
 
+                /**
+                 * @brief Sets the attached physical unit without converting the stored numerical value.
+                 * @param newunits Reference to the unit to attach.
+                 * @return Reference to `*this` for method chaining.
+                 * @throws UnitsNotSupported If the stored type does not support units.
+                 */
                 Parameter& set_units( const NCPA::units::Unit& newunits ) {
                     return set_units( &newunits );
                 }
 
+                /**
+                 * @brief Sets the attached physical unit from a string without converting the stored value.
+                 * @param newunits Unit string parsed via `NCPA::units::Units::from_string()`.
+                 * @return Reference to `*this` for method chaining.
+                 * @throws UnitsNotSupported If the stored type does not support units.
+                 * @throws std::out_of_range If `newunits` is not a recognized unit string.
+                 */
                 Parameter& set_units( std::string_view newunits ) {
                     return set_units(
                         NCPA::units::Units::from_string( newunits ) );
                 }
 
+                /**
+                 * @brief Sets the identifier tag for this parameter.
+                 * @param tag Parameter name/tag.
+                 * @return Reference to `*this` for method chaining.
+                 */
                 Parameter& set_tag( std::string_view tag ) {
                     _tag = std::string( tag );
                     return *this;
                 }
 
+                /**
+                 * @brief Copies only the value (and units, if present) from another parameter.
+                 *
+                 * Preserves this parameter's existing tag, description, and validations.
+                 *
+                 * @param other Source parameter whose value is copied.
+                 * @return Reference to `*this` for method chaining.
+                 */
                 Parameter& assign_value_from( const Parameter& other ) {
                     _value = other._value;
                     if (other.has_units()) {
@@ -568,6 +846,10 @@ namespace NCPA {
                     return *this;
                 }
 
+                /**
+                 * @brief Checks whether the currently stored value type supports physical units.
+                 * @return `true` if the active variant alternative supports units.
+                 */
                 bool supports_units() const {
                     return std::visit(
                         []( const auto& value ) {
@@ -577,12 +859,24 @@ namespace NCPA {
                         _value );
                 }
 
+                /**
+                 * @brief Returns the parameter's identifier tag.
+                 * @return Const reference to the tag string.
+                 */
                 const std::string& tag() const noexcept { return _tag; }
 
+                /**
+                 * @brief Returns the pointer to the attached physical unit, or `nullptr` if none.
+                 * @return Non-owning pointer to `NCPA::units::Unit`, or `nullptr`.
+                 */
                 const NCPA::units::Unit *units() const noexcept {
                     return _units;
                 }
 
+                /**
+                 * @brief Returns a concise string name for the currently stored canonical type.
+                 * @return Type label such as `"bool"`, `"int"`, `"uint"`, `"double"`, `"string"`, `"complex"`, or `"list<...>"`.
+                 */
                 std::string_view type_name() const noexcept {
                     return std::visit(
                         []( const auto& v ) -> std::string_view {
@@ -632,30 +926,61 @@ namespace NCPA {
                         _value );
                 }
 
+                /**
+                 * @brief Formats the stored value (and units, if attached) as a human-readable string.
+                 * @return Formatted string representation (e.g., `"2 km"`, `"[1, 2, 3]"`, `"\"text\""`).
+                 */
                 inline std::string format_value() const;
 
+                /**
+                 * @brief Returns a mutable reference to the exact stored variant alternative `T`.
+                 * @tparam T Exact canonical alternative type stored in `value_type`.
+                 * @return Mutable reference to the stored value.
+                 * @throws std::bad_variant_access If `T` is not the currently active alternative.
+                 */
                 template<typename T>
                 T& value() {
                     return std::get<T>( _value );
                 }
 
+                /**
+                 * @brief Returns a const reference to the exact stored variant alternative `T`.
+                 * @tparam T Exact canonical alternative type stored in `value_type`.
+                 * @return Const reference to the stored value.
+                 * @throws std::bad_variant_access If `T` is not the currently active alternative.
+                 */
                 template<typename T>
                 const T& value() const {
                     return std::get<T>( _value );
                 }
 
+                /**
+                 * @brief Returns the exact stored alternative `T` wrapped with this parameter's units.
+                 * @tparam T Exact canonical alternative type stored in `value_type`.
+                 * @return `NCPA::units::WithUnits<T>` constructed from `std::get<T>(_value)` and `units()`.
+                 * @throws std::bad_variant_access If `T` is not the currently active alternative.
+                 */
                 template<typename T>
                 NCPA::units::WithUnits<T> value_with_units() const {
                     return NCPA::units::WithUnits<T> { std::get<T>( _value ),
                                                        units() };
                 }
 
-                // Validation API
+                /**
+                 * @brief Appends a validation rule to this parameter.
+                 * @param validation Validation predicate to attach.
+                 * @return Reference to `*this` for method chaining.
+                 */
                 Parameter& add_validation( Validation validation ) {
                     _validations.push_back( std::move( validation ) );
                     return *this;
                 }
 
+                /**
+                 * @brief Appends multiple validation rules to this parameter.
+                 * @param validations Vector of validation predicates to attach.
+                 * @return Reference to `*this` for method chaining.
+                 */
                 Parameter& add_validations(
                     std::vector<Validation> validations ) {
                     for (auto& v : validations) {
@@ -664,15 +989,27 @@ namespace NCPA {
                     return *this;
                 }
 
+                /**
+                 * @brief Removes all attached validation rules from this parameter.
+                 * @return Reference to `*this` for method chaining.
+                 */
                 Parameter& clear_validations() {
                     _validations.clear();
                     return *this;
                 }
 
+                /**
+                 * @brief Returns the list of attached validation rules.
+                 * @return Const reference to the vector of `Validation` objects.
+                 */
                 const std::vector<Validation>& validations() const noexcept {
                     return _validations;
                 }
 
+                /**
+                 * @brief Runs all attached validations and aggregates their outcomes.
+                 * @return Combined `ValidationResult` containing all failure messages.
+                 */
                 ValidationResult validate() const {
                     ValidationResult result = ValidationResult::pass();
                     for (const auto& v : _validations) {
@@ -681,10 +1018,22 @@ namespace NCPA {
                     return result;
                 }
 
+                /**
+                 * @brief Checks whether all attached validations pass.
+                 * @return `true` if `validate().passed` is `true`.
+                 */
                 bool is_valid() const { return validate().passed; }
 
+                /**
+                 * @brief Alias for `is_valid()`.
+                 * @return `true` if all attached validations pass.
+                 */
                 bool passed() const { return validate().passed; }
 
+                /**
+                 * @brief Checks whether any attached validation fails.
+                 * @return `true` if at least one attached validation fails.
+                 */
                 bool failed() const { return !validate().passed; }
 
             private:

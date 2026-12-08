@@ -1,6 +1,27 @@
 /**
- * @file algorithms.hpp
+ * @file NCPA/linearalgebra/algorithms.hpp
+ * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
+ * @date December 4, 2026
+ * @version 1.0.0
  * @brief Generic matrix-vector multiplication algorithms for `NCPA::linear`.
+ *
+ * Implements structure-aware matrix-vector multiplication routines in
+ * `NCPA::linear::algorithms` that dispatch to specialized diagonal,
+ * band-diagonal, or general sparse-aware loops depending on matrix structure.
+ *
+ * @code{.cpp}
+ * #include "NCPA/linearalgebra/algorithms.hpp"
+ * #include "NCPA/linearalgebra/dense_matrix.hpp"
+ * #include "NCPA/linearalgebra/dense_vector.hpp"
+ *
+ * NCPA::linear::Matrix<double> A( new NCPA::linear::dense_matrix<double>( 2, 2 ) );
+ * A.set( 0, 0, 2.0 ).set( 1, 1, 3.0 );
+ * NCPA::linear::Vector<double> b( new NCPA::linear::dense_vector<double>( { 4.0, 5.0 } ) );
+ * auto c = NCPA::linear::algorithms::multiply( A, b ); // { 8.0, 15.0 }
+ * @endcode
+ *
+ * @namespace NCPA::linear::algorithms
+ * @brief Structure-aware linear algebra algorithm implementations.
  */
 #pragma once
 
@@ -19,6 +40,13 @@ namespace NCPA {
     namespace linear {
         namespace algorithms {
 
+            /**
+             * @brief Multiplies a diagonal matrix by a vector.
+             * @tparam element_t Numeric element type.
+             * @param A Diagonal matrix operand.
+             * @param b Vector operand.
+             * @return Resulting product vector with the same backend type as `b`.
+             */
             template<typename element_t>
             inline Vector<element_t> _mult_diagonal_matrix_vector(
                 const Matrix<element_t>& A, const Vector<element_t>& b ) {
@@ -37,6 +65,13 @@ namespace NCPA {
                 return c;
             }
 
+            /**
+             * @brief Multiplies a band-diagonal or tridiagonal matrix by a vector.
+             * @tparam element_t Numeric element type.
+             * @param A Band-diagonal matrix operand.
+             * @param b Vector operand.
+             * @return Resulting product vector with the same backend type as `b`.
+             */
             template<typename element_t>
             inline Vector<element_t> _mult_band_diagonal_matrix_vector(
                 const Matrix<element_t>& A, const Vector<element_t>& b ) {
@@ -70,6 +105,13 @@ namespace NCPA {
                 return product;
             }
 
+            /**
+             * @brief Multiplies a general matrix by a vector iterating only over nonzero entries of `b`.
+             * @tparam element_t Numeric element type.
+             * @param A Matrix operand.
+             * @param b Vector operand.
+             * @return Resulting product vector with the same backend type as `b`.
+             */
             template<typename element_t>
             inline Vector<element_t> _mult_matrix_vector(
                 const Matrix<element_t>& A, const Vector<element_t>& b ) {
@@ -89,6 +131,18 @@ namespace NCPA {
                 return product;
             }
 
+            /**
+             * @brief Computes the matrix-vector product \f$ A \mathbf{b} \f$.
+             *
+             * Automatically dispatches to diagonal, band-diagonal, or general
+             * multiplication based on the structural properties of `A`.
+             *
+             * @tparam element_t Numeric element type.
+             * @param A Matrix operand of dimensions \f$ m \times n \f$.
+             * @param b Vector operand of length \f$ n \f$.
+             * @return Resulting product vector of length \f$ m \f$.
+             * @throws std::invalid_argument If `A.columns() != b.size()`.
+             */
             template<typename element_t>
             inline Vector<element_t> multiply( const Matrix<element_t>& A,
                                                const Vector<element_t>& b ) {

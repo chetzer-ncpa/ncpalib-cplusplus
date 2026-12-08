@@ -1,10 +1,27 @@
-#pragma once
-
 /**
- * @file block_matrix.hpp
- * @brief Concrete `abstract_matrix` backend storing a uniform grid of
- *        `Matrix<ELEMENTTYPE>` sub-blocks.
+ * @file NCPA/linearalgebra/block_matrix.hpp
+ * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
+ * @date December 4, 2026
+ * @version 1.0.0
+ * @brief Concrete `abstract_matrix` backend storing a uniform grid of `Matrix<ELEMENTTYPE>` sub-blocks.
+ *
+ * Implements `NCPA::linear::block_matrix<ELEMENTTYPE>`, which represents a
+ * partitioned matrix composed of `block_rows() x block_columns()` uniform
+ * sub-blocks of size `rows_per_block() x columns_per_block()`, each stored
+ * using a configurable `matrix_t` representation (`DENSE`, `BAND_DIAGONAL`,
+ * `SYMMETRIC`, or nested `BLOCK`).
+ *
+ * @code{.cpp}
+ * #include "NCPA/linearalgebra.hpp"
+ * using namespace NCPA::linear;
+ *
+ * block_matrix<double> bm( 2, 2, 3, 3, matrix_t::DENSE );
+ * bm.identity();
+ * Matrix<double>& b00 = bm.get_block( 0, 0 );
+ * Matrix<double> flat = bm.flatten();
+ * @endcode
  */
+#pragma once
 
 #include "NCPA/arrays.hpp"
 #include "NCPA/linearalgebra/abstract_matrix.hpp"
@@ -37,6 +54,17 @@
 namespace NCPA {
     namespace linear {
 
+        /**
+         * @brief Concrete `abstract_matrix` implementation representing a
+         *        uniform grid of `Matrix<ELEMENTTYPE>` sub-blocks.
+         *
+         * Supports block-aware operations (block access/mutation, flattening,
+         * block-diagonal and block-tridiagonal predicates, block matrix
+         * multiplication) as well as the full `abstract_matrix<ELEMENTTYPE>`
+         * scalar interface.
+         *
+         * @tparam ELEMENTTYPE Numeric scalar type of the matrix entries.
+         */
         NCPA_LINEARALGEBRA_DECLARE_SPECIALIZED_TEMPLATE  //
             class block_matrix<ELEMENTTYPE, _ENABLE_IF_ELEMENTTYPE_IS_NUMERIC>
             : public abstract_matrix<ELEMENTTYPE> {
@@ -46,9 +74,18 @@ namespace NCPA {
                 using abstract_matrix<ELEMENTTYPE>::set_diagonal;
                 using abstract_matrix<ELEMENTTYPE>::identity;
 
+                /**
+                 * @brief Constructs an uninitialized `block_matrix` with block
+                 *        type `matrix_t::INVALID`.
+                 */
                 block_matrix() :
                     block_matrix<ELEMENTTYPE>( matrix_t::INVALID ) {}
 
+                /**
+                 * @brief Constructs an empty `block_matrix` configured for a
+                 *        given sub-block storage type.
+                 * @param mattype Storage type for each sub-block.
+                 */
                 explicit block_matrix( matrix_t mattype ) :
                     _rows_of_blocks { 0 },
                     _cols_of_blocks { 0 },
@@ -56,6 +93,16 @@ namespace NCPA {
                     _cols_per_block { 0 },
                     _blocktype { mattype } {}
 
+                /**
+                 * @brief Constructs a sized `block_matrix` with uniform
+                 *        sub-block dimensions.
+                 * @param rows_of_blocks Number of block rows.
+                 * @param cols_of_blocks Number of block columns.
+                 * @param rows_per_block Scalar rows per block.
+                 * @param cols_per_block Scalar columns per block.
+                 * @param mattype        Storage type for each sub-block
+                 *                       (default `matrix_t::DENSE`).
+                 */
                 block_matrix( size_t rows_of_blocks, size_t cols_of_blocks,
                               size_t rows_per_block, size_t cols_per_block,
                               matrix_t mattype = matrix_t::DENSE ) :
@@ -64,6 +111,10 @@ namespace NCPA {
                                   rows_per_block, cols_per_block );
                 }
 
+                /**
+                 * @brief Copy constructor.
+                 * @param other Block matrix to copy.
+                 */
                 block_matrix( const block_matrix<ELEMENTTYPE>& other ) :
                     abstract_matrix<ELEMENTTYPE>( other ),
                     _rows_of_blocks { other._rows_of_blocks },
@@ -73,13 +124,25 @@ namespace NCPA {
                     _blocktype { other._blocktype },
                     _elements { other._elements } {}
 
+                /**
+                 * @brief Move constructor.
+                 * @param source Block matrix to move from.
+                 */
                 block_matrix( block_matrix<ELEMENTTYPE>&& source ) noexcept :
                     block_matrix<ELEMENTTYPE>() {
                     swap( *this, source );
                 }
 
+                /**
+                 * @brief Virtual destructor.
+                 */
                 virtual ~block_matrix() = default;
 
+                /**
+                 * @brief Exchanges the contents of two `block_matrix` objects.
+                 * @param a First block matrix.
+                 * @param b Second block matrix.
+                 */
                 friend void swap( block_matrix<ELEMENTTYPE>& a,
                                   block_matrix<ELEMENTTYPE>& b ) noexcept {
                     using std::swap;
@@ -93,18 +156,42 @@ namespace NCPA {
                     swap( a._elements, b._elements );
                 }
 
+                /**
+                 * @brief Copy-and-swap assignment operator.
+                 * @param other Block matrix to assign from.
+                 * @return Reference to `*this`.
+                 */
                 block_matrix<ELEMENTTYPE>& operator=(
                     block_matrix<ELEMENTTYPE> other ) noexcept {
                     swap( *this, other );
                     return *this;
                 }
 
+                /**
+                 * @brief Checks whether a valid sub-block storage type has
+                 *        been configured.
+                 * @return `true` if `block_type() != matrix_t::INVALID`.
+                 */
                 virtual bool is_initialized() const {
                     return _blocktype != matrix_t::INVALID;
                 }
 
+                /**
+                 * @brief Returns the configured sub-block storage type.
+                 * @return Sub-block `matrix_t` tag.
+                 */
                 virtual matrix_t block_type() const { return _blocktype; }
 
+                /**
+                 * @brief Changes the sub-block storage type, converting all
+                 *        existing non-zero sub-blocks in place.
+                 *
+                 * Setting `newtype` to `matrix_t::INVALID` clears all blocks
+                 * and resets all dimensions to zero.
+                 *
+                 * @param newtype Target sub-block storage type.
+                 * @return Reference to `*this`.
+                 */
                 virtual block_matrix<ELEMENTTYPE>& block_type(
                     matrix_t newtype ) {
                     if (newtype != _blocktype) {
@@ -132,40 +219,98 @@ namespace NCPA {
                     return *this;
                 }
 
+                /**
+                 * @brief Returns the number of block rows.
+                 * @return Number of block rows.
+                 */
                 virtual size_t block_rows() const { return _rows_of_blocks; }
 
+                /**
+                 * @brief Returns the number of block columns.
+                 * @return Number of block columns.
+                 */
                 virtual size_t block_columns() const {
                     return _cols_of_blocks;
                 }
 
+                /**
+                 * @brief Returns the number of scalar rows per sub-block.
+                 * @return Scalar rows per block.
+                 */
                 virtual size_t rows_per_block() const {
                     return _rows_per_block;
                 }
 
+                /**
+                 * @brief Returns the number of scalar columns per sub-block.
+                 * @return Scalar columns per block.
+                 */
                 virtual size_t columns_per_block() const {
                     return _cols_per_block;
                 }
 
+                /**
+                 * @brief Returns the total number of scalar rows
+                 *        (`block_rows() * rows_per_block()`).
+                 * @return Total row count.
+                 */
                 virtual size_t rows() const override {
                     return _rows_of_blocks * _rows_per_block;
                 }
 
+                /**
+                 * @brief Returns the total number of scalar columns
+                 *        (`block_columns() * columns_per_block()`).
+                 * @return Total column count.
+                 */
                 virtual size_t columns() const override {
                     return _cols_of_blocks * _cols_per_block;
                 }
 
+                /**
+                 * @brief Returns a mutable reference to the sub-block at
+                 *        `(brow, bcol)`.
+                 * @param brow Zero-based block row index.
+                 * @param bcol Zero-based block column index.
+                 * @return Mutable reference to the sub-block `Matrix`.
+                 * @throws std::out_of_range If `(brow, bcol)` is out of
+                 *                           bounds.
+                 */
                 virtual Matrix<ELEMENTTYPE>& get_block( size_t brow,
                                                         size_t bcol ) {
                     _check_block_bounds( brow, bcol );
                     return _elements[ _blockcoord2blockindex( brow, bcol ) ];
                 }
 
+                /**
+                 * @brief Returns a const reference to the sub-block at
+                 *        `(brow, bcol)`.
+                 * @param brow Zero-based block row index.
+                 * @param bcol Zero-based block column index.
+                 * @return Const reference to the sub-block `Matrix`.
+                 * @throws std::out_of_range If `(brow, bcol)` is out of
+                 *                           bounds.
+                 */
                 virtual const Matrix<ELEMENTTYPE>& get_block(
                     size_t brow, size_t bcol ) const {
                     _check_block_bounds( brow, bcol );
                     return _elements[ _blockcoord2blockindex( brow, bcol ) ];
                 }
 
+                /**
+                 * @brief Replaces the sub-block at `(block_r, block_c)` with
+                 *        `m`.
+                 * @param block_r Zero-based block row index.
+                 * @param block_c Zero-based block column index.
+                 * @param m       Matrix whose dimensions match
+                 *                `rows_per_block() x columns_per_block()`.
+                 * @return Reference to `*this`.
+                 * @throws std::logic_error      If uninitialized.
+                 * @throws std::out_of_range     If block indices are out of
+                 *                               bounds.
+                 * @throws std::invalid_argument If `m` dimensions do not match
+                 *                               the sub-block dimensions.
+                 */
                 virtual block_matrix<ELEMENTTYPE>& set_block(
                     size_t block_r, size_t block_c,
                     const Matrix<ELEMENTTYPE>& m ) {
@@ -183,6 +328,12 @@ namespace NCPA {
                     return *this;
                 }
 
+                /**
+                 * @brief Checks whether `other` has the exact same block-grid
+                 *        and sub-block dimensions as `*this`.
+                 * @param other Block matrix to compare layout with.
+                 * @return `true` if all four layout dimensions match.
+                 */
                 virtual bool same_layout(
                     const block_matrix<ELEMENTTYPE>& other ) const {
                     return ( _rows_of_blocks == other._rows_of_blocks
@@ -191,6 +342,16 @@ namespace NCPA {
                              && _cols_per_block == other._cols_per_block );
                 }
 
+                /**
+                 * @brief Adds `modifier * babs` to `*this` in place.
+                 * @param babs     Matrix of matching total dimensions to add.
+                 * @param modifier Scalar multiplier applied to `babs` (default
+                 *                 1).
+                 * @return Reference to `*this`.
+                 * @throws std::logic_error      If uninitialized.
+                 * @throws std::invalid_argument If matrix dimensions do not
+                 *                               match.
+                 */
                 virtual block_matrix<ELEMENTTYPE>& add(
                     const abstract_matrix<ELEMENTTYPE>& babs,
                     ELEMENTTYPE modifier = NCPA::math::one<ELEMENTTYPE>() )
@@ -232,6 +393,13 @@ namespace NCPA {
                     return *this;
                 }
 
+                /**
+                 * @brief Adds scalar `val` to every element of every sub-block
+                 *        in place.
+                 * @param val Scalar value to add.
+                 * @return Reference to `*this`.
+                 * @throws std::logic_error If uninitialized.
+                 */
                 virtual block_matrix<ELEMENTTYPE>& add(
                     ELEMENTTYPE val ) override {
                     _check_initialized();
@@ -243,6 +411,20 @@ namespace NCPA {
                     return *this;
                 }
 
+                /**
+                 * @brief Exports the matrix contents into a 2D C array,
+                 *        allocating it if `vals` is `nullptr`.
+                 * @param nrows On input, expected row count (or 0 to infer);
+                 *              on output, actual row count.
+                 * @param ncols On input, expected column count (or 0 to
+                 *              infer); on output, actual column count.
+                 * @param vals  Reference to a 2D array pointer (allocated if
+                 *              `nullptr`).
+                 * @return Reference to `*this`.
+                 * @throws std::invalid_argument If a non-zero requested size
+                 *                               does not match the matrix
+                 *                               dimensions.
+                 */
                 virtual block_matrix<ELEMENTTYPE>& as_array(
                     size_t& nrows, size_t& ncols,
                     ELEMENTTYPE **& vals ) override {
@@ -278,6 +460,12 @@ namespace NCPA {
                     return *this;
                 }
 
+                /**
+                 * @brief Computes the total scalar bandwidth
+                 *        (`lower_bandwidth() + upper_bandwidth() + 1`, or 0 if
+                 *        empty/zero).
+                 * @return Total matrix bandwidth.
+                 */
                 virtual size_t bandwidth() const override {
                     if (this->is_empty() || this->is_zero()) {
                         return 0;
@@ -286,6 +474,13 @@ namespace NCPA {
                          + 1;
                 }
 
+                /**
+                 * @brief Builds a compatible `abstract_vector<ELEMENTTYPE>`
+                 *        (sparse for band/symmetric sub-blocks, dense
+                 *        otherwise).
+                 * @param n Vector length (default 0).
+                 * @return Unique pointer to a newly constructed vector.
+                 */
                 virtual std::unique_ptr<abstract_vector<ELEMENTTYPE>>
                     build_vector( size_t n = 0 ) const override {
                     if (_blocktype == matrix_t::BAND_DIAGONAL
@@ -296,6 +491,12 @@ namespace NCPA {
                     return std::make_unique<dense_vector<ELEMENTTYPE>>( n );
                 }
 
+                /**
+                 * @brief Zeros out entries whose magnitude is within `tol` in
+                 *        every sub-block.
+                 * @param tol Cleanup magnitude threshold.
+                 * @return Reference to `*this`.
+                 */
                 virtual block_matrix<ELEMENTTYPE>& clean(
                     ELEMENTTYPE tol ) override {
                     for (auto& blk : _elements) {
@@ -304,6 +505,11 @@ namespace NCPA {
                     return *this;
                 }
 
+                /**
+                 * @brief Removes all sub-blocks and resets all dimensions to
+                 *        zero while preserving `block_type()`.
+                 * @return Reference to `*this`.
+                 */
                 virtual block_matrix<ELEMENTTYPE>& clear() override {
                     _elements.clear();
                     _rows_of_blocks = 0;
@@ -313,11 +519,21 @@ namespace NCPA {
                     return *this;
                 }
 
+                /**
+                 * @brief Creates a heap-allocated deep copy of this
+                 *        `block_matrix`.
+                 * @return Unique pointer to the cloned matrix.
+                 */
                 virtual std::unique_ptr<abstract_matrix<ELEMENTTYPE>> clone()
                     const override {
                     return std::make_unique<block_matrix<ELEMENTTYPE>>( *this );
                 }
 
+                /**
+                 * @brief Replaces every entry with its complex conjugate in
+                 *        place.
+                 * @return Reference to `*this`.
+                 */
                 virtual block_matrix<ELEMENTTYPE>& conjugate() override {
                     for (auto& blk : _elements) {
                         blk.conjugate();
@@ -325,6 +541,19 @@ namespace NCPA {
                     return *this;
                 }
 
+                /**
+                 * @brief Copies values from another matrix into `*this`.
+                 *
+                 * If `other` is a `block_matrix`, copies its layout, block
+                 * type, and blocks directly. Otherwise copies element-by-element
+                 * into the existing block layout.
+                 *
+                 * @param other Source matrix to copy from.
+                 * @return Reference to `*this`.
+                 * @throws std::logic_error If `other` is not a `block_matrix`
+                 *                          and `*this` is uninitialized or
+                 *                          dimensions do not agree.
+                 */
                 virtual block_matrix<ELEMENTTYPE>& copy(
                     const abstract_matrix<ELEMENTTYPE>& other ) override {
                     if (const auto *bptr
@@ -356,6 +585,12 @@ namespace NCPA {
                     return *this;
                 }
 
+                /**
+                 * @brief Returns the sorted list of global diagonal offsets
+                 *        containing non-zero entries.
+                 * @return Sorted, deduplicated vector of diagonal offsets
+                 *         (negative below main diagonal, positive above).
+                 */
                 virtual std::vector<int> diagonals() const override {
                     std::vector<int> diags;
                     if (this->is_empty() || this->is_zero()) {
@@ -384,6 +619,11 @@ namespace NCPA {
                     return diags;
                 }
 
+                /**
+                 * @brief Tests value equality with another matrix.
+                 * @param other Matrix to compare against.
+                 * @return `true` if dimensions and entries are equal.
+                 */
                 virtual bool equals( const abstract_matrix<ELEMENTTYPE>&
                                          other ) const override {
                     if (const auto *b
@@ -411,12 +651,23 @@ namespace NCPA {
                     return abstract_matrix<ELEMENTTYPE>::equals( other );
                 }
 
+                /**
+                 * @brief Creates an empty `block_matrix` with the same
+                 *        `block_type()` as `*this`.
+                 * @return Unique pointer to an empty `block_matrix`.
+                 */
                 virtual std::unique_ptr<abstract_matrix<ELEMENTTYPE>>
                     fresh_clone() const override {
                     return std::make_unique<block_matrix<ELEMENTTYPE>>(
                         _blocktype );
                 }
 
+                /**
+                 * @brief Flattens the block grid into a single non-block
+                 *        `Matrix<ELEMENTTYPE>` of storage type `block_type()`.
+                 * @return Flattened `Matrix<ELEMENTTYPE>`.
+                 * @throws std::logic_error If uninitialized.
+                 */
                 virtual Matrix<ELEMENTTYPE> flatten() const {
                     _check_initialized();
                     Matrix<ELEMENTTYPE> m = _make_block( _blocktype );
@@ -440,6 +691,14 @@ namespace NCPA {
                     return m;
                 }
 
+                /**
+                 * @brief Returns a const reference to the scalar element at
+                 *        global coordinates `(row, col)`.
+                 * @param row Zero-based global row index.
+                 * @param col Zero-based global column index.
+                 * @return Const reference to the element value.
+                 * @throws std::out_of_range If `(row, col)` is out of bounds.
+                 */
                 virtual const ELEMENTTYPE& get( size_t row,
                                                 size_t col ) const override {
                     this->check_size( row, col );
@@ -447,6 +706,13 @@ namespace NCPA {
                         _r2rowinblock( row ), _c2colinblock( col ) );
                 }
 
+                /**
+                 * @brief Extracts global column `col` as a vector.
+                 * @param col Zero-based global column index.
+                 * @return Unique pointer to a vector containing column `col`.
+                 * @throws std::logic_error      If uninitialized.
+                 * @throws std::invalid_argument If `col >= columns()`.
+                 */
                 virtual std::unique_ptr<abstract_vector<ELEMENTTYPE>>
                     get_column( size_t col ) const override {
                     _check_initialized();
@@ -473,6 +739,16 @@ namespace NCPA {
                     return c_vec;
                 }
 
+                /**
+                 * @brief Extracts the global diagonal at `offset` (0 = main,
+                 *        positive = superdiagonal, negative = subdiagonal).
+                 * @param offset Diagonal offset (default 0).
+                 * @return Unique pointer to a dense vector containing the
+                 *         diagonal entries.
+                 * @throws std::logic_error      If uninitialized.
+                 * @throws std::invalid_argument If `offset` is invalid for the
+                 *                               matrix dimensions.
+                 */
                 virtual std::unique_ptr<abstract_vector<ELEMENTTYPE>>
                     get_diagonal( int offset = 0 ) const override {
                     _check_initialized();
@@ -496,6 +772,13 @@ namespace NCPA {
                     return diag;
                 }
 
+                /**
+                 * @brief Extracts global row `row` as a vector.
+                 * @param row Zero-based global row index.
+                 * @return Unique pointer to a vector containing row `row`.
+                 * @throws std::logic_error      If uninitialized.
+                 * @throws std::invalid_argument If `row >= rows()`.
+                 */
                 virtual std::unique_ptr<abstract_vector<ELEMENTTYPE>> get_row(
                     size_t row ) const override {
                     _check_initialized();
@@ -522,10 +805,22 @@ namespace NCPA {
                     return r_vec;
                 }
 
+                /**
+                 * @brief Returns a human-readable identifier for this matrix
+                 *        backend.
+                 * @return `"NCPA block matrix"`.
+                 */
                 virtual std::string id() const override {
                     return "NCPA block matrix";
                 }
 
+                /**
+                 * @brief Sets this square block matrix to the identity matrix
+                 *        in place.
+                 * @return Reference to `*this`.
+                 * @throws std::logic_error      If uninitialized.
+                 * @throws std::invalid_argument If the matrix is not square.
+                 */
                 virtual block_matrix<ELEMENTTYPE>& identity() override {
                     _check_initialized();
                     if (!this->is_square()) {
@@ -554,6 +849,18 @@ namespace NCPA {
                     return *this;
                 }
 
+                /**
+                 * @brief Resizes to `nrows x ncols` (keeping existing block
+                 *        dimensions) and sets to the identity matrix.
+                 * @param nrows Total number of rows.
+                 * @param ncols Total number of columns (must equal `nrows`).
+                 * @return Reference to `*this`.
+                 * @throws std::logic_error      If uninitialized or block
+                 *                               dimensions are zero.
+                 * @throws std::invalid_argument If `nrows != ncols`.
+                 * @throws std::range_error      If dimensions are not evenly
+                 *                               divisible by block size.
+                 */
                 virtual block_matrix<ELEMENTTYPE>& identity(
                     size_t nrows, size_t ncols ) override {
                     _check_initialized();
@@ -566,6 +873,18 @@ namespace NCPA {
                     return this->identity();
                 }
 
+                /**
+                 * @brief Resizes to the specified square block layout and sets
+                 *        to the identity matrix.
+                 * @param rows_of_blocks Number of block rows.
+                 * @param cols_of_blocks Number of block columns.
+                 * @param rows_per_block Scalar rows per block.
+                 * @param cols_per_block Scalar columns per block.
+                 * @return Reference to `*this`.
+                 * @throws std::logic_error      If uninitialized.
+                 * @throws std::invalid_argument If total dimensions are not
+                 *                               square.
+                 */
                 virtual block_matrix<ELEMENTTYPE>& identity(
                     size_t rows_of_blocks, size_t cols_of_blocks,
                     size_t rows_per_block, size_t cols_per_block ) {
@@ -581,6 +900,10 @@ namespace NCPA {
                     return this->identity();
                 }
 
+                /**
+                 * @brief Checks whether every sub-block is band-diagonal.
+                 * @return `true` if empty or all sub-blocks are band-diagonal.
+                 */
                 virtual bool is_band_diagonal() const override {
                     if (this->is_empty()) {
                         return true;
@@ -593,6 +916,10 @@ namespace NCPA {
                     return true;
                 }
 
+                /**
+                 * @brief Checks whether all off-diagonal sub-blocks are zero.
+                 * @return `true` if block-diagonal.
+                 */
                 virtual bool is_block_diagonal() const {
                     for (size_t r = 0; r < _rows_of_blocks; ++r) {
                         for (size_t c = 0; c < _cols_of_blocks; ++c) {
@@ -604,8 +931,17 @@ namespace NCPA {
                     return true;
                 }
 
+                /**
+                 * @brief Indicates that this backend is a block matrix.
+                 * @return Always `true`.
+                 */
                 virtual bool is_block_matrix() const override { return true; }
 
+                /**
+                 * @brief Checks whether all sub-blocks with \f$|r - c| > 1\f$
+                 *        are zero.
+                 * @return `true` if block-tridiagonal.
+                 */
                 virtual bool is_block_tridiagonal() const {
                     for (size_t r = 0; r < _rows_of_blocks; ++r) {
                         for (size_t c = 0; c < _cols_of_blocks; ++c) {
@@ -621,6 +957,11 @@ namespace NCPA {
                     return true;
                 }
 
+                /**
+                 * @brief Checks whether the global matrix is diagonal.
+                 * @return `true` if empty or all off-diagonal scalar entries
+                 *         are zero.
+                 */
                 virtual bool is_diagonal() const override {
                     if (this->is_empty()) {
                         return true;
@@ -643,6 +984,11 @@ namespace NCPA {
                         && this->upper_bandwidth() == 0;
                 }
 
+                /**
+                 * @brief Checks whether the global matrix is Hermitian
+                 *        (\f$A = A^\dagger\f$).
+                 * @return `true` if empty or Hermitian.
+                 */
                 virtual bool is_hermitian() const override {
                     if (this->is_empty()) {
                         return true;
@@ -669,6 +1015,12 @@ namespace NCPA {
                     return abstract_matrix<ELEMENTTYPE>::is_hermitian();
                 }
 
+                /**
+                 * @brief Checks whether `b` has dynamic type
+                 *        `block_matrix<ELEMENTTYPE>`.
+                 * @param b Matrix reference to test.
+                 * @return `true` if `b` is a `block_matrix<ELEMENTTYPE>`.
+                 */
                 virtual bool is_this_subclass(
                     const abstract_matrix<ELEMENTTYPE>& b ) const override {
                     return dynamic_cast<const block_matrix<ELEMENTTYPE> *>(
@@ -676,6 +1028,11 @@ namespace NCPA {
                         != nullptr;
                 }
 
+                /**
+                 * @brief Checks whether the global matrix is a non-empty
+                 *        identity matrix.
+                 * @return `true` if square, non-empty, and equal to \f$I\f$.
+                 */
                 virtual bool is_identity() const override {
                     if (this->is_empty() || !this->is_square()) {
                         return false;
@@ -698,6 +1055,11 @@ namespace NCPA {
                     return abstract_matrix<ELEMENTTYPE>::is_identity();
                 }
 
+                /**
+                 * @brief Checks whether the global matrix is lower triangular.
+                 * @return `true` if empty or all entries above the main
+                 *         diagonal are zero.
+                 */
                 virtual bool is_lower_triangular() const override {
                     if (this->is_empty()) {
                         return true;
@@ -720,6 +1082,11 @@ namespace NCPA {
                     return this->upper_bandwidth() == 0;
                 }
 
+                /**
+                 * @brief Checks whether the global matrix is symmetric
+                 *        (\f$A = A^T\f$).
+                 * @return `true` if empty or symmetric.
+                 */
                 virtual bool is_symmetric() const override {
                     if (this->is_empty()) {
                         return true;
@@ -746,6 +1113,11 @@ namespace NCPA {
                     return abstract_matrix<ELEMENTTYPE>::is_symmetric();
                 }
 
+                /**
+                 * @brief Checks whether the global matrix is scalar
+                 *        tridiagonal (`lower_bandwidth() <= 1 && upper_bandwidth() <= 1`).
+                 * @return `true` if empty or tridiagonal.
+                 */
                 virtual bool is_tridiagonal() const override {
                     if (this->is_empty()) {
                         return true;
@@ -754,6 +1126,11 @@ namespace NCPA {
                         && this->upper_bandwidth() <= 1;
                 }
 
+                /**
+                 * @brief Checks whether the global matrix is upper triangular.
+                 * @return `true` if empty or all entries below the main
+                 *         diagonal are zero.
+                 */
                 virtual bool is_upper_triangular() const override {
                     if (this->is_empty()) {
                         return true;
@@ -776,6 +1153,12 @@ namespace NCPA {
                     return this->lower_bandwidth() == 0;
                 }
 
+                /**
+                 * @brief Checks whether all sub-blocks are zero.
+                 * @param tol Unused tolerance parameter retained for interface
+                 *            compatibility.
+                 * @return `true` if empty or every sub-block reports zero.
+                 */
                 virtual bool is_zero( double tol = 1.0e-12 ) const override {
                     if (this->is_empty()) {
                         return true;
@@ -789,6 +1172,14 @@ namespace NCPA {
                     return true;
                 }
 
+                /**
+                 * @brief Checks whether the entry at `(r, c)` has magnitude
+                 *        less than or equal to `tol`.
+                 * @param r   Zero-based global row index.
+                 * @param c   Zero-based global column index.
+                 * @param tol Zero threshold (default `1.0e-12`).
+                 * @return `true` if empty or `std::abs(get(r, c)) <= tol`.
+                 */
                 virtual bool is_zero( size_t r, size_t c,
                                       double tol = 1.0e-12 ) const override {
                     if (this->is_empty()) {
@@ -797,6 +1188,13 @@ namespace NCPA {
                     return std::abs( this->get( r, c ) ) <= tol;
                 }
 
+                /**
+                 * @brief Computes the vector-matrix product \f$v^T A\f$.
+                 * @param v Left-hand vector of length `rows()`.
+                 * @return Unique pointer to a dense result vector of length
+                 *         `columns()`.
+                 * @throws std::invalid_argument If `v.size() != rows()`.
+                 */
                 virtual std::unique_ptr<abstract_vector<ELEMENTTYPE>>
                     left_multiply( const abstract_vector<ELEMENTTYPE>& v )
                         const override {
@@ -838,6 +1236,12 @@ namespace NCPA {
                     return out;
                 }
 
+                /**
+                 * @brief Computes the global lower bandwidth (furthest
+                 *        non-zero subdiagonal distance).
+                 * @return Lower bandwidth (0 if empty, zero, or upper
+                 *         triangular).
+                 */
                 virtual size_t lower_bandwidth() const override {
                     if (this->is_empty() || this->is_zero()) {
                         return 0;
@@ -867,6 +1271,18 @@ namespace NCPA {
                     return lbw;
                 }
 
+                /**
+                 * @brief Computes the matrix product \f$A \cdot \text{other}\f$.
+                 *
+                 * When `other` is a `block_matrix` with compatible inner block
+                 * dimensions, performs block-by-block multiplication and
+                 * returns a `block_matrix`; otherwise returns a `dense_matrix`.
+                 *
+                 * @param other Right-hand matrix operand.
+                 * @return Unique pointer to the product matrix.
+                 * @throws std::logic_error      If uninitialized.
+                 * @throws std::invalid_argument If `columns() != other.rows()`.
+                 */
                 virtual std::unique_ptr<abstract_matrix<ELEMENTTYPE>> multiply(
                     const abstract_matrix<ELEMENTTYPE>& other )
                     const override {
@@ -941,6 +1357,19 @@ namespace NCPA {
                     return product;
                 }
 
+                /**
+                 * @brief Resizes the matrix to `nrows x ncols` while keeping
+                 *        the current sub-block dimensions.
+                 * @param nrows New total row count (must be divisible by
+                 *              `rows_per_block()`, or 0 with `ncols == 0`).
+                 * @param ncols New total column count (must be divisible by
+                 *              `columns_per_block()`, or 0 with `nrows == 0`).
+                 * @return Reference to `*this`.
+                 * @throws std::logic_error If uninitialized or sub-block
+                 *                          dimensions are zero.
+                 * @throws std::range_error If `nrows` or `ncols` is not evenly
+                 *                          divisible by the sub-block size.
+                 */
                 virtual block_matrix<ELEMENTTYPE>& resize(
                     size_t nrows, size_t ncols ) override {
                     _check_initialized();
@@ -967,6 +1396,16 @@ namespace NCPA {
                                          _rows_per_block, _cols_per_block );
                 }
 
+                /**
+                 * @brief Resizes both the block grid and every sub-block,
+                 *        preserving overlapping blocks where possible.
+                 * @param rows_of_blocks New number of block rows.
+                 * @param cols_of_blocks New number of block columns.
+                 * @param rows_per_block New scalar rows per block.
+                 * @param cols_per_block New scalar columns per block.
+                 * @return Reference to `*this`.
+                 * @throws std::logic_error If uninitialized.
+                 */
                 virtual block_matrix<ELEMENTTYPE>& resize(
                     size_t rows_of_blocks, size_t cols_of_blocks,
                     size_t rows_per_block, size_t cols_per_block ) {
@@ -1007,6 +1446,13 @@ namespace NCPA {
                     return *this;
                 }
 
+                /**
+                 * @brief Computes the matrix-vector product \f$A v\f$.
+                 * @param v Right-hand vector of length `columns()`.
+                 * @return Unique pointer to a dense result vector of length
+                 *         `rows()`.
+                 * @throws std::invalid_argument If `v.size() != columns()`.
+                 */
                 virtual std::unique_ptr<abstract_vector<ELEMENTTYPE>>
                     right_multiply( const abstract_vector<ELEMENTTYPE>& v )
                         const override {
@@ -1048,6 +1494,14 @@ namespace NCPA {
                     return out;
                 }
 
+                /**
+                 * @brief Element-wise multiplies `*this` in place by `other`
+                 *        (Hadamard product).
+                 * @param other Matrix of matching dimensions.
+                 * @return Reference to `*this`.
+                 * @throws std::logic_error      If uninitialized.
+                 * @throws std::invalid_argument If dimensions do not match.
+                 */
                 virtual block_matrix<ELEMENTTYPE>& scale(
                     const abstract_matrix<ELEMENTTYPE>& other ) override {
                     _check_initialized();
@@ -1086,6 +1540,13 @@ namespace NCPA {
                     return *this;
                 }
 
+                /**
+                 * @brief Multiplies every element of every sub-block in place
+                 *        by scalar `val`.
+                 * @param val Scalar multiplier.
+                 * @return Reference to `*this`.
+                 * @throws std::logic_error If uninitialized.
+                 */
                 virtual block_matrix<ELEMENTTYPE>& scale(
                     ELEMENTTYPE val ) override {
                     _check_initialized();
@@ -1095,6 +1556,15 @@ namespace NCPA {
                     return *this;
                 }
 
+                /**
+                 * @brief Sets the scalar entry at global coordinates `(r, c)`.
+                 * @param r   Zero-based global row index.
+                 * @param c   Zero-based global column index.
+                 * @param val New scalar value.
+                 * @return Reference to `*this`.
+                 * @throws std::logic_error  If uninitialized.
+                 * @throws std::out_of_range If `(r, c)` is out of bounds.
+                 */
                 virtual block_matrix<ELEMENTTYPE>& set(
                     size_t r, size_t c, ELEMENTTYPE val ) override {
                     _check_initialized();
@@ -1104,6 +1574,12 @@ namespace NCPA {
                     return *this;
                 }
 
+                /**
+                 * @brief Sets every entry in every sub-block to `val`.
+                 * @param val Fill value.
+                 * @return Reference to `*this`.
+                 * @throws std::logic_error If uninitialized.
+                 */
                 virtual block_matrix<ELEMENTTYPE>& set(
                     ELEMENTTYPE val ) override {
                     _check_initialized();
@@ -1113,6 +1589,14 @@ namespace NCPA {
                     return *this;
                 }
 
+                /**
+                 * @brief Sets every entry in global column `col` to `val`.
+                 * @param col Zero-based global column index.
+                 * @param val Fill value.
+                 * @return Reference to `*this`.
+                 * @throws std::logic_error  If uninitialized.
+                 * @throws std::out_of_range If `col >= columns()`.
+                 */
                 virtual block_matrix<ELEMENTTYPE>& set_column(
                     size_t col, ELEMENTTYPE val ) override {
                     _check_initialized();
@@ -1128,6 +1612,16 @@ namespace NCPA {
                     return *this;
                 }
 
+                /**
+                 * @brief Sets selected row entries in global column `col`.
+                 * @param col     Zero-based global column index.
+                 * @param nvals   Number of `(index, value)` pairs.
+                 * @param indices Pointer to array of `nvals` row indices.
+                 * @param vals    Pointer to array of `nvals` values.
+                 * @return Reference to `*this`.
+                 * @throws std::logic_error  If uninitialized.
+                 * @throws std::out_of_range If any index is out of bounds.
+                 */
                 virtual block_matrix<ELEMENTTYPE>& set_column(
                     size_t col, size_t nvals, const size_t *indices,
                     const ELEMENTTYPE *vals ) override {
@@ -1138,6 +1632,14 @@ namespace NCPA {
                     return *this;
                 }
 
+                /**
+                 * @brief Sets every entry in global row `row` to `val`.
+                 * @param row Zero-based global row index.
+                 * @param val Fill value.
+                 * @return Reference to `*this`.
+                 * @throws std::logic_error  If uninitialized.
+                 * @throws std::out_of_range If `row >= rows()`.
+                 */
                 virtual block_matrix<ELEMENTTYPE>& set_row(
                     size_t row, ELEMENTTYPE val ) override {
                     _check_initialized();
@@ -1153,6 +1655,16 @@ namespace NCPA {
                     return *this;
                 }
 
+                /**
+                 * @brief Sets selected column entries in global row `row`.
+                 * @param row     Zero-based global row index.
+                 * @param nvals   Number of `(index, value)` pairs.
+                 * @param indices Pointer to array of `nvals` column indices.
+                 * @param vals    Pointer to array of `nvals` values.
+                 * @return Reference to `*this`.
+                 * @throws std::logic_error  If uninitialized.
+                 * @throws std::out_of_range If any index is out of bounds.
+                 */
                 virtual block_matrix<ELEMENTTYPE>& set_row(
                     size_t row, size_t nvals, const size_t *indices,
                     const ELEMENTTYPE *vals ) override {
@@ -1163,6 +1675,15 @@ namespace NCPA {
                     return *this;
                 }
 
+                /**
+                 * @brief Swaps two global columns `ind1` and `ind2` in place.
+                 * @param ind1 First zero-based global column index.
+                 * @param ind2 Second zero-based global column index.
+                 * @return Reference to `*this`.
+                 * @throws std::logic_error      If uninitialized.
+                 * @throws std::invalid_argument If either index is out of
+                 *                               bounds.
+                 */
                 virtual block_matrix<ELEMENTTYPE>& swap_columns(
                     size_t ind1, size_t ind2 ) override {
                     _check_initialized();
@@ -1176,6 +1697,15 @@ namespace NCPA {
                     return *this;
                 }
 
+                /**
+                 * @brief Swaps two global rows `ind1` and `ind2` in place.
+                 * @param ind1 First zero-based global row index.
+                 * @param ind2 Second zero-based global row index.
+                 * @return Reference to `*this`.
+                 * @throws std::logic_error      If uninitialized.
+                 * @throws std::invalid_argument If either index is out of
+                 *                               bounds.
+                 */
                 virtual block_matrix<ELEMENTTYPE>& swap_rows(
                     size_t ind1, size_t ind2 ) override {
                     _check_initialized();
@@ -1189,6 +1719,12 @@ namespace NCPA {
                     return *this;
                 }
 
+                /**
+                 * @brief Transposes the block grid and every sub-block in
+                 *        place.
+                 * @return Reference to `*this`.
+                 * @throws std::logic_error If uninitialized.
+                 */
                 virtual block_matrix<ELEMENTTYPE>& transpose() override {
                     _check_initialized();
                     block_matrix<ELEMENTTYPE> T( _blocktype );
@@ -1205,6 +1741,12 @@ namespace NCPA {
                     return *this;
                 }
 
+                /**
+                 * @brief Computes the global upper bandwidth (furthest
+                 *        non-zero superdiagonal distance).
+                 * @return Upper bandwidth (0 if empty, zero, or lower
+                 *         triangular).
+                 */
                 virtual size_t upper_bandwidth() const override {
                     if (this->is_empty() || this->is_zero()) {
                         return 0;
@@ -1233,6 +1775,15 @@ namespace NCPA {
                     return ubw;
                 }
 
+                /**
+                 * @brief Zeros out the single scalar entry at global
+                 *        coordinates `(r, c)`.
+                 * @param r Zero-based global row index.
+                 * @param c Zero-based global column index.
+                 * @return Reference to `*this`.
+                 * @throws std::logic_error  If uninitialized.
+                 * @throws std::out_of_range If `(r, c)` is out of bounds.
+                 */
                 virtual block_matrix<ELEMENTTYPE>& zero( size_t r,
                                                          size_t c ) override {
                     _check_initialized();
@@ -1242,6 +1793,12 @@ namespace NCPA {
                     return *this;
                 }
 
+                /**
+                 * @brief Zeros out all entries in every sub-block while
+                 *        preserving the block layout.
+                 * @return Reference to `*this`.
+                 * @throws std::logic_error If uninitialized.
+                 */
                 virtual block_matrix<ELEMENTTYPE>& zero() override {
                     _check_initialized();
                     for (auto& blk : _elements) {

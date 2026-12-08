@@ -40,8 +40,28 @@ claus@olemiss.edu
 */
 
 /**
- * @file BicubicSpline2D.hpp
+ * @file NCPA/interpolation/lanl/BicubicSpline2D.hpp
+ * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
+ * @date December 4, 2026
+ * @version 1.0.0
  * @brief 2-D bicubic spline engine (LANL InfraGA algorithm).
+ *
+ * Defines `NCPA::interpolation::LANL::BicubicSpline2D<FloatType>`, performing
+ * local C1-continuous bicubic Hermite interpolation on uniform or non-uniform
+ * 2-D rectilinear grids with support for first and second partial derivatives.
+ *
+ * @code{.cpp}
+ * #include "NCPA/interpolation.hpp"
+ *
+ * #if NCPA_ENABLE_LANL
+ * using namespace NCPA::interpolation;
+ * Interpolator<double> interp( interpolator_type_t::LANL_BICUBIC_2D );
+ * interp.fill( x_axis, y_axis, f_grid_2d );
+ * interp.ready();
+ * double val   = interp.eval_f( 1.2, 2.3 );
+ * double d2fxy = interp.eval_ddf( 1.2, 2.3, 0, 1 );
+ * #endif
+ * @endcode
  */
 #pragma once
 
@@ -71,6 +91,18 @@ namespace NCPA {
     namespace interpolation {
         namespace LANL {
 
+            /**
+             * @brief 2-D local bicubic Hermite interpolation engine adapted
+             *        from LANL InfraGA.
+             *
+             * Evaluates cell-local bicubic polynomials using finite-difference
+             * corner derivatives scaled to actual grid spacing and the 16x16
+             * bicubic Hermite conversion matrix. Supports function values plus
+             * first and second partial derivatives; third derivatives throw
+             * `UnsupportedDerivative`.
+             *
+             * @tparam FloatType Floating-point scalar type.
+             */
             template<typename FloatType>
             class BicubicSpline2D
                 : public NCPA::Cloneable<BicubicSpline2D<FloatType>,
@@ -83,17 +115,32 @@ namespace NCPA {
                 public:
                     using clone_t::init;
 
+                    /** @brief Default constructor. */
                     BicubicSpline2D() = default;
 
+                    /** @brief Default virtual destructor. */
                     ~BicubicSpline2D() override = default;
 
+                    /**
+                     * @brief Copy constructor.
+                     * @param other Spline to copy.
+                     */
                     BicubicSpline2D( const BicubicSpline2D<FloatType>& other )
                         = default;
 
+                    /**
+                     * @brief Move constructor.
+                     * @param source Spline to move from.
+                     */
                     BicubicSpline2D(
                         BicubicSpline2D<FloatType>&& source ) noexcept
                         = default;
 
+                    /**
+                     * @brief Swap two `BicubicSpline2D` instances.
+                     * @param a First spline.
+                     * @param b Second spline.
+                     */
                     friend void swap(
                         BicubicSpline2D<FloatType>& a,
                         BicubicSpline2D<FloatType>& b ) noexcept {
@@ -109,12 +156,22 @@ namespace NCPA {
                         swap( a._coeffs_valid, b._coeffs_valid );
                     }
 
+                    /**
+                     * @brief Copy-and-swap assignment operator.
+                     * @param other Spline to assign from.
+                     * @return Reference to `*this`.
+                     */
                     BicubicSpline2D<FloatType>& operator=(
                         BicubicSpline2D<FloatType> other ) {
                         swap( *this, other );
                         return *this;
                     }
 
+                    /**
+                     * @brief Allocate 2-D grid and derivative buffer storage.
+                     * @param dims Two-element vector `{nx, ny}`.
+                     * @throws DimensionsDoNotMatch if `dims.size() != 2`.
+                     */
                     void init( std::vector<size_t> dims ) override {
                         this->_check_dimensions( dims );
                         size_t nx = dims.at( 0 );
@@ -130,10 +187,15 @@ namespace NCPA {
                         }
                     }
 
+                    /**
+                     * @brief Return `interpolator_type_t::LANL_BICUBIC_2D`.
+                     * @return `interpolator_type_t::LANL_BICUBIC_2D`.
+                     */
                     interpolator_type_t interptype() const override {
                         return interpolator_type_t::LANL_BICUBIC_2D;
                     }
 
+                    /** @brief Clear grid storage, cached cell coefficients, and accelerators. */
                     void clear() override {
                         clone_t::clear();
                         _dfdx_vals.clear();
@@ -150,6 +212,12 @@ namespace NCPA {
                         }
                     }
 
+                    /**
+                     * @brief Validate grid dimensions and compute initial cell
+                     *        bicubic polynomial coefficients.
+                     * @throws InterpolatorNotReady if either axis contains
+                     *         fewer than 2 points.
+                     */
                     void ready() override {
                         if (this->axes( 0 ).size() < 2
                             || this->axes( 1 ).size() < 2) {

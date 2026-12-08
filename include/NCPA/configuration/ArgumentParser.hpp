@@ -1,3 +1,48 @@
+/**
+ * @file NCPA/configuration/ArgumentParser.hpp
+ * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
+ * @date December 4, 2026
+ * @version 1.0.0
+ * @brief Command-line tokenizer and parser (`CommandLineParser`) with unit
+ *        suffix recognition, mode enforcement, and `Configuration` application.
+ *
+ * Defines `NCPA::config::ArgumentParseResult` and
+ * `NCPA::config::CommandLineParser`. Supports long (`--opt`, `--opt=val`) and
+ * short (`-o`, `-o=val`) options, `--` end-of-options markers, negative numeric
+ * values, spaced or tag-suffixed units (e.g., `--altitude 120 km` or
+ * `--altitude_km 120`), built-in `-h` / `--help` / `--usage` detection,
+ * organizational groups, and flag-gated operation mode validation.
+ *
+ * @code{.cpp}
+ * #include "NCPA/configuration.hpp"
+ * #include <iostream>
+ *
+ * using namespace NCPA::config;
+ *
+ * Configuration cfg;
+ * cfg.set( "altitude", 1.0, NCPA::units::KILOMETERS );
+ *
+ * ArgumentSet args = ArgumentSet::from_configuration( cfg );
+ * args.add_help_flag();
+ *
+ * // Organize general options and define an operation mode:
+ * auto general = args.group( "General Options" );
+ * general.add( "altitude" );
+ *
+ * auto sweep = args.group( "Modes" ).add_mode( "sweep", "Frequency sweep mode." );
+ * sweep.add_required<double>( "min_freq", "Minimum frequency (Hz)" );
+ * sweep.add_required<double>( "max_freq", "Maximum frequency (Hz)" );
+ *
+ * CommandLineParser parser(
+ *     { "--altitude_km", "2.5", "--sweep", "--min_freq", "0.1", "--max_freq", "10.0" } );
+ * ArgumentParseResult res = parser.parse_and_apply( args, cfg );
+ * if (res.help_requested()) {
+ *     std::cout << format_help_text( args );
+ * } else if (!res.ok()) {
+ *     std::cerr << res.summary( "\n" ) << '\n';
+ * }
+ * @endcode
+ */
 #pragma once
 
 #include "NCPA/configuration/Argument.hpp"
@@ -15,24 +60,44 @@
 namespace NCPA {
     namespace config {
 
+        /**
+         * @brief Result object returned by `CommandLineParser::parse()` and `parse_and_apply()`.
+         */
         struct ArgumentParseResult {
-            parse_result_t status = parse_result_t::SUCCESS;
-            std::vector<std::string> messages;
-            std::vector<std::string> positional_args;
-            std::vector<std::string> parsed_order;
+            parse_result_t status = parse_result_t::SUCCESS; ///< Overall parsing/validation status code.
+            std::vector<std::string> messages;               ///< Error or validation failure messages, if any.
+            std::vector<std::string> positional_args;        ///< Unflagged positional tokens (including tokens after `--`).
+            std::vector<std::string> parsed_order;           ///< Canonical argument tags in the order they appeared on the command line.
 
+            /**
+             * @brief Evaluates to `true` when `status == parse_result_t::SUCCESS`.
+             * @return `true` if parsing succeeded.
+             */
             explicit operator bool() const noexcept {
                 return status == parse_result_t::SUCCESS;
             }
 
+            /**
+             * @brief Checks whether parsing (and validation, if run) succeeded.
+             * @return `true` if `status == parse_result_t::SUCCESS`.
+             */
             bool ok() const noexcept {
                 return status == parse_result_t::SUCCESS;
             }
 
+            /**
+             * @brief Checks whether a help flag (`-h`, `--help`, or `--usage`) was requested.
+             * @return `true` if `status == parse_result_t::HELP_REQUESTED`.
+             */
             bool help_requested() const noexcept {
                 return status == parse_result_t::HELP_REQUESTED;
             }
 
+            /**
+             * @brief Joins all diagnostic messages into a single delimited string.
+             * @param sep Separator inserted between consecutive messages.
+             * @return Concatenated summary string, or an empty string if no messages exist.
+             */
             std::string summary( std::string_view sep = "; " ) const {
                 if (messages.empty()) {
                     return "";
@@ -48,26 +113,60 @@ namespace NCPA {
             }
         };
 
+        /**
+         * @brief Parses command-line argument vectors into an `ArgumentSet` and applies them to a `Configuration`.
+         *
+         * Handles `--long`, `--long=value`, `-s`, `-s=value`, `--` positional
+         * delimiters, trailing unit tokens (`--alt 120 km`), tag-embedded unit
+         * suffixes (`--alt_km 120`), operation mode scoping/requirements, and
+         * ordered application of parsed values and custom callbacks.
+         */
         class CommandLineParser {
             public:
+                /** @brief Default-constructs a parser with an empty token list. */
                 CommandLineParser() = default;
 
+                /**
+                 * @brief Constructs a parser from a pre-tokenized vector of CLI arguments.
+                 * @param tokens Command-line tokens (excluding the program name `argv[0]`).
+                 */
                 explicit CommandLineParser( std::vector<std::string> tokens ) :
                     _tokens { std::move( tokens ) } {}
 
+                /**
+                 * @brief Constructs a parser from `main()`-style `argc` and `const char *const *argv`.
+                 * @param argc Argument count (including `argv[0]`).
+                 * @param argv Argument vector (`argv[1..argc-1]` are loaded).
+                 */
                 CommandLineParser( int argc, const char *const *argv ) {
                     load( argc, argv );
                 }
 
+                /**
+                 * @brief Constructs a parser from `main()`-style `argc` and `char **argv`.
+                 * @param argc Argument count (including `argv[0]`).
+                 * @param argv Argument vector (`argv[1..argc-1]` are loaded).
+                 */
                 CommandLineParser( int argc, char **argv ) {
                     load( argc, argv );
                 }
 
+                /**
+                 * @brief Replaces the stored CLI token list.
+                 * @param tokens New token vector (excluding program name).
+                 * @return Reference to `*this` for method chaining.
+                 */
                 CommandLineParser& load( std::vector<std::string> tokens ) {
                     _tokens = std::move( tokens );
                     return *this;
                 }
 
+                /**
+                 * @brief Loads tokens from `argc` and `const char *const *argv`, skipping `argv[0]`.
+                 * @param argc Argument count.
+                 * @param argv Argument vector.
+                 * @return Reference to `*this` for method chaining.
+                 */
                 CommandLineParser& load( int argc, const char *const *argv ) {
                     _tokens.clear();
                     if (argc > 1 && argv != nullptr) {
@@ -81,16 +180,31 @@ namespace NCPA {
                     return *this;
                 }
 
+                /**
+                 * @brief Loads tokens from `argc` and `char **argv`, skipping `argv[0]`.
+                 * @param argc Argument count.
+                 * @param argv Argument vector.
+                 * @return Reference to `*this` for method chaining.
+                 */
                 CommandLineParser& load( int argc, char **argv ) {
                     return load(
                         argc,
                         const_cast<const char *const *>( argv ) );
                 }
 
+                /**
+                 * @brief Returns the currently loaded CLI tokens.
+                 * @return Const reference to the token vector.
+                 */
                 const std::vector<std::string>& tokens() const noexcept {
                     return _tokens;
                 }
 
+                /**
+                 * @brief Parses the loaded tokens into `argset` and enforces mode and required-argument rules.
+                 * @param argset Argument definitions populated with parsed values.
+                 * @return `ArgumentParseResult` detailing status, messages, positional tokens, and parse order.
+                 */
                 ArgumentParseResult parse( ArgumentSet& argset ) const {
                     ArgumentParseResult result;
 
@@ -231,8 +345,13 @@ namespace NCPA {
                     return result;
                 }
 
-                // Parse CLI tokens, apply to Configuration in CLI order, and
-                // validate
+                /**
+                 * @brief Parses CLI tokens, applies parsed arguments to `cfg` in CLI order, and optionally validates `cfg`.
+                 * @param argset Argument definitions to parse into.
+                 * @param cfg Target `Configuration` updated with parsed values and custom callbacks.
+                 * @param run_validation If `true`, validates `cfg` after applying parsed arguments.
+                 * @return `ArgumentParseResult` reflecting parsing, application, and validation status.
+                 */
                 ArgumentParseResult parse_and_apply(
                     ArgumentSet& argset, Configuration& cfg,
                     bool run_validation = true ) const {
@@ -264,6 +383,14 @@ namespace NCPA {
                     return res;
                 }
 
+                /**
+                 * @brief Convenience overload applying parsed arguments directly to a `Configurable<Derived>` object.
+                 * @tparam Derived Concrete derived class inheriting from `Configurable<Derived>`.
+                 * @param argset Argument definitions to parse into.
+                 * @param obj Target configurable object whose `config()` is updated and validated.
+                 * @param run_validation If `true`, validates `obj.config()` after applying parsed arguments.
+                 * @return `ArgumentParseResult` reflecting parsing, application, and validation status.
+                 */
                 template<typename Derived>
                 ArgumentParseResult parse_and_apply(
                     ArgumentSet& argset, Configurable<Derived>& obj,

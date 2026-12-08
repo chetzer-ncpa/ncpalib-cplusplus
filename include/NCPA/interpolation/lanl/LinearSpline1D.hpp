@@ -40,8 +40,30 @@ claus@olemiss.edu
 */
 
 /**
- * @file LinearSpline1D.hpp
+ * @file NCPA/interpolation/lanl/LinearSpline1D.hpp
+ * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
+ * @date December 4, 2026
+ * @version 1.0.0
  * @brief 1-D piecewise linear spline engine (LANL InfraGA algorithm).
+ *
+ * Defines `NCPA::interpolation::LANL::LinearSpline1D<FloatType>`, performing
+ * piecewise linear interpolation in 1-D with constant per-interval first
+ * derivatives and zero higher-order derivatives.
+ *
+ * @code{.cpp}
+ * #include "NCPA/interpolation.hpp"
+ * #include <vector>
+ *
+ * #if NCPA_ENABLE_LANL
+ * using namespace NCPA::interpolation;
+ * Interpolator<double> interp( interpolator_type_t::LANL_LINEAR );
+ * interp.fill( std::vector<double>{ 0.0, 1.0, 2.0 },
+ *              std::vector<double>{ 0.0, 3.0, 6.0 } );
+ * interp.ready();
+ * double val   = interp.eval_f( 0.5 );  // 1.5
+ * double slope = interp.eval_df( 0.5 ); // 3.0
+ * #endif
+ * @endcode
  */
 #pragma once
 
@@ -63,6 +85,16 @@ claus@olemiss.edu
 namespace NCPA {
     namespace interpolation {
         namespace LANL {
+            /**
+             * @brief 1-D piecewise linear interpolation engine adapted from
+             *        LANL InfraGA.
+             *
+             * Computes per-interval secant slopes in `ready()`, evaluates
+             * linear interpolation in `eval_f()`, piecewise-constant slopes in
+             * `eval_df()`, and `0` for second and third derivatives.
+             *
+             * @tparam FloatType Floating-point scalar type.
+             */
             template<typename FloatType>
             class LinearSpline1D
                 : public NCPA::Cloneable<LinearSpline1D<FloatType>,
@@ -74,16 +106,31 @@ namespace NCPA {
                 public:
                     using parent_t::init;
 
+                    /** @brief Default constructor. */
                     LinearSpline1D() = default;
+                    /** @brief Default virtual destructor. */
                     ~LinearSpline1D() override = default;
 
+                    /**
+                     * @brief Copy constructor.
+                     * @param other Spline to copy.
+                     */
                     LinearSpline1D(
                         const LinearSpline1D<FloatType>& other ) = default;
 
+                    /**
+                     * @brief Move constructor.
+                     * @param source Spline to move from.
+                     */
                     LinearSpline1D(
                         LinearSpline1D<FloatType>&& source ) noexcept
                         = default;
 
+                    /**
+                     * @brief Swap two `LinearSpline1D` instances.
+                     * @param a First spline.
+                     * @param b Second spline.
+                     */
                     friend void swap(
                         LinearSpline1D<FloatType>& a,
                         LinearSpline1D<FloatType>& b ) noexcept {
@@ -92,12 +139,23 @@ namespace NCPA {
                               static_cast<LANLSpline1D<FloatType>&>( b ) );
                     }
 
+                    /**
+                     * @brief Copy-and-swap assignment operator.
+                     * @param other Spline to assign from.
+                     * @return Reference to `*this`.
+                     */
                     LinearSpline1D<FloatType>& operator=(
                         LinearSpline1D<FloatType> other ) {
                         swap( *this, other );
                         return *this;
                     }
 
+                    /**
+                     * @brief Compute piecewise linear slopes for all grid
+                     *        intervals.
+                     * @throws InterpolatorNotReady if fewer than 2 grid points
+                     *         have been populated.
+                     */
                     void ready() override {
                         if (this->_get_length() < 2) {
                             throw InterpolatorNotReady(
@@ -115,6 +173,10 @@ namespace NCPA {
                         this->_ready = true;
                     }
 
+                    /**
+                     * @brief Return `interpolator_type_t::LANL_LINEAR`.
+                     * @return `interpolator_type_t::LANL_LINEAR`.
+                     */
                     interpolator_type_t interptype() const override {
                         return interpolator_type_t::LANL_LINEAR;
                     }

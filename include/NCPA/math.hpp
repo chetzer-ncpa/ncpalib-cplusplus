@@ -1,3 +1,30 @@
+/**
+ * @file NCPA/math.hpp
+ * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
+ * @date December 4, 2026
+ * @version 1.0.0
+ * @brief General-purpose mathematical utilities, grid/search helpers, and complex polynomial root finding.
+ *
+ * Provides numeric comparison helpers (@ref NCPA::math::equals, @ref NCPA::math::within),
+ * coordinate and angle conversions, complex-number parsing and real/complex array
+ * conversions, waveform generators, uniform random number helpers, polynomial evaluation,
+ * linear/logarithmic spacing, trapezoidal integration, grid search utilities, and the
+ * @ref NCPA::math::ComplexRootFinder class.
+ *
+ * @code{.cpp}
+ * #include "NCPA/math.hpp"
+ * #include <complex>
+ * #include <vector>
+ *
+ * auto x = NCPA::math::linspace( 0.0, 1.0, 101 );
+ * auto y = NCPA::math::sinewave( 101, 5.0, 100.0 );
+ * double area = NCPA::math::trapz( x.size(), x.data(), y.data() );
+ *
+ * NCPA::math::ComplexRootFinder finder;
+ * // Roots of z^2 + 1 = 0
+ * auto roots = finder.find( std::vector<double> { 1.0, 0.0, 1.0 } );
+ * @endcode
+ */
 #pragma once
 
 #include "NCPA/arrays.hpp"
@@ -25,6 +52,10 @@
 #include <vector>
 
 namespace NCPA {
+    /**
+     * @namespace NCPA::math
+     * @brief General mathematical utilities, numeric comparisons, sequence generators, and root finding.
+     */
     namespace math {
 
         using NCPA::constants::i_v;
@@ -37,8 +68,22 @@ namespace NCPA {
         [[deprecated( "Use NCPA::constants::pi_v<double>" )]]
         inline constexpr double PI = pi_v<double>;
 
-        enum class axis_t { X, Y, Z, R, THETA, PHI };
+        /**
+         * @brief Coordinate axis identifier for Cartesian and spherical/cylindrical systems.
+         */
+        enum class axis_t {
+            X,      ///< Cartesian X axis.
+            Y,      ///< Cartesian Y axis.
+            Z,      ///< Cartesian or cylindrical Z axis.
+            R,      ///< Radial R coordinate.
+            THETA,  ///< Polar/azimuthal angle theta.
+            PHI     ///< Azimuthal/elevation angle phi.
+        };
 
+        /**
+         * @brief Returns the static lookup map from lowercase axis name strings to @ref axis_t values.
+         * @return Const reference to the axis name map.
+         */
         inline const std::unordered_map<std::string, axis_t>& _axis_map() {
             static const std::unordered_map<std::string, axis_t> map {
                 {     "x",     axis_t::X },
@@ -150,6 +195,19 @@ namespace NCPA {
             }
         }  // namespace details
 
+        /**
+         * @brief Parses a complex number from the prefix of a mutable string, consuming the parsed characters.
+         *
+         * Supports @c (real,imag), single real or imaginary terms (e.g., @c "3.5", @c "-2i", @c "j4"),
+         * and two-term expressions (e.g., @c "1.5-2.4i", @c "3j+1"). Any parsed characters are
+         * erased from the front of @p input.
+         *
+         * @tparam T Floating-point scalar type for the real and imaginary components.
+         * @param input Mutable input string from which the complex number is parsed and consumed.
+         * @return Parsed @c std::complex<T> value.
+         * @throws std::invalid_argument if the string cannot be parsed as a valid complex number.
+         * @throws std::out_of_range if a numeric component overflows @c double.
+         */
         template<typename T>
         std::complex<T> parse_complex( std::string& input ) {
             std::string_view sv( input );
@@ -231,12 +289,26 @@ namespace NCPA {
             return { static_cast<T>(real), static_cast<T>(imag) };
         }
 
+        /**
+         * @brief Parses a complex number from a const string without modifying the caller's string.
+         * @tparam T Floating-point scalar type for the real and imaginary components.
+         * @param input Input string representing a complex number.
+         * @return Parsed @c std::complex<T> value.
+         * @throws std::invalid_argument if the string cannot be parsed as a valid complex number.
+         * @throws std::out_of_range if a numeric component overflows @c double.
+         */
         template<typename T>
         std::complex<T> parse_complex( const std::string& input ) {
             std::string in = input;
             return parse_complex<T>( in );
         }
 
+        /**
+         * @brief Converts a case-insensitive axis name string to its corresponding @ref axis_t enumerator.
+         * @param ax Axis name string (e.g., @c "x", @c "Y", @c "theta", @c "PHI").
+         * @return Corresponding @ref axis_t enumerator.
+         * @throws std::out_of_range if @p ax is not a recognized axis name.
+         */
         inline axis_t axis( std::string_view ax ) {
             std::string a( ax.size(), '\0' );
 
@@ -247,6 +319,18 @@ namespace NCPA {
             return _axis_map().at( a );
         }
 
+        /**
+         * @brief Generates a discrete sine wave.
+         *
+         * Computes \f$y[i] = A \sin(2 \pi f i / f_s + \phi)\f$ for \f$i = 0, \dots, N-1\f$.
+         *
+         * @param N Number of samples to generate.
+         * @param freq Signal frequency in Hz.
+         * @param samprate Sampling rate in Hz.
+         * @param amplitude Peak amplitude (defaults to 1.0).
+         * @param phase Initial phase offset in radians (defaults to 0.0).
+         * @return Vector of @p N sine wave samples.
+         */
         inline std::vector<double> sinewave( size_t N, double freq,
                                              double samprate,
                                              double amplitude = 1.0,
@@ -261,6 +345,18 @@ namespace NCPA {
             return wave;
         }
 
+        /**
+         * @brief Generates a discrete cosine wave.
+         *
+         * Computes \f$y[i] = A \cos(2 \pi f i / f_s + \phi)\f$ for \f$i = 0, \dots, N-1\f$.
+         *
+         * @param N Number of samples to generate.
+         * @param freq Signal frequency in Hz.
+         * @param samprate Sampling rate in Hz.
+         * @param amplitude Peak amplitude (defaults to 1.0).
+         * @param phase Initial phase offset in radians (defaults to 0.0).
+         * @return Vector of @p N cosine wave samples.
+         */
         inline std::vector<double> cosinewave( size_t N, double freq,
                                                double samprate,
                                                double amplitude = 1.0,
@@ -275,6 +371,12 @@ namespace NCPA {
             return wave;
         }
 
+        /**
+         * @brief Estimates the number of fractional decimal places in a floating-point value.
+         * @param d Input floating-point value.
+         * @param maxplaces Maximum number of decimal places to test (defaults to 12).
+         * @return Number of decimal places in [0, @p maxplaces], or 0 if @p d is non-finite or @p maxplaces <= 0.
+         */
         inline int decimal_places( double d, int maxplaces = 12 ) {
             if (maxplaces <= 0 || !std::isfinite( d )) {
                 return 0;
@@ -289,6 +391,12 @@ namespace NCPA {
             return power - 1;
         }
 
+        /**
+         * @brief Estimates the number of significant figures in a floating-point value.
+         * @param d Input floating-point value.
+         * @param maxfigs Maximum number of significant figures to test (defaults to 12).
+         * @return Estimated significant figure count, or 0 if @p d is zero, non-finite, or @p maxfigs <= 0.
+         */
         inline int sigfigs( double d, int maxfigs = 12 ) {
             if (d == 0.0 || !std::isfinite( d ) || maxfigs <= 0) {
                 return 0;
@@ -299,6 +407,19 @@ namespace NCPA {
                 maxfigs );
         }
 
+        /**
+         * @brief Compares two arithmetic or complex values for equality within @p n ULPs.
+         *
+         * Uses exact equality for exact (integral) types, component-wise ULP comparison
+         * for @c std::complex types, and scaled machine-epsilon comparison for
+         * floating-point types.
+         *
+         * @tparam T Arithmetic or @c std::complex numeric type.
+         * @param x First value to compare.
+         * @param y Second value to compare.
+         * @param n Number of units in the last place (ULPs) of tolerance (defaults to 1).
+         * @return @c true if @p x and @p y are equal within @p n ULPs, @c false otherwise.
+         */
         template<typename T,
                  typename = std::enable_if_t<std::is_arithmetic_v<T>
                                              || NCPA::types::is_complex_v<T>>>
@@ -323,18 +444,37 @@ namespace NCPA {
             }
         }
 
+        /**
+         * @brief Checks whether an integral value is even.
+         * @tparam T Integral type.
+         * @param x Integer value to test.
+         * @return @c true if @p x is even, @c false otherwise.
+         */
         template<typename T,
                  typename = std::enable_if_t<std::is_integral_v<T>>>
         constexpr bool is_even( T x ) noexcept {
             return ( ( x & 1 ) == 0 );
         }
 
+        /**
+         * @brief Checks whether an integral value is odd.
+         * @tparam T Integral type.
+         * @param x Integer value to test.
+         * @return @c true if @p x is odd, @c false otherwise.
+         */
         template<typename T,
                  typename = std::enable_if_t<std::is_integral_v<T>>>
         constexpr bool is_odd( T x ) noexcept {
             return !is_even( x );
         }
 
+        /**
+         * @brief Checks whether integer @p x is evenly divisible by integer @p y.
+         * @tparam T Integral type.
+         * @param x Dividend.
+         * @param y Non-zero divisor.
+         * @return @c true if @c x % y == 0, @c false otherwise.
+         */
         template<typename T,
                  typename = std::enable_if_t<std::is_integral_v<T>>>
         constexpr bool is_divisible( T x, T y ) noexcept {
@@ -342,10 +482,10 @@ namespace NCPA {
         }
 
         /**
-         * Returns -1, 0, or 1 depending on the sign of the argument.
          * @brief Returns -1, 0, or 1 depending on the sign of the argument.
-         * @param n The value to test for sign
-         * @returns -1 if n<0, 1 if n>0, 0 otherwise
+         * @tparam T Ordered numeric type.
+         * @param n The value to test for sign.
+         * @return -1 if @p n < 0, 1 if @p n > 0, and 0 otherwise.
          */
         template<typename T>
         constexpr int sign( T n ) noexcept {
@@ -359,14 +499,29 @@ namespace NCPA {
         }
 
         /**
-         * Computes the simple square with a multiply instead of an
-         * exponentiation.
+         * @brief Computes the square of a value using multiplication instead of exponentiation.
+         * @tparam T Multiplicable numeric type.
+         * @param n Value to square.
+         * @return @c n * n.
          */
         template<typename T>
         constexpr T square( T n ) noexcept {
             return n * n;
         }
 
+        /**
+         * @brief Checks whether two floating-point or complex values are within an absolute tolerance.
+         *
+         * For complex values, both real and imaginary differences must independently
+         * be less than or equal to @c |tol|.
+         *
+         * @tparam T Floating-point or @c std::complex value type.
+         * @tparam U Arithmetic tolerance type.
+         * @param val1 First value to compare.
+         * @param val2 Second value to compare.
+         * @param tol Absolute tolerance (its magnitude is used if signed).
+         * @return @c true if @p val1 and @p val2 are within @p tol, @c false otherwise.
+         */
         template<typename T, typename U>
         bool within( const T& val1, const T& val2, const U& tol ) {
             const auto tol_abs = [ & ]() {
@@ -389,8 +544,18 @@ namespace NCPA {
         }
 
         /**
-         * Finds and returns the indices of the array elements before and after
-         * the supplied value.
+         * @brief Finds the bracketing indices in a sorted array for a target value.
+         *
+         * Locates adjacent indices @p bottom and @p top in the ascending array @p z
+         * such that @c z[bottom] <= val <= z[top] when @p val lies within the array bounds.
+         *
+         * @tparam T Ordered element type.
+         * @param z Pointer to a sorted (ascending) array of values.
+         * @param NZ Number of elements in @p z.
+         * @param val Target value to bracket.
+         * @param bottom Output lower bracketing index (0 if below range, @p NZ if above range).
+         * @param top Output upper bracketing index (0 if below range, @p NZ if above range).
+         * @return @c true if @p val falls within @c [z[0], z[NZ-1]], @c false otherwise.
          */
         template<typename T>
         bool find_interval_inclusive( const T *z, size_t NZ, T val,
@@ -427,6 +592,15 @@ namespace NCPA {
             }
         }
 
+        /**
+         * @brief Finds the bracketing indices in a sorted vector for a target value.
+         * @tparam T Ordered element type.
+         * @param z Sorted (ascending) vector of values.
+         * @param val Target value to bracket.
+         * @param bottom Output lower bracketing index.
+         * @param top Output upper bracketing index.
+         * @return @c true if @p val falls within the vector bounds, @c false otherwise.
+         */
         template<typename T>
         bool find_interval_inclusive( const std::vector<T>& z, T val,
                                       size_t& bottom, size_t& top ) {
@@ -435,14 +609,17 @@ namespace NCPA {
         }
 
         /**
-        Finds and returns the index of the array element that is closest
-        in value to a supplied reference value.  Minimizes abs( z - zref ).
-        @brief Finds the index of the closest array element to a value.
-        @param z The array to check.
-        @param NZ The size of the array.
-        @param zs The reference value.
-        @returns The index of the array element closest to the reference value.
-        */
+         * @brief Finds the index of the closest array element to a reference value.
+         *
+         * Minimizes @c |z[i] - zs| via linear scan; works on unsorted arrays.
+         *
+         * @tparam T Numeric element type.
+         * @param z Pointer to the array to search.
+         * @param NZ Number of elements in the array.
+         * @param zs Reference value to match.
+         * @return Index of the array element closest to @p zs.
+         * @throws std::invalid_argument if @p NZ is 0.
+         */
         template<typename T>
         size_t find_closest_index( const T *z, size_t NZ, T zs ) {
             if (NZ == 0) {
@@ -473,6 +650,20 @@ namespace NCPA {
             return tmpind;
         }
 
+        /**
+         * @brief Finds the zero-based index of the element closest to @p target in a sorted iterator range.
+         *
+         * Uses binary search (@c std::lower_bound), requiring the range @c [ibegin, iend)
+         * to be sorted in ascending order.
+         *
+         * @tparam IteratorType Bidirectional or random-access iterator type.
+         * @tparam T Target value type.
+         * @param ibegin Iterator to the start of the sorted range.
+         * @param iend Iterator past the end of the sorted range.
+         * @param target Reference value to match.
+         * @return Zero-based offset from @p ibegin of the closest element.
+         * @throws std::invalid_argument if @p ibegin == @p iend.
+         */
         template<typename IteratorType, typename T>
         size_t find_closest_index( IteratorType ibegin, IteratorType iend,
                                    const T& target ) {
@@ -497,27 +688,29 @@ namespace NCPA {
         }
 
         /**
-        Finds and returns the index of the vector element that is closest
-        in value to a supplied reference value.  Minimizes abs( z - zref ).
-        @brief Finds the index of the closest vector element to a value.
-        @param z The vector to check.
-        @param zs The reference value.
-        @returns The index of the vector element closest to the reference
-        value.
-        */
+         * @brief Finds the index of the closest vector element to a reference value.
+         *
+         * Minimizes @c |z[i] - zs| via linear scan; works on unsorted vectors.
+         *
+         * @tparam T Numeric element type.
+         * @param z Vector to search.
+         * @param zs Reference value to match.
+         * @return Index of the vector element closest to @p zs.
+         * @throws std::invalid_argument if @p z is empty.
+         */
         template<typename T>
         size_t find_closest_index( const std::vector<T>& z, T zs ) {
             return find_closest_index( z.data(), z.size(), zs );
         }
 
         /**
-        @brief Converts from Cartesian to polar coordinates.
-        @param x The x Cartesian input coordinate.
-        @param y The y Cartesian input coordinate.
-        @param r The r polar output coordinate.
-        @param theta_rad The theta output polar coordinate, in radians.  Will
-        return 0.0 if x==0 and y==0
-        */
+         * @brief Converts from Cartesian to polar coordinates.
+         * @tparam T Floating-point coordinate type.
+         * @param x Cartesian x input coordinate.
+         * @param y Cartesian y input coordinate.
+         * @param r Output polar radial coordinate.
+         * @param theta_rad Output polar angle in radians (set to 0 when @p x == 0 and @p y == 0).
+         */
         template<typename T>
         void cart2pol( T x, T y, T& r, T& theta_rad ) {
             r = std::sqrt( x * x + y * y );
@@ -529,12 +722,13 @@ namespace NCPA {
         }
 
         /**
-        @brief Converts from polar to Cartesian coordinates.
-        @param r The r polar input coordinate.
-        @param theta_rad The theta input polar coordinate, in radians.
-        @param x The x Cartesian output coordinate.
-        @param y The y Cartesian output coordinate.
-        */
+         * @brief Converts from polar to Cartesian coordinates.
+         * @tparam T Floating-point coordinate type.
+         * @param r Polar radial input coordinate.
+         * @param theta_rad Polar angle input coordinate in radians.
+         * @param x Output Cartesian x coordinate.
+         * @param y Output Cartesian y coordinate.
+         */
         template<typename T>
         void pol2cart( T r, T theta_rad, T& x, T& y ) {
             x = r * std::cos( theta_rad );
@@ -542,20 +736,22 @@ namespace NCPA {
         }
 
         /**
-        @brief Converts from degrees to radians.
-        @param deg_in The input value in degrees.
-        @returns The output value in radians.
-        */
+         * @brief Converts an angle from degrees to radians.
+         * @tparam T Floating-point angle type.
+         * @param deg_in Input angle in degrees.
+         * @return Equivalent angle in radians.
+         */
         template<typename T>
         constexpr T deg2rad( T deg_in ) noexcept {
             return deg_in * pi_v<T> / T { 180 };
         }
 
         /**
-        @brief Converts from radians to degrees.
-        @param rad_in The input value in radians.
-        @returns The output value in degrees.
-        */
+         * @brief Converts an angle from radians to degrees.
+         * @tparam T Floating-point angle type.
+         * @param rad_in Input angle in radians.
+         * @return Equivalent angle in degrees.
+         */
         template<typename T>
         constexpr T rad2deg( T rad_in ) noexcept {
             return rad_in * T { 180 } / pi_v<T>;
@@ -598,31 +794,34 @@ namespace NCPA {
         }
 
         /**
-        @brief Returns the maximum value from a container.
-        @param vals The container holding the values to check.
-        @returns The maximum value found in the container.
-        */
+         * @brief Returns the maximum value from a container.
+         * @tparam T Iterable container type with ordered elements.
+         * @param vals Container holding the values to check.
+         * @return Maximum value found in @p vals.
+         */
         template<typename T>
         auto max( const T& vals ) {
             return *std::max_element( vals.begin(), vals.end() );
         }
 
         /**
-        @brief Returns the minimum value from a container.
-        @param vals The container holding the values to check.
-        @returns The minimum value found in the container.
-        */
+         * @brief Returns the minimum value from a container.
+         * @tparam T Iterable container type with ordered elements.
+         * @param vals Container holding the values to check.
+         * @return Minimum value found in @p vals.
+         */
         template<typename T>
         auto min( const T& vals ) {
             return *std::min_element( vals.begin(), vals.end() );
         }
 
         /**
-        @brief Returns the index of the maximum value from an array.
-        @param vals The array holding the values to check.
-        @param size The size of the array.
-        @returns The index of the maximum value found in the array.
-        */
+         * @brief Returns the index of the maximum value in a raw array.
+         * @tparam T Ordered element type.
+         * @param vals Pointer to the array of values.
+         * @param size Number of elements in @p vals (must be >= 1).
+         * @return Zero-based index of the maximum value.
+         */
         template<typename T>
         size_t index_of_max( const T *vals, size_t size ) {
             T maxval   = vals[ 0 ];
@@ -637,11 +836,12 @@ namespace NCPA {
         }
 
         /**
-        @brief Returns the maximum value from an array.
-        @param vals The array holding the values to check.
-        @param size The size of the array.
-        @returns The maximum value found in the array.
-        */
+         * @brief Returns the maximum value in a raw array.
+         * @tparam T Ordered element type.
+         * @param vals Pointer to the array of values.
+         * @param size Number of elements in @p vals (must be >= 1).
+         * @return Maximum value found in @p vals.
+         */
         template<typename T>
         T max( const T *vals, size_t size ) {
             T maxval = vals[ 0 ];
@@ -652,10 +852,11 @@ namespace NCPA {
         }
 
         /**
-        @brief Returns the index of the maximum absolute value from a vector.
-        @param vals The vector holding the values to check.
-        @returns The index of the maximum value found in the vector.
-        */
+         * @brief Returns the index of the element with the largest magnitude in a vector.
+         * @tparam T Numeric or complex element type supporting @c std::abs.
+         * @param vals Vector of values to inspect.
+         * @return Zero-based index of the element with maximum absolute value.
+         */
         template<typename T>
         size_t index_of_max_abs( const std::vector<T>& vals ) {
             return static_cast<size_t>( std::distance(
@@ -667,10 +868,11 @@ namespace NCPA {
         }
 
         /**
-        @brief Returns the index of the maximum value from a vector.
-        @param vals The vector holding the values to check.
-        @returns The index of the maximum value found in the vector.
-        */
+         * @brief Returns the index of the maximum value in a vector.
+         * @tparam T Ordered element type.
+         * @param vals Vector of values to inspect.
+         * @return Zero-based index of the maximum value.
+         */
         template<typename T>
         size_t index_of_max( const std::vector<T>& vals ) {
             return static_cast<size_t>( std::distance(
@@ -678,11 +880,12 @@ namespace NCPA {
         }
 
         /**
-        @brief Returns the minimum value from an array.
-        @param vals The array holding the values to check.
-        @param size The size of the array.
-        @returns The minimum value found in the array.
-        */
+         * @brief Returns the minimum value in a raw array.
+         * @tparam T Ordered element type.
+         * @param vals Pointer to the array of values.
+         * @param size Number of elements in @p vals (must be >= 1).
+         * @return Minimum value found in @p vals.
+         */
         template<typename T>
         T min( const T *vals, size_t size ) {
             T minval = vals[ 0 ];
@@ -693,11 +896,12 @@ namespace NCPA {
         }
 
         /**
-        @brief Returns the index of the minimum value from an array.
-        @param vals The array holding the values to check.
-        @param size The size of the array.
-        @returns The index of the minimum value found in the array.
-        */
+         * @brief Returns the index of the minimum value in a raw array.
+         * @tparam T Ordered element type.
+         * @param vals Pointer to the array of values.
+         * @param size Number of elements in @p vals (must be >= 1).
+         * @return Zero-based index of the minimum value.
+         */
         template<typename T>
         size_t index_of_min( const T *vals, size_t size ) {
             T minval   = vals[ 0 ];
@@ -712,10 +916,11 @@ namespace NCPA {
         }
 
         /**
-        @brief Returns the index of the minimum absolute value from a vector.
-        @param vals The vector holding the values to check.
-        @returns The index of the minimum value found in the vector.
-        */
+         * @brief Returns the index of the element with the smallest magnitude in a vector.
+         * @tparam T Numeric or complex element type supporting @c std::abs.
+         * @param vals Vector of values to inspect.
+         * @return Zero-based index of the element with minimum absolute value.
+         */
         template<typename T>
         size_t index_of_min_abs( const std::vector<T>& vals ) {
             return static_cast<size_t>( std::distance(
@@ -727,10 +932,11 @@ namespace NCPA {
         }
 
         /**
-        @brief Returns the index of the minimum value from a vector.
-        @param vals The vector holding the values to check.
-        @returns The index of the minimum value found in the vector.
-        */
+         * @brief Returns the index of the minimum value in a vector.
+         * @tparam T Ordered element type.
+         * @param vals Vector of values to inspect.
+         * @return Zero-based index of the minimum value.
+         */
         template<typename T>
         size_t index_of_min( const std::vector<T>& vals ) {
             return static_cast<size_t>( std::distance(
@@ -738,15 +944,19 @@ namespace NCPA {
         }
 
         /**
-        Finds and returns the indices of a grid point nearest to a supplied
-        point.
-        @brief Finds the index of the closest grid point to a coordinate pair.
-        @param _x1 The first dimension grid points
-        @param _x2 The second dimension grid points
-        @param x1 The first coordinate to check
-        @param x2 The second coordinate to check
-        @returns The coordinates of the closest grid point
-        */
+         * @brief Finds the index pair of the closest 2-D grid point to a coordinate pair.
+         *
+         * Searches the four grid corners bracketing (@p x1, @p x2) in the sorted axes
+         * @p _x1 and @p _x2 and returns the Euclidean-nearest corner indices.
+         *
+         * @tparam T Numeric coordinate type.
+         * @param _x1 Sorted first-dimension grid coordinates.
+         * @param _x2 Sorted second-dimension grid coordinates.
+         * @param x1 First target coordinate.
+         * @param x2 Second target coordinate.
+         * @return Pair @c {i1, i2} of indices of the closest grid point.
+         * @throws std::logic_error if an unexpected internal index is encountered.
+         */
         template<typename T>
         std::pair<size_t, size_t> find_closest_point(
             const std::vector<T>& _x1, const std::vector<T>& _x2, T x1,
@@ -796,11 +1006,10 @@ namespace NCPA {
         }
 
         /**
-         * Converts a vector of reals into the equivalent vector of
-         * complex<>s with the imaginary value set to zero.
-         * @brief Converts a real vector to a complex<> vector
-         * @param in The real vector to convert
-         * @returns The complex<> vector to return
+         * @brief Converts a real vector to a @c std::complex vector with zero imaginary parts.
+         * @tparam T Floating-point element type (defaults to @c double).
+         * @param in Real vector to convert.
+         * @return Vector of @c std::complex<T> values with zero imaginary parts.
          */
         template<typename T = double,
                  typename = std::enable_if_t<std::is_floating_point_v<T>>>
@@ -814,12 +1023,11 @@ namespace NCPA {
         }
 
         /**
-         * Converts an array of reals into the equivalent array of
-         * complex<>s with the imaginary value set to zero.
-         * @brief Converts a real array to a complex<> array
-         * @param n The size of the arrays
-         * @param in The real array to convert
-         * @param out The complex<> array to return
+         * @brief Converts a real array to a @c std::complex array with zero imaginary parts.
+         * @tparam T Floating-point element type (defaults to @c double).
+         * @param n Number of elements in the arrays.
+         * @param in Pointer to the real input array.
+         * @param out Pointer to the pre-allocated complex output array.
          */
         template<typename T = double,
                  typename = std::enable_if_t<std::is_floating_point_v<T>>>
@@ -830,12 +1038,15 @@ namespace NCPA {
         }
 
         /**
-         * Converts two vectors of real values into the equivalent vector of
-         * complex<>s where one vector represents the real parts and the
-         * other the imaginary parts.
-         * @brief Converts two real vectors to a complex<> vector
-         * @param real The real vector to convert as the real parts
-         * @param imag The real vector to convert as the imaginary parts
+         * @brief Combines two real vectors into a @c std::complex vector.
+         *
+         * If @p real and @p imag have different lengths, the output length is
+         * @c std::max(real.size(), imag.size()) and missing entries are zero-filled.
+         *
+         * @tparam T Floating-point element type (defaults to @c double).
+         * @param real Vector of real parts.
+         * @param imag Vector of imaginary parts.
+         * @return Combined vector of @c std::complex<T> values.
          */
         template<typename T = double,
                  typename = std::enable_if_t<std::is_floating_point_v<T>>>
@@ -857,14 +1068,12 @@ namespace NCPA {
         }
 
         /**
-         * Converts two arrays of reals into the equivalent array of
-         * complex<>s where one array represents the real parts and the
-         * other the imaginary parts.
-         * @brief Converts a real array to a complex<> array
-         * @param n The size of the arrays
-         * @param real The real array to convert as the real parts
-         * @param imag The real array to convert as the imaginary parts
-         * @param out The complex<> array to return
+         * @brief Combines two real arrays into a @c std::complex array.
+         * @tparam T Floating-point element type (defaults to @c double).
+         * @param n Number of elements in the arrays.
+         * @param real Pointer to the array of real parts.
+         * @param imag Pointer to the array of imaginary parts.
+         * @param out Pointer to the pre-allocated complex output array.
          */
         template<typename T = double,
                  typename = std::enable_if_t<std::is_floating_point_v<T>>>
@@ -876,13 +1085,11 @@ namespace NCPA {
         }
 
         /**
-         * Converts a vector of complex<>s into the equivalent vectors of
-         * reals where one vector represents the real parts and the other the
-         * imaginary parts.
-         * @brief Converts a complex<> vector to two real vectors
-         * @param in The complex array to decompose
-         * @param real The real parts
-         * @param imag The imaginary parts
+         * @brief Splits a @c std::complex vector into separate real and imaginary vectors.
+         * @tparam T Floating-point element type (defaults to @c double).
+         * @param in Complex vector to decompose.
+         * @param real Output vector resized to receive the real parts.
+         * @param imag Output vector resized to receive the imaginary parts.
          */
         template<typename T = double,
                  typename = std::enable_if_t<std::is_floating_point_v<T>>>
@@ -897,14 +1104,12 @@ namespace NCPA {
         }
 
         /**
-         * Converts an array of complex<>s into the equivalent arrays of
-         * reals where one array represents the real parts and the other the
-         * imaginary parts.
-         * @brief Converts a complex<> array to two real arrays
-         * @param n The size of the arrays
-         * @param in The complex array to decompose
-         * @param real The real parts
-         * @param imag The imaginary parts
+         * @brief Splits a @c std::complex array into separate real and imaginary arrays.
+         * @tparam T Floating-point element type (defaults to @c double).
+         * @param n Number of elements in the arrays.
+         * @param in Pointer to the complex input array.
+         * @param real Pointer to the pre-allocated output array for real parts.
+         * @param imag Pointer to the pre-allocated output array for imaginary parts.
          */
         template<typename T = double,
                  typename = std::enable_if_t<std::is_floating_point_v<T>>>
@@ -917,13 +1122,17 @@ namespace NCPA {
         }
 
         /**
-        Generates a vector of N random numbers in a given range.
-        @brief Generates a vector of random numbers.
-        @param N Number of random values to generate.
-        @param minrange The lower end of the range.
-        @param maxrange The upper end of the range.
-        @returns A vector of random numbers.
-        */
+         * @brief Generates a vector of @p N uniformly distributed random numbers in a given range.
+         *
+         * Supports integral, floating-point, and @c std::complex types (for complex types,
+         * real and imaginary components are sampled independently).
+         *
+         * @tparam T Integral, floating-point, or @c std::complex value type.
+         * @param N Number of random values to generate.
+         * @param minrange Lower bound of the range.
+         * @param maxrange Upper bound of the range.
+         * @return Vector containing @p N random values.
+         */
         template<typename T>
         std::vector<T> random_numbers( size_t N, T minrange, T maxrange ) {
             if constexpr (std::is_integral_v<T>) {
@@ -968,10 +1177,11 @@ namespace NCPA {
         }
 
         /**
-         * Returns a single random number in a given range.
-         * @param minrange The lower end of the range.
-         * @param maxrange The upper end of the range.
-         * @returns A single random number.
+         * @brief Generates a single uniformly distributed random number in a given range.
+         * @tparam T Integral, floating-point, or @c std::complex value type.
+         * @param minrange Lower bound of the range.
+         * @param maxrange Upper bound of the range.
+         * @return A single uniformly distributed random value.
          */
         template<typename T>
         T random_number( T minrange, T maxrange ) {
@@ -999,12 +1209,12 @@ namespace NCPA {
         }
 
         /**
-        @brief Evaluate a polynomial from its coefficients.
-        @param coeffs The coefficients in increasing order starting with power
-        0 (i.e. the constant).
-        @param x The value at which to evaluate the polynomial.
-        @returns The calculated value of the polynomial at x.
-        */
+         * @brief Evaluates a polynomial from a vector of coefficients using Horner's method.
+         * @tparam T Numeric or complex value type.
+         * @param coeffs Polynomial coefficients in ascending degree order, starting with the constant term.
+         * @param x Value at which to evaluate the polynomial.
+         * @return Calculated value of the polynomial at @p x.
+         */
         template<typename T>
         T evalpoly( const std::vector<T>& coeffs, T x ) {
             T result { 0 };
@@ -1017,13 +1227,13 @@ namespace NCPA {
         }
 
         /**
-        @brief Evaluate a polynomial from its coefficients.
-        @param N the number of coefficients (not its degree).
-        @param coeffs The coefficients in increasing order starting with power
-        0 (i.e. the constant).
-        @param x The value at which to evaluate the polynomial.
-        @returns The calculated value of the polynomial at x.
-        */
+         * @brief Evaluates a polynomial from a raw array of coefficients using Horner's method.
+         * @tparam T Numeric or complex value type.
+         * @param N Number of coefficients (degree + 1).
+         * @param coeffs Pointer to coefficients in ascending degree order, starting with the constant term.
+         * @param x Value at which to evaluate the polynomial.
+         * @return Calculated value of the polynomial at @p x.
+         */
         template<typename T>
         T evalpoly( size_t N, const T *coeffs, T x ) {
             T result { 0 };
@@ -1034,16 +1244,15 @@ namespace NCPA {
         }
 
         /**
-        Performs a simple linear interpolation.  Returns the value at x
-        between (x1,y1) and (x2,y2).
-        @brief Performs a simple linear interpolation.
-        @param x1 The x coordinate of the start point.
-        @param y1 The y coordinate of the start point.
-        @param x2 The x coordinate of the end point.
-        @param y2 The y coordinate of the end point.
-        @param x The x value at which to perform the interpolation.
-        @returns The value of y at x.
-        */
+         * @brief Performs linear interpolation between (@p x1, @p y1) and (@p x2, @p y2).
+         * @tparam T Numeric type supporting arithmetic operations.
+         * @param x1 x coordinate of the start point.
+         * @param y1 y coordinate of the start point.
+         * @param x2 x coordinate of the end point.
+         * @param y2 y coordinate of the end point.
+         * @param x x value at which to interpolate.
+         * @return Interpolated y value at @p x.
+         */
         template<typename T>
         constexpr T linear_interpolation( T x1, T y1, T x2, T y2,
                                           T x ) noexcept {
@@ -1051,14 +1260,13 @@ namespace NCPA {
         }
 
         /**
-        Returns a vector of N values, linearly spaced between two supplied end
-        points.
-        @brief Returns a new linearly spaced vector of values.
-        @param firstval The starting value of the array.
-        @param lastval The ending value of the array.
-        @param N The number of values to return.
-        @returns The vector containing the values.
-        */
+         * @brief Returns a vector of @p N values linearly spaced between @p firstval and @p lastval.
+         * @tparam T Numeric value type.
+         * @param firstval Starting endpoint value.
+         * @param lastval Ending endpoint value.
+         * @param N Number of values to generate.
+         * @return Vector containing @p N linearly spaced values.
+         */
         template<typename T>
         std::vector<T> linspace( T firstval, T lastval, size_t N ) {
             if (N == 0) return {};
@@ -1074,15 +1282,13 @@ namespace NCPA {
         }
 
         /**
-        Returns an array of N values, linearly spaced between two
-        supplied end points, placed in a pre-allocated array.
-        @brief Populates a linearly spaced array of values.
-        @param firstval The starting value of the array.
-        @param lastval The ending value of the array.
-        @param N The number of values to return.
-        @param vec The array to place the values in.  If nullptr, will be
-        dynamically allocated.
-        */
+         * @brief Populates an array with @p N values linearly spaced between @p firstval and @p lastval.
+         * @tparam T Numeric value type.
+         * @param firstval Starting endpoint value.
+         * @param lastval Ending endpoint value.
+         * @param N Number of values to generate.
+         * @param vec Output array pointer; dynamically allocated via @c NCPA::arrays::zeros if @c nullptr.
+         */
         template<typename T>
         void linspace( T firstval, T lastval, size_t N, T *& vec ) {
             if (N == 0) {
@@ -1102,14 +1308,16 @@ namespace NCPA {
         }
 
         /**
-        Returns a vector of N values, logarithmically spaced between two
-        supplied end points.
-        @brief Returns a new logarithmically spaced vector of values.
-        @param firstval The starting value of the array.
-        @param lastval The ending value of the array.
-        @param N The number of values to return.
-        @returns The vector containing the values.
-        */
+         * @brief Returns a vector of @p N values logarithmically spaced between @p firstval and @p lastval.
+         *
+         * Generates values directly from @p firstval to @p lastval (not @c 10^firstval to @c 10^lastval).
+         *
+         * @tparam T Floating-point value type (defaults to @c double).
+         * @param firstval Starting positive endpoint value.
+         * @param lastval Ending positive endpoint value.
+         * @param N Number of values to generate.
+         * @return Vector containing @p N logarithmically spaced values.
+         */
         template<typename T = double,
                  typename = std::enable_if_t<std::is_floating_point_v<T>>>
         std::vector<T> logspace( T firstval, T lastval, size_t N ) {
@@ -1127,17 +1335,17 @@ namespace NCPA {
         }
 
         /**
-        Returns an array of N values, logarithmically spaced between two
-        supplied end points a and b, placed in a pre-allocated array.  Note
-        that this returns the values, not the exponents of the values as in
-        some other logspace functions; in other words, it returns the array
-        (a, ..., b) and NOT (10^a, ..., 10^b).
-        @brief Populates a logarithmically spaced array of values.
-        @param a The starting value of the array.
-        @param b The ending value of the array.
-        @param N The number of values to return.
-        @param ls The array to place the values in.
-        */
+         * @brief Populates an array with @p N values logarithmically spaced between @p a and @p b.
+         *
+         * Note that this produces the values @c (a, ..., b) directly rather than
+         * @c (10^a, ..., 10^b).
+         *
+         * @tparam T Floating-point value type.
+         * @param a Starting positive endpoint value.
+         * @param b Ending positive endpoint value.
+         * @param N Number of values to generate.
+         * @param ls Output array pointer; dynamically allocated via @c NCPA::arrays::zeros if @c nullptr.
+         */
         template<typename T,
                  typename = std::enable_if_t<std::is_floating_point_v<T>>>
         void logspace( T a, T b, size_t N, T *& ls ) {
@@ -1160,11 +1368,11 @@ namespace NCPA {
         }
 
         /**
-        Computes the mean of a vector.
-        @brief Computes the mean of a vector.
-        @param d The vector to average.
-        @returns The computed mean.
-        */
+         * @brief Computes the arithmetic mean of a vector.
+         * @tparam T Numeric or complex element type.
+         * @param d Non-empty vector of values to average.
+         * @return Computed arithmetic mean.
+         */
         template<typename T>
         T mean( const std::vector<T>& d ) {
             auto sum = std::accumulate( d.begin(), d.end(), T { 0 } );
@@ -1173,24 +1381,24 @@ namespace NCPA {
         }
 
         /**
-        For input v, returns the lowest positive integer value n such that
-        2^n >= v.
-        @brief Returns the next integer power of 2.
-        @param v The input number to start at.
-        @returns The next integer power of 2.
-        */
+         * @brief Returns the smallest integer exponent @c n such that @c 2^n >= v.
+         * @tparam T Numeric type.
+         * @param v Positive input value.
+         * @return Exponent @c ceil(log2(v)) cast to @p T.
+         */
         template<typename T>
         T nextpow2( T v ) {
             return static_cast<T>( std::ceil( std::log2( v ) ) );
         }
 
         /**
-        @brief Performs a simple trapezoidal integration.
-        @param N The number of points to integrate over.
-        @param xvec The x values.
-        @param yvec The y values.
-        @returns The computed integral.
-        */
+         * @brief Performs trapezoidal numerical integration over discrete (x, y) arrays.
+         * @tparam T Numeric or complex value type.
+         * @param N Number of points (must be > 1).
+         * @param xvec Pointer to abscissa values.
+         * @param yvec Pointer to ordinate values.
+         * @return Approximated definite integral.
+         */
         template<typename T>
         T trapz( size_t N, const T *xvec, const T *yvec ) {
             assert( N > 1 );
@@ -1203,14 +1411,17 @@ namespace NCPA {
         }
 
         /**
-         * ComplexRootFinder adapted from functions found in:
+         * @class ComplexRootFinder
+         * @brief Finds all complex roots of a real or complex polynomial via a modified Newton method.
+         *
+         * Adapted from functions found in:
          *
          * Vestermark, H., 2020, "Practical Implementation of Polynomial Root
          * Finders",
          * https://www.hvks.com/Numerical/Downloads/HVE%20Practical%20Implementation%20of%20Polynomial%20root%20finders%20vs%207.pdf.
          *
          * Used under the following license:
-         * Permission to use, copy, and distribute this software, and It’s
+         * Permission to use, copy, and distribute this software, and It's
          * documentation for any non-commercial purpose is hereby granted
          * without fee, provided: THE SOFTWARE IS PROVIDED "AS-IS" AND WITHOUT
          * WARRANTY OF ANY KIND, EXPRESS, IMPLIED OR OTHERWISE, INCLUDING
@@ -1224,10 +1435,24 @@ namespace NCPA {
          */
         class ComplexRootFinder {
             public:
+                /**
+                 * @brief Default constructor.
+                 */
                 ComplexRootFinder() = default;
 
+                /**
+                 * @brief Virtual destructor.
+                 */
                 virtual ~ComplexRootFinder() = default;
 
+                /**
+                 * @brief Finds all complex roots of a polynomial with complex coefficients.
+                 * @param coeffs Polynomial coefficients (descending degree order if
+                 * @p leading_term_first is @c true, ascending otherwise).
+                 * @param leading_term_first If @c true (default), @c coeffs[0] is the highest-degree
+                 * coefficient; if @c false, @c coeffs[0] is the constant term.
+                 * @return Vector of @c coeffs.size() - 1 complex roots (empty if degree <= 0).
+                 */
                 std::vector<std::complex<double>> find(
                     const std::vector<std::complex<double>>& coeffs,
                     bool leading_term_first = true ) {
@@ -1245,6 +1470,14 @@ namespace NCPA {
                     return roots;
                 }
 
+                /**
+                 * @brief Finds all complex roots of a polynomial with real coefficients.
+                 * @param coeffs Real polynomial coefficients (descending degree order if
+                 * @p leading_term_first is @c true, ascending otherwise).
+                 * @param leading_term_first If @c true (default), @c coeffs[0] is the highest-degree
+                 * coefficient; if @c false, @c coeffs[0] is the constant term.
+                 * @return Vector of @c coeffs.size() - 1 complex roots (empty if degree <= 0).
+                 */
                 std::vector<std::complex<double>> find(
                     const std::vector<double>& coeffs,
                     bool leading_term_first = true ) {

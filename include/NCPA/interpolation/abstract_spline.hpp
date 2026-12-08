@@ -1,5 +1,8 @@
 /**
- * @file abstract_spline.hpp
+ * @file NCPA/interpolation/abstract_spline.hpp
+ * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
+ * @date December 4, 2026
+ * @version 1.0.0
  * @brief Dimension-agnostic spline engine interface (`abstract_spline`) and
  *        fixed-dimension storage base (`spline_nd<N, FloatType>`).
  *
@@ -120,30 +123,109 @@ namespace NCPA {
                 : std::true_type {};
         }  // namespace details
 
+        /**
+         * @brief Polymorphic base class for dimension-agnostic interpolation
+         *        engines.
+         *
+         * Implements the Non-Virtual Interface (NVI) pattern for evaluating
+         * function values and partial derivatives up to third order, handling
+         * coordinate dimension checks, derivative axis checks, and per-axis
+         * extrapolation before delegating to protected `_eval_*` hooks.
+         *
+         * @tparam FloatType Floating-point scalar type used for coordinates
+         *         and values.
+         */
         template<typename FloatType>
         class abstract_spline : public CloneBase<abstract_spline<FloatType>> {
             public:
+                /** @brief Floating-point scalar type for coordinates and values. */
                 using value_type  = FloatType;
+                /** @brief Polymorphic cloneable base type. */
                 using parent_type = CloneBase<abstract_spline<FloatType>>;
 
+                /** @brief Maximum number of dimensions handled in stack-allocated evaluation buffers. */
                 static constexpr size_t max_stack_dims = 4;
 
+                /** @brief Default constructor. */
                 abstract_spline()          = default;
+                /** @brief Virtual destructor. */
                 virtual ~abstract_spline() = default;
 
+                /**
+                 * @brief Return the concrete interpolator type identifier.
+                 * @return Enumerated interpolator type.
+                 */
                 virtual interpolator_type_t interptype() const           = 0;
+
+                /**
+                 * @brief Precompute internal spline coefficients and prepare
+                 *        the engine for evaluation.
+                 * @throws InterpolatorNotReady if required data have not been
+                 *         populated or grid dimensions are insufficient.
+                 */
                 virtual void ready()                                     = 0;
+
+                /**
+                 * @brief Release all stored grid data, axes, and cached
+                 *        coefficients.
+                 */
                 virtual void clear()                                     = 0;
+
+                /**
+                 * @brief Return the spatial dimensionality of the spline.
+                 * @return Number of spatial dimensions.
+                 */
                 virtual size_t dimensions() const                        = 0;
+
+                /**
+                 * @brief Allocate axis and grid storage for the given
+                 *        per-dimension sizes.
+                 * @param dims Number of grid points along each axis.
+                 * @throws DimensionsDoNotMatch if `dims.size()` does not equal
+                 *         `dimensions()`.
+                 */
                 virtual void init( std::vector<size_t> dims )            = 0;
+
+                /**
+                 * @brief Return the `[min, max]` coordinate bounds of an axis.
+                 * @param axis Zero-based axis index.
+                 * @return Pair `{min_coord, max_coord}` along @p axis.
+                 * @throws InvalidDimensions if @p axis is out of range.
+                 * @throws InterpolatorNotReady if the axis has not been
+                 *         populated.
+                 */
                 virtual std::pair<FloatType, FloatType> axis_limits(
                     size_t axis ) const                                  = 0;
+
+                /**
+                 * @brief Set a single coordinate value along an axis.
+                 * @param axnum Zero-based axis index.
+                 * @param index Zero-based point index along @p axnum.
+                 * @param val Coordinate value to store.
+                 */
                 virtual void set_axis_value( size_t axnum, size_t index,
                                              FloatType val )             = 0;
+
+                /**
+                 * @brief Set a single function value at a multi-dimensional
+                 *        grid offset.
+                 * @param offsets Multi-index vector of grid offsets.
+                 * @param val Function value to store.
+                 */
                 virtual void set_f_value( const std::vector<size_t>& offsets,
                                           FloatType val )                = 0;
+
+                /**
+                 * @brief Return the total number of grid points stored in the
+                 *        spline.
+                 * @return Product of all axis lengths, or `0` if uninitialized.
+                 */
                 virtual size_t size() const                              = 0;
 
+                /**
+                 * @brief Return coordinate `[min, max]` limits for all axes.
+                 * @return Vector of `{min, max}` pairs, one per axis.
+                 */
                 virtual std::vector<std::pair<FloatType, FloatType>> limits()
                     const {
                     const size_t nd = this->dimensions();
@@ -155,6 +237,12 @@ namespace NCPA {
                     return lim;
                 }
 
+                /**
+                 * @brief Return the default extrapolation policies for all
+                 *        axes (`extrapolator_type::CONSTANT`).
+                 * @return Vector of length `dimensions()` containing default
+                 *         extrapolator types.
+                 */
                 virtual std::vector<extrapolator_type>
                 default_extrapolators() const {
                     return std::vector<extrapolator_type>(
@@ -165,6 +253,17 @@ namespace NCPA {
                 // Non-Virtual Interface (NVI) evaluation methods:
                 // zero heap allocation for <= 4D, guaranteed extrapolation
                 // ---------------------------------------------------------
+
+                /**
+                 * @brief Evaluate the interpolated function value from a
+                 *        contiguous coordinate buffer.
+                 * @param coords Pointer to an array of @p ndims coordinates.
+                 * @param ndims Number of coordinates in @p coords.
+                 * @return Interpolated (or extrapolated) function value.
+                 * @throws DimensionsDoNotMatch if @p ndims != `dimensions()`.
+                 * @throws ExtrapolationForbidden if any coordinate lies outside
+                 *         an axis configured with `extrapolator_type::FORBIDDEN`.
+                 */
                 FloatType eval_f( const FloatType *coords, size_t ndims ) {
                     const size_t nd = this->dimensions();
                     if (ndims != nd) {
@@ -184,10 +283,28 @@ namespace NCPA {
                     return this->_eval_f( adj.data() );
                 }
 
+                /**
+                 * @brief Evaluate the interpolated function value at a
+                 *        coordinate vector.
+                 * @param x Vector of evaluation coordinates.
+                 * @return Interpolated function value.
+                 * @throws DimensionsDoNotMatch if `x.size()` != `dimensions()`.
+                 * @throws ExtrapolationForbidden if extrapolation is forbidden.
+                 */
                 FloatType eval_f( const std::vector<FloatType>& x ) {
                     return this->eval_f( x.data(), x.size() );
                 }
 
+                /**
+                 * @brief Evaluate the interpolated function value from
+                 *        variadic scalar coordinates.
+                 * @tparam Coords Arithmetic coordinate types.
+                 * @param coords Evaluation coordinates `(x1, ...)`.
+                 * @return Interpolated function value.
+                 * @throws DimensionsDoNotMatch if `sizeof...(Coords)` !=
+                 *         `dimensions()`.
+                 * @throws ExtrapolationForbidden if extrapolation is forbidden.
+                 */
                 template<
                     typename... Coords,
                     std::enable_if_t<
@@ -201,6 +318,18 @@ namespace NCPA {
                     return this->eval_f( c.data(), c.size() );
                 }
 
+                /**
+                 * @brief Evaluate a first partial derivative from a contiguous
+                 *        coordinate buffer.
+                 * @param coords Pointer to an array of @p ndims coordinates.
+                 * @param ndims Number of coordinates in @p coords.
+                 * @param wrt Zero-based axis index to differentiate with
+                 *        respect to.
+                 * @return First partial derivative with respect to axis @p wrt.
+                 * @throws DimensionsDoNotMatch if @p ndims != `dimensions()`.
+                 * @throws InvalidDimensions if @p wrt >= `dimensions()`.
+                 * @throws ExtrapolationForbidden if extrapolation is forbidden.
+                 */
                 FloatType eval_df( const FloatType *coords, size_t ndims,
                                    size_t wrt ) {
                     const size_t nd = this->dimensions();
@@ -222,11 +351,35 @@ namespace NCPA {
                     return this->_eval_df( adj.data(), wrt );
                 }
 
+                /**
+                 * @brief Evaluate a first partial derivative at a coordinate
+                 *        vector.
+                 * @param x Vector of evaluation coordinates.
+                 * @param wrt Zero-based axis index to differentiate with
+                 *        respect to.
+                 * @return First partial derivative with respect to axis @p wrt.
+                 * @throws DimensionsDoNotMatch if `x.size()` != `dimensions()`.
+                 * @throws InvalidDimensions if @p wrt >= `dimensions()`.
+                 */
                 FloatType eval_df( const std::vector<FloatType>& x,
                                    size_t wrt ) {
                     return this->eval_df( x.data(), x.size(), wrt );
                 }
 
+                /**
+                 * @brief Evaluate a first partial derivative from variadic
+                 *        arguments.
+                 *
+                 * Accepts `(x1, ..., xN, wrt)` for an N-D spline, or simply
+                 * `(x)` for a 1-D spline (implicitly setting `wrt = 0`).
+                 *
+                 * @tparam Coords Arithmetic argument types.
+                 * @param coords Coordinates followed by the differentiation
+                 *        axis index (or just `x` in 1-D).
+                 * @return First partial derivative.
+                 * @throws AmbiguousCoordinates if the argument count is neither
+                 *         `dimensions() + 1` nor `1` (in 1-D).
+                 */
                 template<
                     typename... Coords,
                     std::enable_if_t<
@@ -249,6 +402,19 @@ namespace NCPA {
                     }
                 }
 
+                /**
+                 * @brief Evaluate a second partial derivative from a
+                 *        contiguous coordinate buffer.
+                 * @param coords Pointer to an array of @p ndims coordinates.
+                 * @param ndims Number of coordinates in @p coords.
+                 * @param wrt1 First zero-based differentiation axis index.
+                 * @param wrt2 Second zero-based differentiation axis index.
+                 * @return Second partial derivative
+                 *         \f$\partial^2 f / (\partial x_{\text{wrt1}} \partial x_{\text{wrt2}})\f$.
+                 * @throws DimensionsDoNotMatch if @p ndims != `dimensions()`.
+                 * @throws InvalidDimensions if @p wrt1 or @p wrt2 >=
+                 *         `dimensions()`.
+                 */
                 FloatType eval_ddf( const FloatType *coords, size_t ndims,
                                     size_t wrt1, size_t wrt2 ) {
                     const size_t nd = this->dimensions();
@@ -271,11 +437,34 @@ namespace NCPA {
                     return this->_eval_ddf( adj.data(), wrt1, wrt2 );
                 }
 
+                /**
+                 * @brief Evaluate a second partial derivative at a coordinate
+                 *        vector.
+                 * @param x Vector of evaluation coordinates.
+                 * @param wrt1 First zero-based differentiation axis index.
+                 * @param wrt2 Second zero-based differentiation axis index.
+                 * @return Second partial derivative.
+                 */
                 FloatType eval_ddf( const std::vector<FloatType>& x,
                                     size_t wrt1, size_t wrt2 ) {
                     return this->eval_ddf( x.data(), x.size(), wrt1, wrt2 );
                 }
 
+                /**
+                 * @brief Evaluate a second partial derivative from variadic
+                 *        arguments.
+                 *
+                 * Accepts `(x1, ..., xN, wrt1, wrt2)` for an N-D spline, or
+                 * simply `(x)` for a 1-D spline (implicitly setting
+                 * `wrt1 = wrt2 = 0`).
+                 *
+                 * @tparam Coords Arithmetic argument types.
+                 * @param coords Coordinates followed by two axis indices (or
+                 *        just `x` in 1-D).
+                 * @return Second partial derivative.
+                 * @throws AmbiguousCoordinates if the argument count is neither
+                 *         `dimensions() + 2` nor `1` (in 1-D).
+                 */
                 template<
                     typename... Coords,
                     std::enable_if_t<
@@ -299,6 +488,20 @@ namespace NCPA {
                     }
                 }
 
+                /**
+                 * @brief Evaluate a third partial derivative from a contiguous
+                 *        coordinate buffer.
+                 * @param coords Pointer to an array of @p ndims coordinates.
+                 * @param ndims Number of coordinates in @p coords.
+                 * @param wrt1 First zero-based differentiation axis index.
+                 * @param wrt2 Second zero-based differentiation axis index.
+                 * @param wrt3 Third zero-based differentiation axis index.
+                 * @return Third partial derivative.
+                 * @throws DimensionsDoNotMatch if @p ndims != `dimensions()`.
+                 * @throws InvalidDimensions if any axis index is out of range.
+                 * @throws UnsupportedDerivative if the backend does not
+                 *         implement third derivatives.
+                 */
                 FloatType eval_dddf( const FloatType *coords, size_t ndims,
                                      size_t wrt1, size_t wrt2, size_t wrt3 ) {
                     const size_t nd = this->dimensions();
@@ -323,12 +526,36 @@ namespace NCPA {
                     return this->_eval_dddf( adj.data(), wrt1, wrt2, wrt3 );
                 }
 
+                /**
+                 * @brief Evaluate a third partial derivative at a coordinate
+                 *        vector.
+                 * @param x Vector of evaluation coordinates.
+                 * @param wrt1 First zero-based differentiation axis index.
+                 * @param wrt2 Second zero-based differentiation axis index.
+                 * @param wrt3 Third zero-based differentiation axis index.
+                 * @return Third partial derivative.
+                 */
                 FloatType eval_dddf( const std::vector<FloatType>& x,
                                      size_t wrt1, size_t wrt2, size_t wrt3 ) {
                     return this->eval_dddf( x.data(), x.size(), wrt1, wrt2,
                                             wrt3 );
                 }
 
+                /**
+                 * @brief Evaluate a third partial derivative from variadic
+                 *        arguments.
+                 *
+                 * Accepts `(x1, ..., xN, wrt1, wrt2, wrt3)` for an N-D spline,
+                 * or simply `(x)` for a 1-D spline (implicitly setting
+                 * `wrt1 = wrt2 = wrt3 = 0`).
+                 *
+                 * @tparam Coords Arithmetic argument types.
+                 * @param coords Coordinates followed by three axis indices (or
+                 *        just `x` in 1-D).
+                 * @return Third partial derivative.
+                 * @throws AmbiguousCoordinates if the argument count is neither
+                 *         `dimensions() + 3` nor `1` (in 1-D).
+                 */
                 template<
                     typename... Coords,
                     std::enable_if_t<
@@ -354,6 +581,16 @@ namespace NCPA {
                     }
                 }
 
+                /**
+                 * @brief Apply per-axis extrapolation mapping to a coordinate
+                 *        vector.
+                 * @param c Input coordinate vector.
+                 * @return Adjusted coordinate vector mapped into the spline
+                 *         domain according to each axis's `extrapolator_type`.
+                 * @throws InvalidDimensions if `c.size()` != `dimensions()`.
+                 * @throws ExtrapolationForbidden if any out-of-bounds axis uses
+                 *         `extrapolator_type::FORBIDDEN`.
+                 */
                 std::vector<FloatType> adjust_coordinates(
                     std::vector<FloatType> c ) {
                     const size_t nd = this->dimensions();
@@ -375,6 +612,19 @@ namespace NCPA {
                 // ---------------------------------------------------------
                 // Data population helpers (1D, 2D, 3D)
                 // ---------------------------------------------------------
+
+                /**
+                 * @brief Populate a 1-D spline from coordinate and value
+                 *        containers.
+                 * @tparam Container1 1-D indexable container type for @p x
+                 *         providing `.size()` and `.at(i)`.
+                 * @tparam Container2 1-D indexable container type for @p f
+                 *         providing `.size()` and `.at(i)`.
+                 * @param x Independent axis coordinates.
+                 * @param f Dependent function values.
+                 * @throws DimensionsDoNotMatch if `dimensions()` != 1.
+                 * @throws InputSizesDoNotMatch if `x.size()` != `f.size()`.
+                 */
                 template<typename Container1, typename Container2>
                 void fill( const Container1& x, const Container2& f ) {
                     this->_require_dimensions( 1 );
@@ -391,6 +641,20 @@ namespace NCPA {
                     }
                 }
 
+                /**
+                 * @brief Populate a 2-D spline from two axis containers and a
+                 *        2-D function value grid.
+                 * @tparam Container1 1-D indexable container type for axes.
+                 * @tparam Container2 2-D grid container supporting either
+                 *         `f.at(i, j)` (e.g., `SmartArray<2, T>`) or nested
+                 *         `f.at(i).at(j)` (e.g., `std::vector<std::vector<T>>`).
+                 * @param x1 Coordinates along axis 0.
+                 * @param x2 Coordinates along axis 1.
+                 * @param f 2-D grid of dependent function values.
+                 * @throws DimensionsDoNotMatch if `dimensions()` != 2.
+                 * @throws InputSizesDoNotMatch if @p f dimensions do not match
+                 *         `(x1.size(), x2.size())`.
+                 */
                 template<typename Container1, typename Container2>
                 void fill( const Container1& x1, const Container1& x2,
                            const Container2& f ) {
@@ -438,6 +702,21 @@ namespace NCPA {
                     }
                 }
 
+                /**
+                 * @brief Populate a 3-D spline from three axis containers and
+                 *        a 3-D function value grid.
+                 * @tparam Container1 1-D indexable container type for axes.
+                 * @tparam Container2 3-D grid container supporting either
+                 *         `f.at(i, j, k)` (e.g., `SmartArray<3, T>`) or nested
+                 *         `f.at(i).at(j).at(k)`.
+                 * @param x1 Coordinates along axis 0.
+                 * @param x2 Coordinates along axis 1.
+                 * @param x3 Coordinates along axis 2.
+                 * @param f 3-D grid of dependent function values.
+                 * @throws DimensionsDoNotMatch if `dimensions()` != 3.
+                 * @throws InputSizesDoNotMatch if @p f dimensions do not match
+                 *         `(x1.size(), x2.size(), x3.size())`.
+                 */
                 template<typename Container1, typename Container2>
                 void fill( const Container1& x1, const Container1& x2,
                            const Container1& x3, const Container2& f ) {
@@ -499,6 +778,12 @@ namespace NCPA {
                     }
                 }
 
+                /**
+                 * @brief Allocate axis and grid storage using variadic
+                 *        integral dimension sizes.
+                 * @tparam Dims Integral dimension size types.
+                 * @param dims Grid point count for each axis.
+                 */
                 template<
                     typename... Dims,
                     std::enable_if_t<
@@ -510,6 +795,10 @@ namespace NCPA {
                         static_cast<size_t>( dims )... } );
                 }
 
+                /**
+                 * @brief Set the extrapolation policy uniformly for all axes.
+                 * @param extype Extrapolation mode to apply to every axis.
+                 */
                 void set_extrapolator( extrapolator_type extype ) {
                     _check_extrapolators();
                     for (size_t i = 0; i < this->dimensions(); ++i) {
@@ -517,6 +806,12 @@ namespace NCPA {
                     }
                 }
 
+                /**
+                 * @brief Set the extrapolation policy for a single axis.
+                 * @param axis Zero-based axis index.
+                 * @param extype Extrapolation mode to apply to @p axis.
+                 * @throws InvalidDimensions if @p axis >= `dimensions()`.
+                 */
                 void set_extrapolator( size_t axis, extrapolator_type extype ) {
                     if (axis >= this->dimensions()) {
                         throw InvalidDimensions(
@@ -529,6 +824,12 @@ namespace NCPA {
                     _extrapolators[ axis ] = extype;
                 }
 
+                /**
+                 * @brief Retrieve the extrapolation policy for an axis.
+                 * @param axis Zero-based axis index (defaults to `0`).
+                 * @return Configured `extrapolator_type` for @p axis.
+                 * @throws InvalidDimensions if @p axis >= `dimensions()`.
+                 */
                 extrapolator_type extrapolator( size_t axis = 0 ) {
                     if (axis >= this->dimensions()) {
                         throw InvalidDimensions(
@@ -541,21 +842,45 @@ namespace NCPA {
                     return _extrapolators[ axis ];
                 }
 
+                /**
+                 * @brief Set a function value in a 1-D grid.
+                 * @param offset Zero-based grid index.
+                 * @param val Function value to store.
+                 */
                 virtual void set_f_value( size_t offset, FloatType val ) {
                     this->set_f_value( std::vector<size_t> { offset }, val );
                 }
 
+                /**
+                 * @brief Set a function value in a 2-D grid.
+                 * @param o1 Zero-based index along axis 0.
+                 * @param o2 Zero-based index along axis 1.
+                 * @param val Function value to store.
+                 */
                 virtual void set_f_value( size_t o1, size_t o2,
                                           FloatType val ) {
                     this->set_f_value( std::vector<size_t> { o1, o2 }, val );
                 }
 
+                /**
+                 * @brief Set a function value in a 3-D grid.
+                 * @param o1 Zero-based index along axis 0.
+                 * @param o2 Zero-based index along axis 1.
+                 * @param o3 Zero-based index along axis 2.
+                 * @param val Function value to store.
+                 */
                 virtual void set_f_value( size_t o1, size_t o2, size_t o3,
                                           FloatType val ) {
                     this->set_f_value( std::vector<size_t> { o1, o2, o3 },
                                        val );
                 }
 
+                /**
+                 * @brief Swap base state between two `abstract_spline`
+                 *        instances.
+                 * @param a First spline.
+                 * @param b Second spline.
+                 */
                 friend void swap( abstract_spline<FloatType>& a,
                                   abstract_spline<FloatType>& b ) noexcept {
                     using std::swap;
@@ -569,12 +894,45 @@ namespace NCPA {
                 abstract_spline& operator=( abstract_spline&& ) noexcept
                     = default;
 
+                /**
+                 * @brief Backend hook for evaluating the function value at
+                 *        domain-adjusted coordinates.
+                 * @param x Pointer to `dimensions()` in-domain coordinates.
+                 * @return Evaluated function value.
+                 */
                 virtual FloatType _eval_f( const FloatType *x ) = 0;
+
+                /**
+                 * @brief Backend hook for evaluating a first partial
+                 *        derivative at domain-adjusted coordinates.
+                 * @param x Pointer to `dimensions()` in-domain coordinates.
+                 * @param wrt Zero-based differentiation axis index.
+                 * @return Evaluated first partial derivative.
+                 */
                 virtual FloatType _eval_df( const FloatType *x, size_t wrt )
                     = 0;
+
+                /**
+                 * @brief Backend hook for evaluating a second partial
+                 *        derivative at domain-adjusted coordinates.
+                 * @param x Pointer to `dimensions()` in-domain coordinates.
+                 * @param wrt1 First zero-based differentiation axis index.
+                 * @param wrt2 Second zero-based differentiation axis index.
+                 * @return Evaluated second partial derivative.
+                 */
                 virtual FloatType _eval_ddf( const FloatType *x, size_t wrt1,
                                              size_t wrt2 )
                     = 0;
+
+                /**
+                 * @brief Backend hook for evaluating a third partial
+                 *        derivative at domain-adjusted coordinates.
+                 * @param x Pointer to `dimensions()` in-domain coordinates.
+                 * @param wrt1 First zero-based differentiation axis index.
+                 * @param wrt2 Second zero-based differentiation axis index.
+                 * @param wrt3 Third zero-based differentiation axis index.
+                 * @return Evaluated third partial derivative.
+                 */
                 virtual FloatType _eval_dddf( const FloatType *x, size_t wrt1,
                                               size_t wrt2, size_t wrt3 )
                     = 0;
@@ -662,14 +1020,29 @@ namespace NCPA {
                 }
         };
 
+        /**
+         * @brief Fixed-dimension storage base class for 1D, 2D, and 3D spline
+         *        engines.
+         *
+         * Stores axis coordinate vectors and either a `std::vector<FloatType>`
+         * (for `N == 1`) or `NCPA::arrays::SmartArray<N, FloatType>` (for
+         * `N == 2, 3`) of dependent function values, implementing the standard
+         * storage-management virtual methods of `abstract_spline<FloatType>`.
+         *
+         * @tparam N Number of spatial dimensions (must be 1, 2, or 3).
+         * @tparam FloatType Floating-point scalar type.
+         */
         template<size_t N, typename FloatType>
         class spline_nd : public abstract_spline<FloatType> {
                 static_assert( N >= 1 && N <= 3,
                                "spline_nd supports 1D, 2D, and 3D splines" );
 
             public:
+                /** @brief Polymorphic base spline type. */
                 using parent_t = abstract_spline<FloatType>;
+                /** @brief Storage type for a single coordinate axis. */
                 using AxesType = std::vector<FloatType>;
+                /** @brief Storage type for dependent function values (`std::vector` in 1D, `SmartArray<N>` in 2D/3D). */
                 using FType
                     = std::conditional_t<N == 1, std::vector<FloatType>,
                                          NCPA::arrays::SmartArray<N, FloatType>>;
@@ -677,13 +1050,24 @@ namespace NCPA {
                 using parent_t::init;
                 using parent_t::set_f_value;
 
+                /** @brief Default constructor. */
                 spline_nd()                                 = default;
+                /** @brief Default copy constructor. */
                 spline_nd( const spline_nd& )               = default;
+                /** @brief Default move constructor. */
                 spline_nd( spline_nd&& ) noexcept           = default;
+                /** @brief Default copy assignment operator. */
                 spline_nd& operator=( const spline_nd& )    = default;
+                /** @brief Default move assignment operator. */
                 spline_nd& operator=( spline_nd&& ) noexcept = default;
+                /** @brief Default virtual destructor. */
                 ~spline_nd() override                       = default;
 
+                /**
+                 * @brief Swap two `spline_nd` instances.
+                 * @param a First spline.
+                 * @param b Second spline.
+                 */
                 friend void swap( spline_nd<N, FloatType>& a,
                                   spline_nd<N, FloatType>& b ) noexcept {
                     using std::swap;
@@ -693,8 +1077,19 @@ namespace NCPA {
                     swap( a._f_vals, b._f_vals );
                 }
 
+                /**
+                 * @brief Return the fixed spatial dimensionality `N`.
+                 * @return `N`.
+                 */
                 size_t dimensions() const override { return N; }
 
+                /**
+                 * @brief Mutable accessor for the coordinate vector of axis
+                 *        @p n.
+                 * @param n Zero-based axis index (`0 <= n < N`).
+                 * @return Reference to the axis coordinate vector.
+                 * @throws InvalidDimensions if `n >= N`.
+                 */
                 AxesType& axes( size_t n ) {
                     if (n >= N) {
                         throw InvalidDimensions(
@@ -704,6 +1099,13 @@ namespace NCPA {
                     return _axes[ n ];
                 }
 
+                /**
+                 * @brief Const accessor for the coordinate vector of axis
+                 *        @p n.
+                 * @param n Zero-based axis index (`0 <= n < N`).
+                 * @return Const reference to the axis coordinate vector.
+                 * @throws InvalidDimensions if `n >= N`.
+                 */
                 const AxesType& axes( size_t n ) const {
                     if (n >= N) {
                         throw InvalidDimensions(
@@ -713,10 +1115,20 @@ namespace NCPA {
                     return _axes[ n ];
                 }
 
+                /**
+                 * @brief Mutable accessor for the dependent function value
+                 *        grid.
+                 * @return Reference to the underlying `FType` storage.
+                 */
                 FType& f() noexcept { return _f_vals; }
 
+                /**
+                 * @brief Const accessor for the dependent function value grid.
+                 * @return Const reference to the underlying `FType` storage.
+                 */
                 const FType& f() const noexcept { return _f_vals; }
 
+                /** @brief Clear all stored axes and function values. */
                 void clear() override {
                     for (auto& ax : _axes) {
                         ax.clear();
@@ -724,6 +1136,12 @@ namespace NCPA {
                     _f_vals.clear();
                 }
 
+                /**
+                 * @brief Resize all axes and the dependent value grid to match
+                 *        @p dims.
+                 * @param dims Vector of length `N` specifying axis sizes.
+                 * @throws DimensionsDoNotMatch if `dims.size() != N`.
+                 */
                 void init( std::vector<size_t> dims ) override {
                     this->_check_dimensions( dims );
                     for (size_t i = 0; i < N; ++i) {
@@ -736,11 +1154,24 @@ namespace NCPA {
                     }
                 }
 
+                /**
+                 * @brief Set a single coordinate value along an axis.
+                 * @param axnum Zero-based axis index.
+                 * @param index Zero-based point index along @p axnum.
+                 * @param val Coordinate value to store.
+                 */
                 void set_axis_value( size_t axnum, size_t index,
                                      FloatType val ) override {
                     this->axes( axnum ).at( index ) = val;
                 }
 
+                /**
+                 * @brief Set a function value using a multi-index offset
+                 *        vector.
+                 * @param offsets Vector of `N` zero-based grid indices.
+                 * @param val Function value to store.
+                 * @throws DimensionsDoNotMatch if `offsets.size() != N`.
+                 */
                 void set_f_value( const std::vector<size_t>& offsets,
                                   FloatType val ) override {
                     this->_check_dimensions( offsets );
@@ -754,6 +1185,12 @@ namespace NCPA {
                     }
                 }
 
+                /**
+                 * @brief Set a 1-D grid function value.
+                 * @param offset Zero-based index along axis 0.
+                 * @param val Function value to store.
+                 * @throws DimensionsDoNotMatch if `N != 1`.
+                 */
                 void set_f_value( size_t offset, FloatType val ) override {
                     if constexpr (N == 1) {
                         _f_vals.at( offset ) = val;
@@ -764,6 +1201,13 @@ namespace NCPA {
                     }
                 }
 
+                /**
+                 * @brief Set a 2-D grid function value.
+                 * @param o1 Zero-based index along axis 0.
+                 * @param o2 Zero-based index along axis 1.
+                 * @param val Function value to store.
+                 * @throws DimensionsDoNotMatch if `N != 2`.
+                 */
                 void set_f_value( size_t o1, size_t o2,
                                   FloatType val ) override {
                     if constexpr (N == 2) {
@@ -775,6 +1219,14 @@ namespace NCPA {
                     }
                 }
 
+                /**
+                 * @brief Set a 3-D grid function value.
+                 * @param o1 Zero-based index along axis 0.
+                 * @param o2 Zero-based index along axis 1.
+                 * @param o3 Zero-based index along axis 2.
+                 * @param val Function value to store.
+                 * @throws DimensionsDoNotMatch if `N != 3`.
+                 */
                 void set_f_value( size_t o1, size_t o2, size_t o3,
                                   FloatType val ) override {
                     if constexpr (N == 3) {
@@ -786,6 +1238,13 @@ namespace NCPA {
                     }
                 }
 
+                /**
+                 * @brief Return the `{front, back}` bounds of axis @p axis.
+                 * @param axis Zero-based axis index.
+                 * @return Pair `{min_coord, max_coord}`.
+                 * @throws InvalidDimensions if `axis >= N`.
+                 * @throws InterpolatorNotReady if the axis is empty.
+                 */
                 std::pair<FloatType, FloatType> axis_limits(
                     size_t axis ) const override {
                     const auto& ax = this->axes( axis );
@@ -797,6 +1256,12 @@ namespace NCPA {
                     return { ax.front(), ax.back() };
                 }
 
+                /**
+                 * @brief Return the total number of grid points across all
+                 *        axes.
+                 * @return Product of all `N` axis lengths, or `0` if any axis
+                 *         is empty.
+                 */
                 size_t size() const override {
                     size_t n = 1;
                     for (const auto& ax : _axes) {
@@ -813,12 +1278,24 @@ namespace NCPA {
                 FType _f_vals;
         };
 
+        /**
+         * @brief Convenience alias for a 1-D fixed-dimension spline base.
+         * @tparam FloatType Floating-point scalar type.
+         */
         template<typename FloatType>
         using spline1d = spline_nd<1, FloatType>;
 
+        /**
+         * @brief Convenience alias for a 2-D fixed-dimension spline base.
+         * @tparam FloatType Floating-point scalar type.
+         */
         template<typename FloatType>
         using spline2d = spline_nd<2, FloatType>;
 
+        /**
+         * @brief Convenience alias for a 3-D fixed-dimension spline base.
+         * @tparam FloatType Floating-point scalar type.
+         */
         template<typename FloatType>
         using spline3d = spline_nd<3, FloatType>;
     }  // namespace interpolation

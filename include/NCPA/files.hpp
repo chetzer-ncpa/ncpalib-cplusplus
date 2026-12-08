@@ -1,3 +1,32 @@
+/**
+ * @file NCPA/files.hpp
+ * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
+ * @date December 4, 2026
+ * @version 1.0.0
+ * @brief File I/O helper utilities for counting lines and writing columnar
+ *        data.
+ *
+ * Provides convenience functions in @ref NCPA::files for counting rows in
+ * arbitrary text files (@ref NCPA::files::count_rows_arbcol) and writing
+ * two-column datasets to output streams (@ref NCPA::files::print_2_columns).
+ * Legacy path-manipulation helpers remain present as deprecated wrappers over
+ * @c std::filesystem.
+ *
+ * @code{.cpp}
+ * #include "NCPA/files.hpp"
+ * #include <fstream>
+ * #include <iostream>
+ *
+ * double x[] = { 0.0, 1.0, 2.0 };
+ * double y[] = { 10.0, 20.0, 30.0 };
+ * std::ofstream out( "profile.dat" );
+ * NCPA::files::print_2_columns( out, 3, x, y, "\t" );
+ * out.close();
+ *
+ * size_t rows = NCPA::files::count_rows_arbcol( "profile.dat" );
+ * std::cout << "Rows written: " << rows << '\n';
+ * @endcode
+ */
 #pragma once
 
 #include <cstddef>
@@ -11,6 +40,10 @@
 #include <vector>
 
 namespace NCPA {
+    /**
+     * @namespace NCPA::files
+     * @brief File reading and formatted columnar output utilities.
+     */
     namespace files {
 
         [[deprecated( "Use std::filesystem::path::preferred_separator" )]]
@@ -99,10 +132,15 @@ namespace NCPA {
         }
 
         /**
-        @brief Counts the rows in a file.
-        @param filename The filename to count the rows from.
-        @returns The number of rows in the file.
-        */
+         * @brief Counts the number of lines (rows) in a text file.
+         *
+         * Counts newline-terminated lines as well as a final trailing line
+         * without a terminating newline character.
+         *
+         * @param filename Path to the file whose rows are to be counted.
+         * @return The total number of rows in the file.
+         * @throws std::invalid_argument If the file cannot be opened.
+         */
         inline size_t count_rows_arbcol( std::string_view filename ) {
             std::ifstream f { std::filesystem::path { filename } };
             if (!f.is_open()) {
@@ -152,14 +190,24 @@ namespace NCPA {
         }
 
         /**
-        @brief Prints two arbitrary columns to a stream with specified
-        delimiter.
-        @param out The stream to output to.
-        @param nz The number of values in each array.
-        @param col1 The first column.
-        @param col2 The second column.
-        @param del The delimiter.  Defaults to a single space.
-        */
+         * @brief Writes two parallel arrays as delimited columns to an output
+         *        stream.
+         *
+         * Outputs @p nz lines of the form @c col1[i] + del + col2[i] + '\n'.
+         *
+         * @tparam T Element type of the first column (must support stream
+         *         insertion).
+         * @tparam U Element type of the second column (must support stream
+         *         insertion).
+         * @param out Output stream to write to.
+         * @param nz Number of elements to write from each array.
+         * @param col1 Pointer to the first column array of at least @p nz
+         *        elements.
+         * @param col2 Pointer to the second column array of at least @p nz
+         *        elements.
+         * @param del Delimiter placed between column values (defaults to a
+         *        single space @c " ").
+         */
         template<typename T, typename U>
         void print_2_columns( std::ostream& out, size_t nz, const T *col1,
                               const U *col2, std::string_view del = " " ) {

@@ -1,3 +1,28 @@
+/**
+ * @file NCPA/linearalgebra/symmetric_matrix.hpp
+ * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
+ * @date December 4, 2026
+ * @version 1.0.0
+ * @brief Symmetric band-diagonal matrix implementation storing only the main
+ *        diagonal and upper superdiagonals.
+ *
+ * Defines `NCPA::linear::symmetric_matrix<ELEMENTTYPE>`, which inherits from
+ * `NCPA::linear::band_diagonal_matrix<ELEMENTTYPE>` and exploits symmetry
+ * (`A(i, j) == A(j, i)`) to store only diagonals with non-negative offset.
+ *
+ * @code{.cpp}
+ * #include "NCPA/linearalgebra.hpp"
+ *
+ * using namespace NCPA::linear;
+ *
+ * symmetric_matrix<double> S( 4, 4, 1, false );
+ * S.set_diagonal( std::vector<double>{ 2.0, 2.0, 2.0, 2.0 }, 0 );
+ * S.set_diagonal( std::vector<double>{ -1.0, -1.0, -1.0 }, 1 );
+ * // S.get(1, 0) automatically equals S.get(0, 1) == -1.0
+ * dense_vector<double> x( std::vector<double>{ 1.0, 2.0, 3.0, 4.0 } );
+ * auto y = S.right_multiply( x );
+ * @endcode
+ */
 #pragma once
 
 #include "NCPA/arrays.hpp"
@@ -27,6 +52,11 @@
 
 namespace NCPA {
     namespace linear {
+        /**
+         * @brief Symmetric band-diagonal matrix storing only the main diagonal
+         *        and upper superdiagonals.
+         * @tparam ELEMENTTYPE Numeric element type (real or complex).
+         */
         NCPA_LINEARALGEBRA_DECLARE_SPECIALIZED_TEMPLATE  //
             class symmetric_matrix<ELEMENTTYPE,
                                    _ENABLE_IF_ELEMENTTYPE_IS_NUMERIC>
@@ -46,6 +76,16 @@ namespace NCPA {
                 friend class basic_band_diagonal_linear_system_solver<
                     ELEMENTTYPE>;
 
+                /**
+                 * @brief Construct a square symmetric band-diagonal matrix.
+                 * @param nrows Number of rows.
+                 * @param ncols Number of columns (must equal @p nrows).
+                 * @param n_offdiags Initial number of upper/lower off-diagonals
+                 *                   to allocate.
+                 * @param has_ones_on_last_diagonals Optimization hint indicating
+                 *        whether the outermost band diagonals are identically 1.
+                 * @throws std::invalid_argument if @p nrows != @p ncols.
+                 */
                 symmetric_matrix( size_t nrows, size_t ncols,
                                   size_t n_offdiags,
                                   bool has_ones_on_last_diagonals ) :
@@ -63,17 +103,39 @@ namespace NCPA {
                     _prep_diagonals();
                 }
 
+                /**
+                 * @brief Construct a square symmetric matrix with zero initial
+                 *        off-diagonals and an outermost-ones hint.
+                 * @param nrows Number of rows.
+                 * @param ncols Number of columns (must equal @p nrows).
+                 * @param has_ones_on_last_diagonals Whether outermost band
+                 *        diagonals are identically 1.
+                 * @throws std::invalid_argument if @p nrows != @p ncols.
+                 */
                 symmetric_matrix( size_t nrows, size_t ncols,
                                   bool has_ones_on_last_diagonals ) :
                     symmetric_matrix<ELEMENTTYPE>(
                         nrows, ncols, 0, has_ones_on_last_diagonals ) {}
 
+                /**
+                 * @brief Construct a square symmetric matrix of the given size.
+                 * @param nrows Number of rows.
+                 * @param ncols Number of columns (must equal @p nrows).
+                 * @throws std::invalid_argument if @p nrows != @p ncols.
+                 */
                 symmetric_matrix( size_t nrows, size_t ncols ) :
                     symmetric_matrix<ELEMENTTYPE>( nrows, ncols, 0, false ) {}
 
+                /**
+                 * @brief Default-construct an empty 0x0 symmetric matrix.
+                 */
                 symmetric_matrix() :
                     symmetric_matrix<ELEMENTTYPE>( 0, 0, 0, false ) {}
 
+                /**
+                 * @brief Copy-construct from another symmetric matrix.
+                 * @param other Matrix to copy.
+                 */
                 symmetric_matrix(
                     const symmetric_matrix<ELEMENTTYPE>& other ) :
                     band_diagonal_matrix<ELEMENTTYPE>( other ),
@@ -82,19 +144,37 @@ namespace NCPA {
                         other._ones_on_last_diagonals
                     } {}
 
+                /**
+                 * @brief Construct a symmetric matrix by copying the upper
+                 *        triangle of a square abstract matrix.
+                 * @param other Source matrix to copy.
+                 * @throws std::invalid_argument if @p other is not square.
+                 */
                 symmetric_matrix( const abstract_matrix<ELEMENTTYPE>& other ) :
                     symmetric_matrix<ELEMENTTYPE>() {
                     this->copy( other );
                 }
 
+                /**
+                 * @brief Move-construct from another symmetric matrix.
+                 * @param source Matrix to move from.
+                 */
                 symmetric_matrix(
                     symmetric_matrix<ELEMENTTYPE>&& source ) noexcept :
                     symmetric_matrix<ELEMENTTYPE>() {
                     swap( *this, source );
                 }
 
+                /**
+                 * @brief Virtual destructor.
+                 */
                 virtual ~symmetric_matrix() = default;
 
+                /**
+                 * @brief Swap two symmetric matrices.
+                 * @param a First matrix.
+                 * @param b Second matrix.
+                 */
                 friend void swap( symmetric_matrix<ELEMENTTYPE>& a,
                                   symmetric_matrix<ELEMENTTYPE>& b ) noexcept {
                     using std::swap;
@@ -106,12 +186,25 @@ namespace NCPA {
                           b._ones_on_last_diagonals );
                 }
 
+                /**
+                 * @brief Copy-and-swap assignment operator.
+                 * @param other Matrix value to assign from.
+                 * @return Reference to `*this`.
+                 */
                 symmetric_matrix<ELEMENTTYPE>& operator=(
                     symmetric_matrix<ELEMENTTYPE> other ) noexcept {
                     swap( *this, other );
                     return *this;
                 }
 
+                /**
+                 * @brief Add a scaled symmetric matrix to this matrix in place.
+                 * @param babs Symmetric matrix to add.
+                 * @param modifier Scalar multiplier applied to @p babs.
+                 * @return Reference to `*this`.
+                 * @throws std::invalid_argument if dimensions differ or @p babs
+                 *         is not symmetric.
+                 */
                 virtual symmetric_matrix<ELEMENTTYPE>& add(
                     const abstract_matrix<ELEMENTTYPE>& babs,
                     ELEMENTTYPE modifier = NCPA::math::one<ELEMENTTYPE>() )
@@ -159,6 +252,11 @@ namespace NCPA {
                     return *this;
                 }
 
+                /**
+                 * @brief Add a scalar value to every stored band element.
+                 * @param b Scalar value to add.
+                 * @return Reference to `*this`.
+                 */
                 virtual symmetric_matrix<ELEMENTTYPE>& add(
                     ELEMENTTYPE b ) override {
                     for (size_t ind1 = 0; ind1 < contents().size(); ++ind1) {
@@ -177,6 +275,15 @@ namespace NCPA {
                     return *this;
                 }
 
+                /**
+                 * @brief Export the full symmetric matrix into a 2-D C array.
+                 * @param nrows Row count (populated if @p vals is null or @p nrows is 0).
+                 * @param ncols Column count (populated if @p vals is null or @p ncols is 0).
+                 * @param vals Pointer to a 2-D array; allocated if null.
+                 * @return Reference to `*this`.
+                 * @throws std::invalid_argument if non-zero @p nrows or @p ncols
+                 *         do not match matrix dimensions.
+                 */
                 virtual symmetric_matrix<ELEMENTTYPE>& as_array(
                     size_t& nrows, size_t& ncols,
                     ELEMENTTYPE **& vals ) override {
@@ -220,6 +327,11 @@ namespace NCPA {
                     return *this;
                 }
 
+                /**
+                 * @brief Return the column indices within the band for a given row.
+                 * @param row Zero-based row index.
+                 * @return Vector of valid band column indices.
+                 */
                 virtual std::vector<size_t> band_column_indices(
                     size_t row ) const override {
                     std::vector<size_t> inds;
@@ -238,6 +350,11 @@ namespace NCPA {
                     return inds;
                 }
 
+                /**
+                 * @brief Return the row indices within the band for a given column.
+                 * @param col Zero-based column index.
+                 * @return Vector of valid band row indices.
+                 */
                 virtual std::vector<size_t> band_row_indices(
                     size_t col ) const override {
                     std::vector<size_t> inds;
@@ -256,6 +373,10 @@ namespace NCPA {
                     return inds;
                 }
 
+                /**
+                 * @brief Return total bandwidth `1 + 2 * upper_bandwidth()`.
+                 * @return Total matrix bandwidth, or 0 if empty/zero.
+                 */
                 virtual size_t bandwidth() const override {
                     if (this->is_empty()) {
                         return 0;
@@ -268,6 +389,10 @@ namespace NCPA {
                     return 1 + 2 * ubw;
                 }
 
+                /**
+                 * @brief Clear all elements and reset dimensions to 0x0.
+                 * @return Reference to `*this`.
+                 */
                 virtual symmetric_matrix<ELEMENTTYPE>& clear() override {
                     this->_nrows   = 0;
                     this->_ncols   = 0;
@@ -279,12 +404,22 @@ namespace NCPA {
                     return *this;
                 }
 
+                /**
+                 * @brief Create a polymorphic deep copy of this matrix.
+                 * @return Owning pointer to the cloned matrix.
+                 */
                 virtual std::unique_ptr<abstract_matrix<ELEMENTTYPE>> clone()
                     const override {
                     return std::make_unique<symmetric_matrix<ELEMENTTYPE>>(
                         *this );
                 }
 
+                /**
+                 * @brief Copy the main and upper diagonals from another square matrix.
+                 * @param other Source matrix.
+                 * @return Reference to `*this`.
+                 * @throws std::invalid_argument if @p other is not square.
+                 */
                 virtual symmetric_matrix<ELEMENTTYPE>& copy(
                     const abstract_matrix<ELEMENTTYPE>& other ) override {
                     if (!other.is_square()) {
@@ -311,6 +446,12 @@ namespace NCPA {
                     return *this;
                 }
 
+                /**
+                 * @brief Map a signed diagonal offset to an internal storage index.
+                 * @param diag Signed diagonal offset (negative mirrors positive).
+                 * @param ind1 Output internal diagonal index (`|diag|`).
+                 * @return `true` if the diagonal slot exists in storage.
+                 */
                 virtual bool diag2internal( int diag,
                                             int& ind1 ) const override {
                     ind1 = std::abs( diag );
@@ -319,6 +460,10 @@ namespace NCPA {
                                     < contents().size() );
                 }
 
+                /**
+                 * @brief Return all populated signed diagonal offsets in ascending order.
+                 * @return Vector of diagonal offsets (including mirrored subdiagonals).
+                 */
                 virtual std::vector<int> diagonals() const override {
                     std::vector<int> diags;
                     if (this->is_zero()) {
@@ -341,12 +486,22 @@ namespace NCPA {
                     return diags;
                 }
 
+                /**
+                 * @brief Downcast an abstract matrix pointer to `const symmetric_matrix*`.
+                 * @param in Base class pointer.
+                 * @return Cast pointer, or `nullptr` if @p in is not a `symmetric_matrix`.
+                 */
                 const symmetric_matrix<ELEMENTTYPE> *downcast(
                     const abstract_matrix<ELEMENTTYPE> *in ) const {
                     return dynamic_cast<const symmetric_matrix<ELEMENTTYPE> *>(
                         in );
                 }
 
+                /**
+                 * @brief Test approximate element-wise equality against another matrix.
+                 * @param other Matrix to compare with.
+                 * @return `true` if shapes and entries match within tolerance.
+                 */
                 virtual bool equals( const abstract_matrix<ELEMENTTYPE>&
                                          other ) const override {
                     if (this->rows() != other.rows()
@@ -388,11 +543,20 @@ namespace NCPA {
                     return true;
                 }
 
+                /**
+                 * @brief Create a default-constructed empty `symmetric_matrix`.
+                 * @return Owning pointer to the new empty matrix.
+                 */
                 virtual std::unique_ptr<abstract_matrix<ELEMENTTYPE>>
                     fresh_clone() const override {
                     return std::make_unique<symmetric_matrix<ELEMENTTYPE>>();
                 }
 
+                /**
+                 * @brief Extract a column as a sparse vector.
+                 * @param col Zero-based column index.
+                 * @return Owning pointer to the column vector.
+                 */
                 virtual std::unique_ptr<abstract_vector<ELEMENTTYPE>>
                     get_column( size_t col ) const override {
                     auto v = std::make_unique<sparse_vector<ELEMENTTYPE>>(
@@ -419,6 +583,12 @@ namespace NCPA {
                     return v;
                 }
 
+                /**
+                 * @brief Extract a diagonal as a dense vector.
+                 * @param offset Signed diagonal offset (0 = main, positive = super,
+                 *               negative = sub).
+                 * @return Owning pointer to the diagonal vector.
+                 */
                 virtual std::unique_ptr<abstract_vector<ELEMENTTYPE>>
                     get_diagonal( int offset = 0 ) const override {
                     const size_t dsize = this->diagonal_size( offset );
@@ -434,21 +604,43 @@ namespace NCPA {
                     return std::make_unique<dense_vector<ELEMENTTYPE>>( diag );
                 }
 
+                /**
+                 * @brief Extract a row as a sparse vector (identical to `get_column(row)`).
+                 * @param row Zero-based row index.
+                 * @return Owning pointer to the row vector.
+                 */
                 virtual std::unique_ptr<abstract_vector<ELEMENTTYPE>> get_row(
                     size_t row ) const override {
                     return this->get_column( row );
                 }
 
+                /**
+                 * @brief Check whether storage is populated for a diagonal offset.
+                 * @param diag Signed diagonal offset.
+                 * @return `true` if the diagonal is defined and non-empty.
+                 */
                 virtual bool has_diagonal( int diag ) const override {
                     int idx = 0;
                     return this->diag2internal( diag, idx )
                         && !contents()[ static_cast<size_t>( idx ) ].empty();
                 }
 
+                /**
+                 * @brief Return a human-readable identifier for this matrix class.
+                 * @return Identifier string.
+                 */
                 virtual std::string id() const override {
                     return "NCPA symmetric band-diagonal matrix";
                 }
 
+                /**
+                 * @brief Convert internal diagonal storage coordinates to `(row, col)`.
+                 * @param ind1 Internal diagonal index (non-negative offset).
+                 * @param ind2 Position along the diagonal.
+                 * @param row Output row index.
+                 * @param col Output column index (`ind1 + ind2`).
+                 * @return Status indicating validity and allocation state.
+                 */
                 virtual diagonal_index_status_t internal2rowcol(
                     const size_t& ind1, const size_t& ind2, int& row,
                     int& col ) const override {
@@ -465,6 +657,13 @@ namespace NCPA {
                     }
                 }
 
+                /**
+                 * @brief Reset this matrix to a square identity matrix.
+                 * @param nrows Number of rows.
+                 * @param ncols Number of columns (must equal @p nrows).
+                 * @return Reference to `*this`.
+                 * @throws std::invalid_argument if @p nrows != @p ncols.
+                 */
                 virtual symmetric_matrix<ELEMENTTYPE>& identity(
                     size_t nrows, size_t ncols ) override {
                     if (nrows != ncols) {
@@ -483,12 +682,24 @@ namespace NCPA {
                     return *this;
                 }
 
+                /**
+                 * @brief Report whether this matrix is band-diagonal (always `true`).
+                 * @return `true`.
+                 */
                 virtual bool is_band_diagonal() const override { return true; }
 
+                /**
+                 * @brief Report whether all non-zero entries lie on the main diagonal.
+                 * @return `true` if `upper_bandwidth() == 0`.
+                 */
                 virtual bool is_diagonal() const override {
                     return this->upper_bandwidth() == 0;
                 }
 
+                /**
+                 * @brief Report whether this matrix equals the identity matrix within tolerance.
+                 * @return `true` if square, diagonal, and all main diagonal entries equal 1.
+                 */
                 virtual bool is_identity() const override {
                     if (this->is_empty() || !this->is_square()
                         || !this->is_diagonal()) {
@@ -506,12 +717,25 @@ namespace NCPA {
                     return true;
                 }
 
+                /**
+                 * @brief Report whether this symmetric matrix is lower triangular (i.e., diagonal).
+                 * @return `true` if diagonal.
+                 */
                 virtual bool is_lower_triangular() const override {
                     return this->is_diagonal();
                 }
 
+                /**
+                 * @brief Report whether this matrix is symmetric (always `true`).
+                 * @return `true`.
+                 */
                 virtual bool is_symmetric() const override { return true; }
 
+                /**
+                 * @brief Test whether another abstract matrix is a `symmetric_matrix`.
+                 * @param b Matrix to test.
+                 * @return `true` if @p b dynamically casts to `symmetric_matrix`.
+                 */
                 virtual bool is_this_subclass(
                     const abstract_matrix<ELEMENTTYPE>& b ) const override {
                     return dynamic_cast<const symmetric_matrix<ELEMENTTYPE> *>(
@@ -519,14 +743,29 @@ namespace NCPA {
                         != nullptr;
                 }
 
+                /**
+                 * @brief Report whether all non-zero entries lie within bandwidth 1.
+                 * @return `true` if `upper_bandwidth() <= 1`.
+                 */
                 virtual bool is_tridiagonal() const override {
                     return this->upper_bandwidth() <= 1;
                 }
 
+                /**
+                 * @brief Report whether this symmetric matrix is upper triangular (i.e., diagonal).
+                 * @return `true` if diagonal.
+                 */
                 virtual bool is_upper_triangular() const override {
                     return this->is_diagonal();
                 }
 
+                /**
+                 * @brief Test whether entry `(r, c)` is zero within tolerance.
+                 * @param r Zero-based row index.
+                 * @param c Zero-based column index.
+                 * @param tol Absolute tolerance threshold.
+                 * @return `true` if `|get(r, c)| <= tol` or matrix is empty.
+                 */
                 virtual bool is_zero( size_t r, size_t c,
                                       double tol = 1.0e-12 ) const override {
                     if (this->is_empty()) {
@@ -535,6 +774,12 @@ namespace NCPA {
                     return std::abs( this->get( r, c ) ) <= tol;
                 }
 
+                /**
+                 * @brief Compute left vector-matrix product `x^T * A` (equals `A * x` by symmetry).
+                 * @param x Input vector of length `rows()`.
+                 * @return Owning pointer to the resulting dense vector.
+                 * @throws std::invalid_argument if `x.size() != rows()`.
+                 */
                 virtual std::unique_ptr<abstract_vector<ELEMENTTYPE>>
                     left_multiply( const abstract_vector<ELEMENTTYPE>& x )
                         const override {
@@ -549,10 +794,21 @@ namespace NCPA {
                     return _sym_vec_multiply( x );
                 }
 
+                /**
+                 * @brief Return the lower bandwidth (equal to `upper_bandwidth()`).
+                 * @return Number of non-zero subdiagonals.
+                 */
                 virtual size_t lower_bandwidth() const override {
                     return this->upper_bandwidth();
                 }
 
+                /**
+                 * @brief Multiply this symmetric matrix by another matrix on the right.
+                 * @param other Right-hand matrix operand.
+                 * @return Owning pointer to the product (`band_diagonal_matrix` for band/symmetric
+                 *         operands, or `dense_matrix` for general operands).
+                 * @throws std::invalid_argument if dimensions are incompatible.
+                 */
                 virtual std::unique_ptr<abstract_matrix<ELEMENTTYPE>> multiply(
                     const abstract_matrix<ELEMENTTYPE>& other )
                     const override {
@@ -658,6 +914,13 @@ namespace NCPA {
                     return product;
                 }
 
+                /**
+                 * @brief Resize the matrix to `r x c` (must be square).
+                 * @param r New number of rows.
+                 * @param c New number of columns (must equal @p r).
+                 * @return Reference to `*this`.
+                 * @throws std::invalid_argument if @p r != @p c.
+                 */
                 virtual symmetric_matrix<ELEMENTTYPE>& resize(
                     size_t r, size_t c ) override {
                     if (r != c) {
@@ -687,6 +950,12 @@ namespace NCPA {
                     return *this;
                 }
 
+                /**
+                 * @brief Compute right matrix-vector product `A * x`.
+                 * @param x Input vector of length `columns()`.
+                 * @return Owning pointer to the resulting dense vector.
+                 * @throws std::invalid_argument if `x.size() != columns()`.
+                 */
                 virtual std::unique_ptr<abstract_vector<ELEMENTTYPE>>
                     right_multiply( const abstract_vector<ELEMENTTYPE>& x )
                         const override {
@@ -701,6 +970,14 @@ namespace NCPA {
                     return _sym_vec_multiply( x );
                 }
 
+                /**
+                 * @brief Map `(row, col)` to internal upper-diagonal storage indices.
+                 * @param row Zero-based row index.
+                 * @param col Zero-based column index.
+                 * @param ind1 Output internal diagonal index (`|col - row|`).
+                 * @param ind2 Output offset along the diagonal (`min(row, col)`).
+                 * @return Status indicating validity and allocation state.
+                 */
                 virtual diagonal_index_status_t rowcol2internal(
                     const size_t& row, const size_t& col, int& ind1,
                     int& ind2 ) const override {
@@ -724,6 +1001,12 @@ namespace NCPA {
                     }
                 }
 
+                /**
+                 * @brief Scale stored band entries element-wise by another matrix.
+                 * @param b Matrix of matching dimensions providing scale factors.
+                 * @return Reference to `*this`.
+                 * @throws std::invalid_argument if dimensions differ.
+                 */
                 virtual symmetric_matrix<ELEMENTTYPE>& scale(
                     const abstract_matrix<ELEMENTTYPE>& b ) override {
                     this->check_size( b );
@@ -742,12 +1025,26 @@ namespace NCPA {
                     return *this;
                 }
 
+                /**
+                 * @brief Scale all entries by a scalar value.
+                 * @param val Scalar multiplier.
+                 * @return Reference to `*this`.
+                 */
                 virtual symmetric_matrix<ELEMENTTYPE>& scale(
                     ELEMENTTYPE val ) override {
                     band_diagonal_matrix<ELEMENTTYPE>::scale( val );
                     return *this;
                 }
 
+                /**
+                 * @brief Set entry `(row, col)` (and symmetrically `(col, row)`), expanding
+                 *        the band as needed.
+                 * @param row Zero-based row index.
+                 * @param col Zero-based column index.
+                 * @param val Value to assign.
+                 * @return Reference to `*this`.
+                 * @throws std::out_of_range if `(row, col)` is out of bounds.
+                 */
                 virtual symmetric_matrix<ELEMENTTYPE>& set(
                     size_t row, size_t col, ELEMENTTYPE val ) override {
                     this->check_size( row, col );
@@ -767,6 +1064,11 @@ namespace NCPA {
                     return *this;
                 }
 
+                /**
+                 * @brief Set every allocated diagonal entry to a constant value.
+                 * @param val Value to fill.
+                 * @return Reference to `*this`.
+                 */
                 virtual symmetric_matrix<ELEMENTTYPE>& set(
                     ELEMENTTYPE val ) override {
                     for (size_t i = 0; i < contents().size(); ++i) {
@@ -777,6 +1079,12 @@ namespace NCPA {
                     return *this;
                 }
 
+                /**
+                 * @brief Disallowed full-column setter (throws `std::logic_error` because
+                 *        subdiagonals cannot be set independently of superdiagonals).
+                 * @return Does not return.
+                 * @throws std::logic_error Always thrown.
+                 */
                 virtual symmetric_matrix<ELEMENTTYPE>& set_column(
                     size_t, const std::vector<ELEMENTTYPE>& ) override {
                     throw std::logic_error(
@@ -785,6 +1093,15 @@ namespace NCPA {
                         "matrix cannot be set." );
                 }
 
+                /**
+                 * @brief Set selected upper-triangle entries in a column.
+                 * @param column Zero-based column index.
+                 * @param nvals Number of entries to set.
+                 * @param row_inds Array of row indices (each must satisfy `row_inds[i] <= column`).
+                 * @param vals Array of values to assign.
+                 * @return Reference to `*this`.
+                 * @throws std::range_error if any row index lies below the main diagonal.
+                 */
                 virtual symmetric_matrix<ELEMENTTYPE>& set_column(
                     size_t column, size_t nvals, const size_t *row_inds,
                     const ELEMENTTYPE *vals ) override {
@@ -801,6 +1118,12 @@ namespace NCPA {
                     return *this;
                 }
 
+                /**
+                 * @brief Set all upper-band entries in a column to a constant value.
+                 * @param col Zero-based column index.
+                 * @param val Constant value to assign.
+                 * @return Reference to `*this`.
+                 */
                 virtual symmetric_matrix<ELEMENTTYPE>& set_column(
                     size_t col, ELEMENTTYPE val ) override {
                     const std::ptrdiff_t icol
@@ -813,6 +1136,14 @@ namespace NCPA {
                     return *this;
                 }
 
+                /**
+                 * @brief Set values along a diagonal (and its symmetric counterpart).
+                 * @param nvals Number of values to copy.
+                 * @param vals Pointer to source values.
+                 * @param offset Signed diagonal offset (stored at `|offset|`).
+                 * @return Reference to `*this`.
+                 * @throws std::out_of_range if @p nvals exceeds the diagonal length.
+                 */
                 virtual symmetric_matrix<ELEMENTTYPE>& set_diagonal(
                     size_t nvals, const ELEMENTTYPE *vals,
                     int offset = 0 ) override {
@@ -833,6 +1164,15 @@ namespace NCPA {
                     return *this;
                 }
 
+                /**
+                 * @brief Set selected upper-triangle entries in a row.
+                 * @param row Zero-based row index.
+                 * @param nvals Number of entries to set.
+                 * @param column_inds Array of column indices (each must satisfy `column_inds[i] >= row`).
+                 * @param vals Array of values to assign.
+                 * @return Reference to `*this`.
+                 * @throws std::range_error if any column index lies below the main diagonal.
+                 */
                 virtual symmetric_matrix<ELEMENTTYPE>& set_row(
                     size_t row, size_t nvals, const size_t *column_inds,
                     const ELEMENTTYPE *vals ) override {
@@ -848,6 +1188,12 @@ namespace NCPA {
                     return *this;
                 }
 
+                /**
+                 * @brief Disallowed full-row setter (throws `std::logic_error` because
+                 *        subdiagonals cannot be set independently).
+                 * @return Does not return.
+                 * @throws std::logic_error Always thrown.
+                 */
                 virtual symmetric_matrix<ELEMENTTYPE>& set_row(
                     size_t, const std::vector<ELEMENTTYPE>& ) override {
                     throw std::logic_error(
@@ -856,6 +1202,12 @@ namespace NCPA {
                         "cannot be set." );
                 }
 
+                /**
+                 * @brief Set all upper-band entries in a row to a constant value.
+                 * @param row Zero-based row index.
+                 * @param val Constant value to assign.
+                 * @return Reference to `*this`.
+                 */
                 virtual symmetric_matrix<ELEMENTTYPE>& set_row(
                     size_t row, ELEMENTTYPE val ) override {
                     const size_t cmax
@@ -866,10 +1218,18 @@ namespace NCPA {
                     return *this;
                 }
 
+                /**
+                 * @brief Transpose in place (no-op for a symmetric matrix).
+                 * @return Reference to `*this`.
+                 */
                 virtual symmetric_matrix<ELEMENTTYPE>& transpose() override {
                     return *this;
                 }
 
+                /**
+                 * @brief Return the highest superdiagonal index containing a non-zero entry.
+                 * @return Upper bandwidth (0 for diagonal or zero matrices).
+                 */
                 virtual size_t upper_bandwidth() const override {
                     for (size_t k = _n_offdiag; k > 0; --k) {
                         if (k < contents().size()) {
@@ -883,6 +1243,13 @@ namespace NCPA {
                     return 0;
                 }
 
+                /**
+                 * @brief Zero entry `(row, col)` (and symmetrically `(col, row)`).
+                 * @param row Zero-based row index.
+                 * @param col Zero-based column index.
+                 * @return Reference to `*this`.
+                 * @throws std::out_of_range if `(row, col)` is out of bounds.
+                 */
                 virtual symmetric_matrix<ELEMENTTYPE>& zero(
                     size_t row, size_t col ) override {
                     this->check_size( row, col );
@@ -896,6 +1263,10 @@ namespace NCPA {
                     return *this;
                 }
 
+                /**
+                 * @brief Zero all entries while preserving matrix dimensions.
+                 * @return Reference to `*this`.
+                 */
                 virtual symmetric_matrix<ELEMENTTYPE>& zero() override {
                     _n_offdiag     = 0;
                     this->_n_lower = 0;

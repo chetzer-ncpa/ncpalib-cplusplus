@@ -1,3 +1,24 @@
+/**
+ * @file NCPA/linearalgebra/band_diagonal_matrix.hpp
+ * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
+ * @date December 4, 2026
+ * @version 1.0.0
+ * @brief Band-diagonal matrix storage backend implementing `abstract_matrix`.
+ *
+ * Implements `NCPA::linear::band_diagonal_matrix`, storing only diagonals
+ * within the active lower and upper bandwidths in diagonal-major vectors,
+ * together with `diagonal_index_status_t` for internal index validation.
+ *
+ * @code{.cpp}
+ * #include "NCPA/linearalgebra/band_diagonal_matrix.hpp"
+ *
+ * NCPA::linear::band_diagonal_matrix<double> B( 4, 4, 1, 1 );
+ * B.set_diagonal( { 2.0, 2.0, 2.0, 2.0 }, 0 );
+ * B.set_diagonal( { -1.0, -1.0, -1.0 }, 1 );
+ * B.set_diagonal( { -1.0, -1.0, -1.0 }, -1 );
+ * bool tri = B.is_tridiagonal(); // true
+ * @endcode
+ */
 #pragma once
 
 #include "NCPA/arrays.hpp"
@@ -27,12 +48,19 @@
 namespace NCPA {
     namespace linear {
 
+        /**
+         * @brief Status returned when translating between `(row, col)` and internal diagonal indices.
+         */
         enum class diagonal_index_status_t {
-            INVALID,
-            VALID_BUT_NOT_DEFINED,
-            VALID
+            INVALID,               ///< Coordinate is outside matrix bounds or allocated band.
+            VALID_BUT_NOT_DEFINED, ///< Coordinate is within the allocated band, but its diagonal vector has not been populated to that index.
+            VALID                  ///< Coordinate maps to a valid, populated internal element.
         };
 
+        /**
+         * @brief Band-diagonal matrix backend storing only diagonals within its lower and upper bandwidths.
+         * @tparam ELEMENTTYPE Numeric element type (floating-point or complex).
+         */
         NCPA_LINEARALGEBRA_DECLARE_SPECIALIZED_TEMPLATE  //
             class band_diagonal_matrix<ELEMENTTYPE,
                                        _ENABLE_IF_ELEMENTTYPE_IS_NUMERIC>
@@ -47,6 +75,13 @@ namespace NCPA {
                 friend class basic_band_diagonal_linear_system_solver<
                     ELEMENTTYPE>;
 
+                /**
+                 * @brief Constructs a band-diagonal matrix with specified dimensions and initial bandwidths.
+                 * @param nrows Number of rows.
+                 * @param ncols Number of columns.
+                 * @param n_lower_offdiags Initial number of allocated subdiagonals.
+                 * @param n_upper_offdiags Initial number of allocated superdiagonals.
+                 */
                 band_diagonal_matrix( size_t nrows, size_t ncols,
                                       size_t n_lower_offdiags,
                                       size_t n_upper_offdiags ) :
@@ -57,12 +92,24 @@ namespace NCPA {
                     _prep_diagonals();
                 }
 
+                /**
+                 * @brief Constructs a zero-initialized diagonal-only band matrix of size `nrows x ncols`.
+                 * @param nrows Number of rows.
+                 * @param ncols Number of columns.
+                 */
                 band_diagonal_matrix( size_t nrows, size_t ncols ) :
                     band_diagonal_matrix<ELEMENTTYPE>( nrows, ncols, 0, 0 ) {}
 
+                /**
+                 * @brief Default constructor creating an empty 0x0 band-diagonal matrix.
+                 */
                 band_diagonal_matrix() :
                     band_diagonal_matrix<ELEMENTTYPE>( 0, 0, 0, 0 ) {}
 
+                /**
+                 * @brief Copy constructor.
+                 * @param other Band-diagonal matrix to copy.
+                 */
                 band_diagonal_matrix(
                     const band_diagonal_matrix<ELEMENTTYPE>& other ) :
                     abstract_matrix<ELEMENTTYPE>( other ),
@@ -72,20 +119,36 @@ namespace NCPA {
                     _n_upper { other._n_upper },
                     _contents { other._contents } {}
 
+                /**
+                 * @brief Converting constructor copying any `abstract_matrix` into band-diagonal storage.
+                 * @param other Source matrix backend.
+                 */
                 band_diagonal_matrix(
                     const abstract_matrix<ELEMENTTYPE>& other ) :
                     band_diagonal_matrix<ELEMENTTYPE>() {
                     this->copy( other );
                 }
 
+                /**
+                 * @brief Move constructor.
+                 * @param source Band-diagonal matrix to move from.
+                 */
                 band_diagonal_matrix(
                     band_diagonal_matrix<ELEMENTTYPE>&& source ) noexcept :
                     band_diagonal_matrix<ELEMENTTYPE>() {
                     swap( *this, source );
                 }
 
+                /**
+                 * @brief Virtual destructor.
+                 */
                 virtual ~band_diagonal_matrix() = default;
 
+                /**
+                 * @brief Exchanges the state of two band-diagonal matrices.
+                 * @param a First matrix.
+                 * @param b Second matrix.
+                 */
                 friend void swap(
                     band_diagonal_matrix<ELEMENTTYPE>& a,
                     band_diagonal_matrix<ELEMENTTYPE>& b ) noexcept {
@@ -99,12 +162,25 @@ namespace NCPA {
                     swap( a._contents, b._contents );
                 }
 
+                /**
+                 * @brief Copy-and-swap assignment operator.
+                 * @param other Matrix to assign from.
+                 * @return Reference to `*this`.
+                 */
                 band_diagonal_matrix<ELEMENTTYPE>& operator=(
                     band_diagonal_matrix<ELEMENTTYPE> other ) noexcept {
                     swap( *this, other );
                     return *this;
                 }
 
+                /**
+                 * @brief Adds `modifier * babs` in place, expanding the band as needed.
+                 * @param babs Matrix to add.
+                 * @param modifier Scalar multiplier applied to `babs` (default 1).
+                 * @return Reference to `*this`.
+                 * @throws std::invalid_argument If matrix dimensions differ.
+                 * @throws std::logic_error If internal diagonal mapping fails.
+                 */
                 virtual band_diagonal_matrix<ELEMENTTYPE>& add(
                     const abstract_matrix<ELEMENTTYPE>& babs,
                     ELEMENTTYPE modifier = NCPA::math::one<ELEMENTTYPE>() )
@@ -155,6 +231,11 @@ namespace NCPA {
                     return *this;
                 }
 
+                /**
+                 * @brief Adds scalar `b` to every element within the allocated diagonals.
+                 * @param b Scalar offset.
+                 * @return Reference to `*this`.
+                 */
                 virtual band_diagonal_matrix<ELEMENTTYPE>& add(
                     ELEMENTTYPE b ) override {
                     for (size_t ind1 = 0; ind1 < _contents.size(); ++ind1) {
@@ -173,6 +254,14 @@ namespace NCPA {
                     return *this;
                 }
 
+                /**
+                 * @brief Exports the matrix to a 2-D dense C array, allocating if `vals == nullptr`.
+                 * @param nrows In/out row count.
+                 * @param ncols In/out column count.
+                 * @param vals Destination 2-D array pointer.
+                 * @return Reference to `*this`.
+                 * @throws std::invalid_argument If provided dimensions do not match.
+                 */
                 virtual band_diagonal_matrix<ELEMENTTYPE>& as_array(
                     size_t& nrows, size_t& ncols,
                     ELEMENTTYPE **& vals ) override {
@@ -212,6 +301,11 @@ namespace NCPA {
                     return *this;
                 }
 
+                /**
+                 * @brief Returns all column indices that fall within the allocated band for `row`.
+                 * @param row Zero-based row index.
+                 * @return Sorted vector of in-band column indices.
+                 */
                 virtual std::vector<size_t> band_column_indices(
                     size_t row ) const {
                     std::vector<size_t> inds;
@@ -230,6 +324,11 @@ namespace NCPA {
                     return inds;
                 }
 
+                /**
+                 * @brief Returns all row indices that fall within the allocated band for `col`.
+                 * @param col Zero-based column index.
+                 * @return Sorted vector of in-band row indices.
+                 */
                 virtual std::vector<size_t> band_row_indices(
                     size_t col ) const {
                     std::vector<size_t> inds;
@@ -248,6 +347,10 @@ namespace NCPA {
                     return inds;
                 }
 
+                /**
+                 * @brief Returns the span of populated diagonals (`last_diag - first_diag + 1`, or 0 if none).
+                 * @return Active diagonal bandwidth.
+                 */
                 virtual size_t bandwidth() const override {
                     bool found   = false;
                     int first_d  = 0;
@@ -268,11 +371,21 @@ namespace NCPA {
                                  : 0;
                 }
 
+                /**
+                 * @brief Builds a compatible `sparse_vector` of length `n`.
+                 * @param n Initial logical length (default 0).
+                 * @return Owning pointer to a new `sparse_vector`.
+                 */
                 virtual std::unique_ptr<abstract_vector<ELEMENTTYPE>>
                     build_vector( size_t n = 0 ) const override {
                     return std::make_unique<sparse_vector<ELEMENTTYPE>>( n );
                 }
 
+                /**
+                 * @brief Zeroes elements smaller than `tol` and clears diagonals that become entirely zero.
+                 * @param tol Zeroing tolerance.
+                 * @return Reference to `*this`.
+                 */
                 virtual band_diagonal_matrix<ELEMENTTYPE>& clean(
                     ELEMENTTYPE tol ) override {
                     for (auto& diag : _contents) {
@@ -289,6 +402,10 @@ namespace NCPA {
                     return *this;
                 }
 
+                /**
+                 * @brief Clears all stored diagonals and resets dimensions and bandwidths to zero.
+                 * @return Reference to `*this`.
+                 */
                 virtual band_diagonal_matrix<ELEMENTTYPE>& clear() override {
                     _nrows   = 0;
                     _ncols   = 0;
@@ -299,14 +416,26 @@ namespace NCPA {
                     return *this;
                 }
 
+                /**
+                 * @brief Creates a deep copy of this band-diagonal matrix.
+                 * @return Owning pointer to the cloned matrix.
+                 */
                 virtual std::unique_ptr<abstract_matrix<ELEMENTTYPE>> clone()
                     const override {
                     return std::make_unique<band_diagonal_matrix<ELEMENTTYPE>>(
                         *this );
                 }
 
+                /**
+                 * @brief Returns the number of columns.
+                 * @return Column count.
+                 */
                 virtual size_t columns() const override { return _ncols; }
 
+                /**
+                 * @brief Conjugates all stored elements in place (no-op for real types).
+                 * @return Reference to `*this`.
+                 */
                 virtual band_diagonal_matrix<ELEMENTTYPE>& conjugate()
                     override {
                     if constexpr (NCPA::types::is_complex<ELEMENTTYPE>::value) {
@@ -319,15 +448,28 @@ namespace NCPA {
                     return *this;
                 }
 
+                /**
+                 * @brief Returns a mutable reference to the internal vector of stored diagonals.
+                 * @return Reference to internal diagonal storage.
+                 */
                 virtual std::vector<std::vector<ELEMENTTYPE>>& contents() {
                     return _contents;
                 }
 
+                /**
+                 * @brief Returns a const reference to the internal vector of stored diagonals.
+                 * @return Const reference to internal diagonal storage.
+                 */
                 virtual const std::vector<std::vector<ELEMENTTYPE>>& contents()
                     const {
                     return _contents;
                 }
 
+                /**
+                 * @brief Copies nonzero diagonals from `other` into this band-diagonal matrix.
+                 * @param other Source matrix backend.
+                 * @return Reference to `*this`.
+                 */
                 virtual band_diagonal_matrix<ELEMENTTYPE>& copy(
                     const abstract_matrix<ELEMENTTYPE>& other ) override {
                     this->clear().resize( other.rows(), other.columns() );
@@ -344,6 +486,12 @@ namespace NCPA {
                     return *this;
                 }
 
+                /**
+                 * @brief Maps a signed diagonal offset to an index in `contents()`.
+                 * @param diag Signed diagonal offset (0 = main, <0 = sub, >0 = super).
+                 * @param ind1 Output internal diagonal slot index.
+                 * @return `true` if `ind1` falls within the currently allocated diagonal slots.
+                 */
                 virtual bool diag2internal( int diag, int& ind1 ) const {
                     ind1 = diag + static_cast<int>( _n_lower );
                     return ( ind1 >= 0
@@ -351,6 +499,10 @@ namespace NCPA {
                                     < _contents.size() );
                 }
 
+                /**
+                 * @brief Returns the sorted offsets of all currently populated diagonals.
+                 * @return Vector of populated diagonal offsets.
+                 */
                 virtual std::vector<int> diagonals() const override {
                     std::vector<int> diag;
                     if (this->is_zero()) {
@@ -365,12 +517,22 @@ namespace NCPA {
                     return diag;
                 }
 
+                /**
+                 * @brief Dynamically casts a base `abstract_matrix` pointer to `band_diagonal_matrix`.
+                 * @param in Base matrix pointer.
+                 * @return Pointer to `band_diagonal_matrix`, or `nullptr` if types do not match.
+                 */
                 const band_diagonal_matrix<ELEMENTTYPE> *downcast(
                     const abstract_matrix<ELEMENTTYPE> *in ) const {
                     return dynamic_cast<
                         const band_diagonal_matrix<ELEMENTTYPE> *>( in );
                 }
 
+                /**
+                 * @brief Tests approximate element-wise equality against `other`.
+                 * @param other Matrix to compare against.
+                 * @return `true` if dimensions and all elements agree within `1.0e-12`.
+                 */
                 virtual bool equals( const abstract_matrix<ELEMENTTYPE>&
                                          other ) const override {
                     if (rows() != other.rows()
@@ -424,12 +586,22 @@ namespace NCPA {
                     return true;
                 }
 
+                /**
+                 * @brief Creates a new empty 0x0 `band_diagonal_matrix`.
+                 * @return Owning pointer to the new empty matrix.
+                 */
                 virtual std::unique_ptr<abstract_matrix<ELEMENTTYPE>>
                     fresh_clone() const override {
                     return std::make_unique<
                         band_diagonal_matrix<ELEMENTTYPE>>();
                 }
 
+                /**
+                 * @brief Returns a const reference to element `(row, col)`, or zero if outside the populated band.
+                 * @param row Zero-based row index.
+                 * @param col Zero-based column index.
+                 * @return Const reference to the element value.
+                 */
                 virtual const ELEMENTTYPE& get( size_t row,
                                                 size_t col ) const override {
                     int ind1 = 0, ind2 = 0;
@@ -441,6 +613,11 @@ namespace NCPA {
                     return _zero;
                 }
 
+                /**
+                 * @brief Extracts column `column` as a `sparse_vector`.
+                 * @param column Zero-based column index.
+                 * @return Owning pointer to the column vector.
+                 */
                 virtual std::unique_ptr<abstract_vector<ELEMENTTYPE>>
                     get_column( size_t column ) const override {
                     auto v
@@ -473,6 +650,11 @@ namespace NCPA {
                     return v;
                 }
 
+                /**
+                 * @brief Extracts diagonal `offset` as a `dense_vector`.
+                 * @param offset Diagonal offset (default 0 = main diagonal).
+                 * @return Owning pointer to the diagonal vector.
+                 */
                 virtual std::unique_ptr<abstract_vector<ELEMENTTYPE>>
                     get_diagonal( int offset = 0 ) const override {
                     const size_t dsize = this->diagonal_size( offset );
@@ -489,6 +671,11 @@ namespace NCPA {
                     return std::make_unique<dense_vector<ELEMENTTYPE>>( diag );
                 }
 
+                /**
+                 * @brief Extracts row `row` as a `sparse_vector`.
+                 * @param row Zero-based row index.
+                 * @return Owning pointer to the row vector.
+                 */
                 virtual std::unique_ptr<abstract_vector<ELEMENTTYPE>> get_row(
                     size_t row ) const override {
                     auto v
@@ -521,6 +708,11 @@ namespace NCPA {
                     return v;
                 }
 
+                /**
+                 * @brief Checks whether diagonal `diag` is allocated and non-empty.
+                 * @param diag Signed diagonal offset.
+                 * @return `true` if diagonal `diag` has stored entries.
+                 */
                 virtual bool has_diagonal( int diag ) const {
                     int idx = 0;
                     return ( this->diag2internal( diag, idx )
@@ -528,10 +720,21 @@ namespace NCPA {
                                      .empty() );
                 }
 
+                /**
+                 * @brief Returns the backend identifier `"NCPA band-diagonal matrix"`.
+                 * @return Identifier string.
+                 */
                 virtual std::string id() const override {
                     return "NCPA band-diagonal matrix";
                 }
 
+                /**
+                 * @brief Resizes and sets the matrix to an `nrows x ncols` identity matrix.
+                 * @param nrows Number of rows.
+                 * @param ncols Number of columns (must equal `nrows`).
+                 * @return Reference to `*this`.
+                 * @throws std::invalid_argument If `nrows != ncols`.
+                 */
                 virtual band_diagonal_matrix<ELEMENTTYPE>& identity(
                     size_t nrows, size_t ncols ) override {
                     if (nrows != ncols) {
@@ -546,24 +749,54 @@ namespace NCPA {
                     return *this;
                 }
 
+                /**
+                 * @brief Returns a mutable reference to internal diagonal vector `ind1`.
+                 * @param ind1 Internal diagonal slot index.
+                 * @return Reference to the diagonal element vector.
+                 */
                 virtual std::vector<ELEMENTTYPE>& internal( size_t ind1 ) {
                     return _contents.at( ind1 );
                 }
 
+                /**
+                 * @brief Returns a const reference to internal diagonal vector `ind1`.
+                 * @param ind1 Internal diagonal slot index.
+                 * @return Const reference to the diagonal element vector.
+                 */
                 virtual const std::vector<ELEMENTTYPE>& internal(
                     size_t ind1 ) const {
                     return _contents.at( ind1 );
                 }
 
+                /**
+                 * @brief Returns a mutable reference to internal element `(ind1, ind2)`.
+                 * @param ind1 Internal diagonal slot index.
+                 * @param ind2 Position along the diagonal.
+                 * @return Reference to the stored element.
+                 */
                 virtual ELEMENTTYPE& internal( size_t ind1, size_t ind2 ) {
                     return _contents.at( ind1 )[ ind2 ];
                 }
 
+                /**
+                 * @brief Returns a const reference to internal element `(ind1, ind2)`.
+                 * @param ind1 Internal diagonal slot index.
+                 * @param ind2 Position along the diagonal.
+                 * @return Const reference to the stored element.
+                 */
                 virtual const ELEMENTTYPE& internal( size_t ind1,
                                                      size_t ind2 ) const {
                     return _contents.at( ind1 ).at( ind2 );
                 }
 
+                /**
+                 * @brief Converts internal diagonal coordinates `(ind1, ind2)` to `(row, col)`.
+                 * @param ind1 Internal diagonal slot index.
+                 * @param ind2 Position along the diagonal.
+                 * @param row Output row index.
+                 * @param col Output column index.
+                 * @return Validation status indicating whether `(ind1, ind2)` is valid and populated.
+                 */
                 virtual diagonal_index_status_t internal2rowcol(
                     const size_t& ind1, const size_t& ind2, int& row,
                     int& col ) const {
@@ -583,13 +816,25 @@ namespace NCPA {
                     }
                 }
 
+                /**
+                 * @brief Reports that this backend uses band-diagonal storage.
+                 * @return Always `true`.
+                 */
                 virtual bool is_band_diagonal() const override { return true; }
 
+                /**
+                 * @brief Checks whether both lower and upper bandwidths are zero.
+                 * @return `true` if diagonal.
+                 */
                 virtual bool is_diagonal() const override {
                     return this->lower_bandwidth() == 0
                         && this->upper_bandwidth() == 0;
                 }
 
+                /**
+                 * @brief Checks whether the matrix equals the identity matrix within `1.0e-12`.
+                 * @return `true` if non-empty, square, diagonal, and all main diagonal entries are ~1.
+                 */
                 virtual bool is_identity() const override {
                     if (this->is_empty() || !this->is_square()
                         || !this->is_diagonal()) {
@@ -611,6 +856,10 @@ namespace NCPA {
                     return true;
                 }
 
+                /**
+                 * @brief Checks whether the matrix has no nonzero superdiagonals.
+                 * @return `true` if empty or `upper_bandwidth() == 0`.
+                 */
                 virtual bool is_lower_triangular() const override {
                     if (this->is_empty()) {
                         return true;
@@ -618,6 +867,11 @@ namespace NCPA {
                     return this->upper_bandwidth() == 0;
                 }
 
+                /**
+                 * @brief Checks whether `b` is a `band_diagonal_matrix<ELEMENTTYPE>`.
+                 * @param b Matrix to test.
+                 * @return `true` if `b` is a `band_diagonal_matrix<ELEMENTTYPE>`.
+                 */
                 virtual bool is_this_subclass(
                     const abstract_matrix<ELEMENTTYPE>& b ) const override {
                     return dynamic_cast<
@@ -626,11 +880,19 @@ namespace NCPA {
                         != nullptr;
                 }
 
+                /**
+                 * @brief Checks whether both lower and upper bandwidths are at most 1.
+                 * @return `true` if tridiagonal.
+                 */
                 virtual bool is_tridiagonal() const override {
                     return this->lower_bandwidth() <= 1
                         && this->upper_bandwidth() <= 1;
                 }
 
+                /**
+                 * @brief Checks whether the matrix has no nonzero subdiagonals.
+                 * @return `true` if empty or `lower_bandwidth() == 0`.
+                 */
                 virtual bool is_upper_triangular() const override {
                     if (this->is_empty()) {
                         return true;
@@ -638,6 +900,11 @@ namespace NCPA {
                     return this->lower_bandwidth() == 0;
                 }
 
+                /**
+                 * @brief Checks whether all stored entries have magnitude `<= tol`.
+                 * @param tol Zero tolerance (default `1.0e-12`).
+                 * @return `true` if empty or all entries are within `tol` of zero.
+                 */
                 virtual bool is_zero( double tol = 1.0e-12 ) const override {
                     if (this->is_empty()) {
                         return true;
@@ -652,6 +919,13 @@ namespace NCPA {
                     return true;
                 }
 
+                /**
+                 * @brief Checks whether element `(r, c)` has magnitude `<= tol`.
+                 * @param r Zero-based row index.
+                 * @param c Zero-based column index.
+                 * @param tol Zero tolerance (default `1.0e-12`).
+                 * @return `true` if `|A(r, c)| <= tol`.
+                 */
                 virtual bool is_zero( size_t r, size_t c,
                                       double tol = 1.0e-12 ) const override {
                     if (this->is_empty()) {
@@ -660,6 +934,12 @@ namespace NCPA {
                     return std::abs( this->get( r, c ) ) <= tol;
                 }
 
+                /**
+                 * @brief Computes the left vector-matrix product \f$ \mathbf{x}^T A \f$ exploiting band structure.
+                 * @param x Left-hand vector of length `rows()`.
+                 * @return Owning pointer to the resulting `dense_vector` of length `columns()`.
+                 * @throws std::invalid_argument If `rows() != x.size()`.
+                 */
                 virtual std::unique_ptr<abstract_vector<ELEMENTTYPE>>
                     left_multiply( const abstract_vector<ELEMENTTYPE>& x )
                         const override {
@@ -726,6 +1006,10 @@ namespace NCPA {
                     return b;
                 }
 
+                /**
+                 * @brief Returns the actual lower bandwidth (furthest nonzero subdiagonal distance).
+                 * @return Lower bandwidth.
+                 */
                 virtual size_t lower_bandwidth() const override {
                     for (size_t i = 0;
                          i < _n_lower && i < _contents.size(); ++i) {
@@ -738,6 +1022,12 @@ namespace NCPA {
                     return 0;
                 }
 
+                /**
+                 * @brief Computes the matrix-matrix product `(*this) * other`, preserving band storage when both operands are band-diagonal.
+                 * @param other Right-hand matrix operand.
+                 * @return Owning pointer to the product matrix.
+                 * @throws std::invalid_argument If `columns() != other.rows()`.
+                 */
                 virtual std::unique_ptr<abstract_matrix<ELEMENTTYPE>> multiply(
                     const abstract_matrix<ELEMENTTYPE>& other )
                     const override {
@@ -766,6 +1056,12 @@ namespace NCPA {
                     return product;
                 }
 
+                /**
+                 * @brief Resizes the matrix to `r x c`, resizing populated diagonals to their new lengths.
+                 * @param r New row count.
+                 * @param c New column count.
+                 * @return Reference to `*this`.
+                 */
                 virtual band_diagonal_matrix<ELEMENTTYPE>& resize(
                     size_t r, size_t c ) override {
                     if (_contents.empty()) {
@@ -792,6 +1088,12 @@ namespace NCPA {
                     return *this;
                 }
 
+                /**
+                 * @brief Computes the right matrix-vector product \f$ A \mathbf{x} \f$ exploiting band structure.
+                 * @param x Right-hand vector of length `columns()`.
+                 * @return Owning pointer to the resulting `dense_vector` of length `rows()`.
+                 * @throws std::invalid_argument If `columns() != x.size()`.
+                 */
                 virtual std::unique_ptr<abstract_vector<ELEMENTTYPE>>
                     right_multiply( const abstract_vector<ELEMENTTYPE>& x )
                         const override {
@@ -860,10 +1162,23 @@ namespace NCPA {
                     return b;
                 }
 
+                /**
+                 * @brief Checks whether `row` is within `[0, rows())`.
+                 * @param row Zero-based row index.
+                 * @return `true` if `row < rows()`.
+                 */
                 virtual bool row_in_range( size_t row ) const {
                     return ( row < _nrows );
                 }
 
+                /**
+                 * @brief Maps a `(row, col)` matrix coordinate to internal diagonal indices `(ind1, ind2)`.
+                 * @param row Zero-based row index.
+                 * @param col Zero-based column index.
+                 * @param ind1 Output internal diagonal slot index.
+                 * @param ind2 Output position along the diagonal.
+                 * @return Validation status indicating whether the coordinate is in band and populated.
+                 */
                 virtual diagonal_index_status_t rowcol2internal(
                     const size_t& row, const size_t& col, int& ind1,
                     int& ind2 ) const {
@@ -885,8 +1200,18 @@ namespace NCPA {
                     }
                 }
 
+                /**
+                 * @brief Returns the number of rows.
+                 * @return Row count.
+                 */
                 virtual size_t rows() const override { return _nrows; }
 
+                /**
+                 * @brief Scales populated entries element-wise by `b` in place.
+                 * @param b Matrix of element-wise multipliers.
+                 * @return Reference to `*this`.
+                 * @throws std::invalid_argument If matrix dimensions differ.
+                 */
                 virtual band_diagonal_matrix<ELEMENTTYPE>& scale(
                     const abstract_matrix<ELEMENTTYPE>& b ) override {
                     this->check_size( b );
@@ -905,6 +1230,11 @@ namespace NCPA {
                     return *this;
                 }
 
+                /**
+                 * @brief Scales all stored entries by scalar `val` in place.
+                 * @param val Scalar multiplier.
+                 * @return Reference to `*this`.
+                 */
                 virtual band_diagonal_matrix<ELEMENTTYPE>& scale(
                     ELEMENTTYPE val ) override {
                     for (auto& diag : _contents) {
@@ -915,6 +1245,14 @@ namespace NCPA {
                     return *this;
                 }
 
+                /**
+                 * @brief Directly sets internal diagonal element `(ind1, ind2)` to `val`.
+                 * @param ind1 Internal diagonal slot index.
+                 * @param ind2 Position along the diagonal.
+                 * @param val Value to assign.
+                 * @return Reference to `*this`.
+                 * @throws std::range_error If `ind1` is outside the allocated diagonal slots.
+                 */
                 virtual band_diagonal_matrix<ELEMENTTYPE>& set_internal(
                     size_t ind1, size_t ind2, ELEMENTTYPE val ) {
                     if (ind1 >= _contents.size()) {
@@ -931,6 +1269,15 @@ namespace NCPA {
                     return *this;
                 }
 
+                /**
+                 * @brief Sets element `(row, col)` to `val`, expanding the band dynamically if needed.
+                 * @param row Zero-based row index.
+                 * @param col Zero-based column index.
+                 * @param val Value to assign.
+                 * @return Reference to `*this`.
+                 * @throws std::logic_error If the matrix is empty.
+                 * @throws std::range_error If `(row, col)` is out of matrix bounds.
+                 */
                 virtual band_diagonal_matrix<ELEMENTTYPE>& set(
                     size_t row, size_t col, ELEMENTTYPE val ) override {
                     this->check_size( row, col );
@@ -956,6 +1303,11 @@ namespace NCPA {
                     return *this;
                 }
 
+                /**
+                 * @brief Assigns `val` to every element across all currently allocated diagonals.
+                 * @param val Fill value.
+                 * @return Reference to `*this`.
+                 */
                 virtual band_diagonal_matrix<ELEMENTTYPE>& set(
                     ELEMENTTYPE val ) override {
                     for (size_t ind1 = 0; ind1 < _contents.size(); ++ind1) {
@@ -968,6 +1320,15 @@ namespace NCPA {
                     return *this;
                 }
 
+                /**
+                 * @brief Sets selected in-band rows of `column` from raw arrays.
+                 * @param column Zero-based column index.
+                 * @param nvals Number of entries to set.
+                 * @param row_inds Array of row indices (must lie within the allocated band).
+                 * @param vals Array of values.
+                 * @return Reference to `*this`.
+                 * @throws std::out_of_range If any `(row_inds[i], column)` is outside the band.
+                 */
                 virtual band_diagonal_matrix<ELEMENTTYPE>& set_column(
                     size_t column, size_t nvals, const size_t *row_inds,
                     const ELEMENTTYPE *vals ) override {
@@ -977,6 +1338,13 @@ namespace NCPA {
                     return *this;
                 }
 
+                /**
+                 * @brief Sets column `col` from a vector matching either its band height or full row count.
+                 * @param col Zero-based column index.
+                 * @param vals Values to assign.
+                 * @return Reference to `*this`.
+                 * @throws std::invalid_argument If `vals.size()` matches neither band size nor `rows()`.
+                 */
                 virtual band_diagonal_matrix<ELEMENTTYPE>& set_column(
                     size_t col,
                     const std::vector<ELEMENTTYPE>& vals ) override {
@@ -1000,6 +1368,12 @@ namespace NCPA {
                         "column nor number of rows" );
                 }
 
+                /**
+                 * @brief Sets all in-band entries of column `col` to `val`.
+                 * @param col Zero-based column index.
+                 * @param val Fill value.
+                 * @return Reference to `*this`.
+                 */
                 virtual band_diagonal_matrix<ELEMENTTYPE>& set_column(
                     size_t col, ELEMENTTYPE val ) override {
                     const std::vector<size_t> inds
@@ -1010,6 +1384,14 @@ namespace NCPA {
                             std::vector<ELEMENTTYPE>( inds.size(), val ) ) );
                 }
 
+                /**
+                 * @brief Sets entries along diagonal `offset` from a raw array, expanding the band if necessary.
+                 * @param nvals Number of values to copy.
+                 * @param vals Pointer to source array.
+                 * @param offset Signed diagonal offset (default 0 = main diagonal).
+                 * @return Reference to `*this`.
+                 * @throws std::out_of_range If `nvals` exceeds the length of diagonal `offset`.
+                 */
                 virtual band_diagonal_matrix<ELEMENTTYPE>& set_diagonal(
                     size_t nvals, const ELEMENTTYPE *vals,
                     int offset = 0 ) override {
@@ -1035,6 +1417,15 @@ namespace NCPA {
                     return *this;
                 }
 
+                /**
+                 * @brief Sets selected in-band columns of `row` from raw arrays.
+                 * @param row Zero-based row index.
+                 * @param nvals Number of entries to set.
+                 * @param column_inds Array of column indices (must lie within the allocated band).
+                 * @param vals Array of values.
+                 * @return Reference to `*this`.
+                 * @throws std::out_of_range If any `(row, column_inds[i])` is outside the band.
+                 */
                 virtual band_diagonal_matrix<ELEMENTTYPE>& set_row(
                     size_t row, size_t nvals, const size_t *column_inds,
                     const ELEMENTTYPE *vals ) override {
@@ -1044,6 +1435,13 @@ namespace NCPA {
                     return *this;
                 }
 
+                /**
+                 * @brief Sets row `row` from a vector matching either its band width or full column count.
+                 * @param row Zero-based row index.
+                 * @param vals Values to assign.
+                 * @return Reference to `*this`.
+                 * @throws std::invalid_argument If `vals.size()` matches neither band size nor `columns()`.
+                 */
                 virtual band_diagonal_matrix<ELEMENTTYPE>& set_row(
                     size_t row,
                     const std::vector<ELEMENTTYPE>& vals ) override {
@@ -1067,6 +1465,12 @@ namespace NCPA {
                         "nor number of columns" );
                 }
 
+                /**
+                 * @brief Sets all in-band entries of row `row` to `val`.
+                 * @param row Zero-based row index.
+                 * @param val Fill value.
+                 * @return Reference to `*this`.
+                 */
                 virtual band_diagonal_matrix<ELEMENTTYPE>& set_row(
                     size_t row, ELEMENTTYPE val ) override {
                     const std::vector<size_t> inds
@@ -1077,6 +1481,14 @@ namespace NCPA {
                             std::vector<ELEMENTTYPE>( inds.size(), val ) ) );
                 }
 
+                /**
+                 * @brief Sets element `(row, col)` to `val` only if it already falls within the allocated band.
+                 * @param row Zero-based row index.
+                 * @param col Zero-based column index.
+                 * @param val Value to assign.
+                 * @return Reference to `*this`.
+                 * @throws std::out_of_range If `(row, col)` lies outside the allocated band.
+                 */
                 virtual band_diagonal_matrix<ELEMENTTYPE>& set_safe(
                     size_t row, size_t col, ELEMENTTYPE val ) {
                     this->check_size( row, col );
@@ -1091,18 +1503,32 @@ namespace NCPA {
                     throw std::out_of_range( oss.str() );
                 }
 
+                /**
+                 * @brief Unsupported operation for band-diagonal matrices (always throws).
+                 * @return Never returns.
+                 * @throws std::logic_error Always thrown because swapping columns destroys band structure.
+                 */
                 virtual band_diagonal_matrix<ELEMENTTYPE>& swap_columns(
                     size_t, size_t ) override {
                     throw std::logic_error(
                         "Cannot swap columns of a band-diagonal matrix!" );
                 }
 
+                /**
+                 * @brief Unsupported operation for band-diagonal matrices (always throws).
+                 * @return Never returns.
+                 * @throws std::logic_error Always thrown because swapping rows destroys band structure.
+                 */
                 virtual band_diagonal_matrix<ELEMENTTYPE>& swap_rows(
                     size_t, size_t ) override {
                     throw std::logic_error(
                         "Cannot swap rows of a band-diagonal matrix!" );
                 }
 
+                /**
+                 * @brief Transposes the band-diagonal matrix in place by reversing its stored diagonals.
+                 * @return Reference to `*this`.
+                 */
                 virtual band_diagonal_matrix<ELEMENTTYPE>& transpose()
                     override {
                     std::reverse( _contents.begin(), _contents.end() );
@@ -1111,6 +1537,10 @@ namespace NCPA {
                     return *this;
                 }
 
+                /**
+                 * @brief Returns the actual upper bandwidth (furthest nonzero superdiagonal distance).
+                 * @return Upper bandwidth.
+                 */
                 virtual size_t upper_bandwidth() const override {
                     for (size_t i = _n_upper; i > 0; --i) {
                         const size_t idx = _n_lower + i;
@@ -1125,6 +1555,10 @@ namespace NCPA {
                     return 0;
                 }
 
+                /**
+                 * @brief Zeroes all elements and collapses allocated bandwidths while preserving row and column counts.
+                 * @return Reference to `*this`.
+                 */
                 virtual band_diagonal_matrix<ELEMENTTYPE>& zero() override {
                     _n_lower = 0;
                     _n_upper = 0;
@@ -1133,6 +1567,12 @@ namespace NCPA {
                     return *this;
                 }
 
+                /**
+                 * @brief Sets element `(row, col)` to zero if it lies within a populated diagonal.
+                 * @param row Zero-based row index.
+                 * @param col Zero-based column index.
+                 * @return Reference to `*this`.
+                 */
                 virtual band_diagonal_matrix<ELEMENTTYPE>& zero(
                     size_t row, size_t col ) override {
                     this->check_size( row, col );

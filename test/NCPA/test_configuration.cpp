@@ -1106,3 +1106,109 @@ TEST_F( _TEST_TITLE_, ModesInsideTitledGroupsAndNestedModesWork ) {
     EXPECT_NE( shelp.find( "\n          --alpha <double> [required]\n" ),
                std::string::npos );
 }
+
+TEST_F( _TEST_TITLE_, HelpSectionCommandWrappingIsShellCopyable ) {
+    auto split_lines = []( const std::string& s ) {
+        std::vector<std::string> out;
+        std::istringstream iss( s );
+        std::string line;
+        while (std::getline( iss, line )) {
+            out.push_back( line );
+        }
+        return out;
+    };
+
+    HelpSection doc( "Examples" );
+    doc.add_command(
+           "ncpaprop --atmosfile profile.dat --broadband --f_min 0.1 "
+           "--f_max 1.0 --f_step 0.05 --maxrange 500 --title \"Summer "
+           "Atmosphere Profile\" --tag 'single quoted'",
+           "Run a broadband propagation calculation:" )
+        .add_paragraph( "Single-frequency lossless run:" )
+        .add_command( "ncpaprop --atmosfile profile.dat --freq 0.5 --lossless" );
+
+    ASSERT_EQ( doc.commands().size(), 2u );
+    ASSERT_EQ( doc.paragraphs().size(), 2u );
+    ASSERT_EQ( doc.blocks().size(), 4u );
+
+    HelpOptions opts;
+    opts.line_width                  = 60;
+    opts.command_indent              = 2;
+    opts.command_continuation_indent = 4;
+
+    std::string formatted = HelpFormatter( opts ).format( doc );
+    auto lines            = split_lines( formatted );
+
+    // Heading + underline + intro paragraph + wrapped command lines + blank
+    // line + second intro paragraph + single-line command
+    ASSERT_GE( lines.size(), 7u );
+    EXPECT_EQ( lines[ 0 ], "Examples" );
+    EXPECT_EQ( lines[ 1 ], "========" );
+    EXPECT_EQ( lines[ 2 ], "Run a broadband propagation calculation:" );
+
+    // Collect wrapped lines of the first command (up to the blank separator)
+    std::vector<std::string> cmd1_lines;
+    size_t idx = 3;
+    while (idx < lines.size() && !lines[ idx ].empty()) {
+        cmd1_lines.push_back( lines[ idx ] );
+        ++idx;
+    }
+    ASSERT_GE( cmd1_lines.size(), 3u );
+
+    // First line starts with 2 spaces; continuation lines start with 6 spaces;
+    // every line fits within line_width; all non-final lines end with " \"
+    // (never trailing space after '\'); final line does NOT end with '\'.
+    EXPECT_EQ( cmd1_lines[ 0 ].substr( 0, 2 ), "  " );
+    EXPECT_NE( cmd1_lines[ 0 ][ 2 ], ' ' );
+    for (size_t i = 0; i < cmd1_lines.size(); ++i) {
+        EXPECT_LE( cmd1_lines[ i ].size(), opts.line_width )
+            << "Line exceeded line_width: " << cmd1_lines[ i ];
+        if (i > 0) {
+            EXPECT_EQ( cmd1_lines[ i ].substr( 0, 6 ), "      " );
+            EXPECT_NE( cmd1_lines[ i ][ 6 ], ' ' );
+        }
+        if (i + 1 < cmd1_lines.size()) {
+            ASSERT_GE( cmd1_lines[ i ].size(), 2u );
+            EXPECT_EQ( cmd1_lines[ i ].substr( cmd1_lines[ i ].size() - 2 ),
+                       " \\" );
+        } else {
+            EXPECT_NE( cmd1_lines[ i ].back(), '\\' );
+        }
+    }
+
+    // Quoted strings must NOT be split across lines
+    std::string cmd1_joined;
+    for (const auto& ln : cmd1_lines) {
+        cmd1_joined += ln + "\n";
+    }
+    EXPECT_NE( cmd1_joined.find( "\"Summer Atmosphere Profile\"" ),
+               std::string::npos );
+    EXPECT_NE( cmd1_joined.find( "'single quoted'" ), std::string::npos );
+
+    // Re-tokenizing the wrapped output (which strips \<newline>) must yield
+    // the exact same tokens as the original command
+    auto orig_tokens
+        = NCPA::config::details::tokenize_command( doc.commands()[ 0 ] );
+    auto wrapped_tokens
+        = NCPA::config::details::tokenize_command( cmd1_joined );
+    EXPECT_EQ( wrapped_tokens, orig_tokens );
+
+    // Blank line separates first example from second example
+    ASSERT_LT( idx + 2, lines.size() );
+    EXPECT_TRUE( lines[ idx ].empty() );
+    EXPECT_EQ( lines[ idx + 1 ], "Single-frequency lossless run:" );
+    // Short second command fits on one line with NO trailing backslash
+    EXPECT_EQ(
+        lines[ idx + 2 ],
+        "  ncpaprop --atmosfile profile.dat --freq 0.5 --lossless" );
+
+    // Standalone HelpFormatter::format_command and custom continuation string
+    HelpOptions custom_opts          = opts;
+    custom_opts.line_width           = 32;
+    custom_opts.command_continuation = " ^";
+    std::string win_cmd = HelpFormatter( custom_opts )
+                              .format_command( "prog --alpha 1 --beta 2 --gamma 3" );
+    EXPECT_NE( win_cmd.find( " ^\n      " ), std::string::npos );
+    EXPECT_EQ( win_cmd.back(), '\n' );
+    EXPECT_NE( win_cmd[ win_cmd.size() - 2 ], '^' );
+}

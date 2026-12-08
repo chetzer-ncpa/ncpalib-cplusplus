@@ -1,20 +1,33 @@
-#pragma once
-
 /**
- * @file lu.hpp
+ * @file NCPA/linearalgebra/lu.hpp
+ * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
+ * @date December 4, 2026
+ * @version 1.0.0
  * @brief Dense pivoted LU decomposition and band-diagonal LU decomposition.
+ *
+ * Provides `LUDecomposition<ELEMENTTYPE>` for general square matrices
+ * (computing \f$P A = L U\f$ with optional partial pivoting) and
+ * `BandDiagonalLUDecomposition<ELEMENTTYPE>` for square band-diagonal matrices
+ * stored in compact band form without pivoting.
  *
  * @code{.cpp}
  * #include "NCPA/linearalgebra.hpp"
  * using namespace NCPA::linear;
  *
  * Matrix<double> A = MatrixFactory<double>::build( matrix_t::DENSE, 3, 3 );
- * // ... populate A ...
+ * A.set( 0, 0, 2.0 ).set( 0, 1, 1.0 ).set( 0, 2, 1.0 );
+ * A.set( 1, 0, 4.0 ).set( 1, 1, 3.0 ).set( 1, 2, 3.0 );
+ * A.set( 2, 0, 8.0 ).set( 2, 1, 7.0 ).set( 2, 2, 9.0 );
+ *
  * LUDecomposition<double> lu;
  * lu.decompose( A ); // partial pivoting enabled by default
  * // P * A == L * U
+ * Matrix<double>& L = lu.lower();
+ * Matrix<double>& U = lu.upper();
+ * Matrix<double>& P = lu.permutation();
  * @endcode
  */
+#pragma once
 
 #include "NCPA/linearalgebra/band_diagonal_matrix.hpp"
 #include "NCPA/linearalgebra/declarations.hpp"
@@ -33,19 +46,40 @@
 #include <vector>
 
 #ifndef LU_DECOMPOSITION_TOLERANCE
+/**
+ * @brief Default zero-pivot threshold used by `LUDecomposition`.
+ */
 #  define LU_DECOMPOSITION_TOLERANCE 1.0e-14
 #endif
 
 namespace NCPA {
     namespace linear {
+        /**
+         * @brief Dense LU factorization \f$P A = L U\f$ with optional partial
+         *        pivoting.
+         *
+         * Computes a unit-lower-triangular matrix \f$L\f$, an
+         * upper-triangular matrix \f$U\f$, and a row permutation matrix
+         * \f$P\f$ satisfying \f$P A = L U\f$.
+         *
+         * @tparam ELEMENTTYPE Numeric scalar type of the matrix entries.
+         */
         template<typename ELEMENTTYPE>
         class LUDecomposition {
             public:
+                /**
+                 * @brief Constructs an empty LU decomposition initialized with
+                 *        the default pivot tolerance.
+                 */
                 LUDecomposition() :
                     _tolerance { NCPA::math::one<ELEMENTTYPE>()
                                  * static_cast<ELEMENTTYPE>(
                                      LU_DECOMPOSITION_TOLERANCE ) } {}
 
+                /**
+                 * @brief Copy constructor.
+                 * @param other Decomposition object to copy.
+                 */
                 LUDecomposition( const LUDecomposition<ELEMENTTYPE>& other ) :
                     _tolerance { other._tolerance },
                     _lower { other._lower },
@@ -54,20 +88,37 @@ namespace NCPA {
                     _perm_indices { other._perm_indices },
                     _pivot_sign { other._pivot_sign } {}
 
+                /**
+                 * @brief Move constructor.
+                 * @param other Decomposition object to move from.
+                 */
                 LUDecomposition(
                     LUDecomposition<ELEMENTTYPE>&& other ) noexcept :
                     LUDecomposition<ELEMENTTYPE>() {
                     swap( *this, other );
                 }
 
+                /**
+                 * @brief Virtual destructor.
+                 */
                 virtual ~LUDecomposition() = default;
 
+                /**
+                 * @brief Copy-and-swap assignment operator.
+                 * @param other Decomposition object to assign from.
+                 * @return Reference to `*this`.
+                 */
                 LUDecomposition<ELEMENTTYPE>& operator=(
                     LUDecomposition<ELEMENTTYPE> other ) noexcept {
                     swap( *this, other );
                     return *this;
                 }
 
+                /**
+                 * @brief Clears stored factors, permutation data, and resets
+                 *        the pivot sign to `+1`.
+                 * @return Reference to `*this`.
+                 */
                 virtual LUDecomposition<ELEMENTTYPE>& clear() {
                     _lower.clear();
                     _upper.clear();
@@ -77,6 +128,12 @@ namespace NCPA {
                     return *this;
                 }
 
+                /**
+                 * @brief Exchanges the contents of two `LUDecomposition`
+                 *        instances.
+                 * @param a First decomposition.
+                 * @param b Second decomposition.
+                 */
                 friend void swap(
                     LUDecomposition<ELEMENTTYPE>& a,
                     LUDecomposition<ELEMENTTYPE>& b ) noexcept {
@@ -89,26 +146,65 @@ namespace NCPA {
                     swap( a._pivot_sign, b._pivot_sign );
                 }
 
+                /**
+                 * @brief Checks whether a valid non-empty LU decomposition is
+                 *        currently stored.
+                 * @return `true` if `L`, `U`, and `P` are populated and
+                 *         non-empty, `false` otherwise.
+                 */
                 virtual explicit operator bool() const {
                     return ( _upper && _lower && _permutation
                              && !_upper.is_empty() && !_lower.is_empty()
                              && !_permutation.is_empty() );
                 }
 
+                /**
+                 * @brief Sets the pivot magnitude tolerance used to detect
+                 *        singular matrices.
+                 * @param tol Pivot tolerance value (its absolute value is used
+                 *            as the threshold).
+                 * @return Reference to `*this`.
+                 */
                 virtual LUDecomposition<ELEMENTTYPE>& set_tolerance(
                     ELEMENTTYPE tol ) {
                     _tolerance = tol;
                     return *this;
                 }
 
+                /**
+                 * @brief Returns the configured pivot tolerance.
+                 * @return Current pivot tolerance value.
+                 */
                 virtual ELEMENTTYPE tolerance() const { return _tolerance; }
 
+                /**
+                 * @brief Returns the sign of the row permutation
+                 *        (\f$\det(P) \in \{+1, -1\}\f$).
+                 * @return `+1` for an even number of row swaps, `-1` for odd.
+                 */
                 virtual int pivot_sign() const { return _pivot_sign; }
 
+                /**
+                 * @brief Returns the row permutation index vector such that
+                 *        row `i` of \f$P A\f$ is row `permutation_indices()[i]`
+                 *        of \f$A\f$.
+                 * @return Const reference to the permutation index vector.
+                 */
                 virtual const std::vector<size_t>& permutation_indices() const {
                     return _perm_indices;
                 }
 
+                /**
+                 * @brief Computes the LU factorization \f$P A = L U\f$ of a
+                 *        square matrix.
+                 * @param base  Square matrix to decompose.
+                 * @param pivot If `true` (default), perform partial pivoting.
+                 * @return Reference to `*this`.
+                 * @throws std::logic_error      If `base` is uninitialized or
+                 *                               not square.
+                 * @throws std::invalid_argument If a zero/near-zero pivot is
+                 *                               encountered (singular matrix).
+                 */
                 virtual LUDecomposition<ELEMENTTYPE>& decompose(
                     const Matrix<ELEMENTTYPE>& base, bool pivot = true ) {
                     if (!base) {
@@ -202,10 +298,22 @@ namespace NCPA {
                     return *this;
                 }
 
+                /**
+                 * @brief Returns the unit lower-triangular factor \f$L\f$.
+                 * @return Reference to \f$L\f$.
+                 */
                 virtual Matrix<ELEMENTTYPE>& lower() { return _lower; }
 
+                /**
+                 * @brief Returns the upper-triangular factor \f$U\f$.
+                 * @return Reference to \f$U\f$.
+                 */
                 virtual Matrix<ELEMENTTYPE>& upper() { return _upper; }
 
+                /**
+                 * @brief Returns the row permutation matrix \f$P\f$.
+                 * @return Reference to \f$P\f$.
+                 */
                 virtual Matrix<ELEMENTTYPE>& permutation() {
                     return _permutation;
                 }
@@ -217,6 +325,16 @@ namespace NCPA {
                 int _pivot_sign = 1;
         };
 
+        /**
+         * @brief In-place band-diagonal LU factorization without pivoting.
+         *
+         * Stores both the strictly lower multipliers of \f$L\f$ and the
+         * upper-triangular entries of \f$U\f$ compactly in a single
+         * `band_diagonal_matrix<ELEMENTTYPE>`, materializing separate `lower()`,
+         * `upper()`, and `permutation()` matrices lazily on request.
+         *
+         * @tparam ELEMENTTYPE Numeric scalar type of the matrix entries.
+         */
         template<typename ELEMENTTYPE>
         class BandDiagonalLUDecomposition
             : public LUDecomposition<ELEMENTTYPE> {
@@ -224,14 +342,25 @@ namespace NCPA {
                 friend class basic_band_diagonal_linear_system_solver<
                     ELEMENTTYPE>;
 
+                /**
+                 * @brief Constructs an empty band-diagonal LU decomposition.
+                 */
                 BandDiagonalLUDecomposition() :
                     LUDecomposition<ELEMENTTYPE>() {}
 
+                /**
+                 * @brief Copy constructor.
+                 * @param other Band-diagonal LU decomposition to copy.
+                 */
                 BandDiagonalLUDecomposition(
                     const BandDiagonalLUDecomposition<ELEMENTTYPE>& other ) :
                     LUDecomposition<ELEMENTTYPE>( other ),
                     _A { other._A } {}
 
+                /**
+                 * @brief Move constructor.
+                 * @param other Band-diagonal LU decomposition to move from.
+                 */
                 BandDiagonalLUDecomposition(
                     BandDiagonalLUDecomposition<ELEMENTTYPE>&&
                         other ) noexcept :
@@ -239,14 +368,28 @@ namespace NCPA {
                     swap( *this, other );
                 }
 
+                /**
+                 * @brief Virtual destructor.
+                 */
                 virtual ~BandDiagonalLUDecomposition() = default;
 
+                /**
+                 * @brief Copy-and-swap assignment operator.
+                 * @param other Band-diagonal LU decomposition to assign from.
+                 * @return Reference to `*this`.
+                 */
                 BandDiagonalLUDecomposition<ELEMENTTYPE>& operator=(
                     BandDiagonalLUDecomposition<ELEMENTTYPE> other ) noexcept {
                     swap( *this, other );
                     return *this;
                 }
 
+                /**
+                 * @brief Exchanges the contents of two
+                 *        `BandDiagonalLUDecomposition` instances.
+                 * @param a First decomposition.
+                 * @param b Second decomposition.
+                 */
                 friend void swap(
                     BandDiagonalLUDecomposition<ELEMENTTYPE>& a,
                     BandDiagonalLUDecomposition<ELEMENTTYPE>& b ) noexcept {
@@ -256,10 +399,21 @@ namespace NCPA {
                     swap( a._A, b._A );
                 }
 
+                /**
+                 * @brief Checks whether a band-diagonal factorization is
+                 *        currently stored.
+                 * @return `true` if the compact band factor matrix is
+                 *         non-empty, `false` otherwise.
+                 */
                 virtual explicit operator bool() const override {
                     return !_A.is_empty();
                 }
 
+                /**
+                 * @brief Clears the compact band factor storage and any lazily
+                 *        materialized `L`, `U`, and `P` factors.
+                 * @return Reference to `*this`.
+                 */
                 virtual BandDiagonalLUDecomposition<ELEMENTTYPE>& clear()
                     override {
                     LUDecomposition<ELEMENTTYPE>::clear();
@@ -267,6 +421,20 @@ namespace NCPA {
                     return *this;
                 }
 
+                /**
+                 * @brief Computes the unpivoted band-diagonal LU factorization
+                 *        \f$A = L U\f$.
+                 *
+                 * Pivoting is not performed (the boolean pivot parameter is
+                 * ignored) so that the original band structure is preserved.
+                 *
+                 * @param Mbase Square band-diagonal matrix to decompose.
+                 * @return Reference to `*this`.
+                 * @throws std::logic_error   If `Mbase` is uninitialized, not
+                 *                            band-diagonal, or not square.
+                 * @throws std::runtime_error If a zero/near-zero pivot is
+                 *                            encountered.
+                 */
                 virtual BandDiagonalLUDecomposition<ELEMENTTYPE>& decompose(
                     const Matrix<ELEMENTTYPE>& Mbase,
                     bool /*pivot*/ = false ) override {
@@ -353,6 +521,13 @@ namespace NCPA {
                     return *this;
                 }
 
+                /**
+                 * @brief Materializes (if needed) and returns the unit
+                 *        lower-triangular band factor \f$L\f$.
+                 * @return Reference to \f$L\f$.
+                 * @throws std::logic_error If `decompose()` has not been
+                 *                          called.
+                 */
                 virtual Matrix<ELEMENTTYPE>& lower() override {
                     if (_A.is_empty()) {
                         throw std::logic_error(
@@ -374,6 +549,13 @@ namespace NCPA {
                     return this->_lower;
                 }
 
+                /**
+                 * @brief Materializes (if needed) and returns the
+                 *        upper-triangular band factor \f$U\f$.
+                 * @return Reference to \f$U\f$.
+                 * @throws std::logic_error If `decompose()` has not been
+                 *                          called.
+                 */
                 virtual Matrix<ELEMENTTYPE>& upper() override {
                     if (_A.is_empty()) {
                         throw std::logic_error(
@@ -395,6 +577,13 @@ namespace NCPA {
                     return this->_upper;
                 }
 
+                /**
+                 * @brief Materializes (if needed) and returns the identity
+                 *        permutation matrix \f$P = I\f$.
+                 * @return Reference to \f$P\f$.
+                 * @throws std::logic_error If `decompose()` has not been
+                 *                          called.
+                 */
                 virtual Matrix<ELEMENTTYPE>& permutation() override {
                     if (_A.is_empty()) {
                         throw std::logic_error(

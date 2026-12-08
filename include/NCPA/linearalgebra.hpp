@@ -1,9 +1,41 @@
-#pragma once
-
 /**
- * @file linearalgebra.hpp
+ * @file NCPA/linearalgebra.hpp
+ * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
+ * @date December 4, 2026
+ * @version 1.0.0
  * @brief Umbrella header for the `NCPA::linear` linear algebra library.
+ *
+ * Includes all public vector, matrix, block matrix, matrix polynomial,
+ * LU decomposition, linear system solver, eigensolver, and factory headers
+ * in the `NCPA::linear` module.
+ *
+ * @code{.cpp}
+ * #include "NCPA/linearalgebra.hpp"
+ *
+ * int main() {
+ *     auto A = NCPA::linear::MatrixFactory<double>::build(
+ *         NCPA::linear::matrix_t::DENSE );
+ *     A.resize( 2, 2 );
+ *     A.set( 0, 0, 2.0 ).set( 0, 1, 1.0 ).set( 1, 0, 1.0 ).set( 1, 1, 3.0 );
+ *
+ *     auto b = NCPA::linear::VectorFactory<double>::build(
+ *         NCPA::linear::vector_t::DENSE );
+ *     b.set( { 1.0, 2.0 } );
+ *
+ *     auto x = A * b;
+ *     return 0;
+ * }
+ * @endcode
+ *
+ * @namespace NCPA::linear
+ * @brief Linear algebra containers, decompositions, solvers, and utilities.
+ *
+ * Provides polymorphic and value-semantic vector and matrix types (dense,
+ * sparse, band-diagonal, symmetric, and block matrices), matrix polynomials,
+ * LU decompositions, direct linear system solvers, tridiagonal eigensolvers,
+ * and builder factories for real and complex numeric element types.
  */
+#pragma once
 
 // general definitions
 #include "NCPA/linearalgebra/defines.hpp"

@@ -40,6 +40,29 @@ claus@olemiss.edu
 */
 
 
+/**
+ * @file NCPA/interpolation/lanl/Common.hpp
+ * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
+ * @date December 4, 2026
+ * @version 1.0.0
+ * @brief Shared helper functions and bicubic Hermite constants for LANL
+ *        InfraGA spline engines.
+ *
+ * Provides cached-index segment lookup (`find_segment()`), interval clamping
+ * (`in_interval()`), and the compile-time 16x16 bicubic Hermite conversion
+ * matrix (`constants<T>`).
+ *
+ * @code{.cpp}
+ * #include "NCPA/interpolation/lanl/Common.hpp"
+ *
+ * #if NCPA_ENABLE_LANL
+ * double xs[] = { 0.0, 1.0, 2.0, 3.0 };
+ * int accel = 0;
+ * size_t idx = NCPA::interpolation::LANL::find_segment( 1.75, xs, 4, accel );
+ * double clamped = NCPA::interpolation::LANL::in_interval( 4.0, 0.0, 3.0 );
+ * #endif
+ * @endcode
+ */
 #pragma once
 
 #include "NCPA/extern.hpp"
@@ -66,7 +89,24 @@ namespace NCPA {
             //--------Used by All Interpolators-------//
             //----------------------------------------//
 
-            // Find k such that x[k] <= x <= x[k+1]
+            /**
+             * @brief Locate the grid interval index `k` satisfying
+             *        `x_vals[k] <= x <= x_vals[k + 1]`.
+             *
+             * Uses the cached previous interval index @p prev (and its
+             * immediate neighbors) for O(1) lookups during sequential queries,
+             * falling back to a bidirectional scan if the point moved further.
+             *
+             * @tparam T Ordered floating-point scalar type.
+             * @param x Query coordinate.
+             * @param x_vals Pointer to monotonically ascending axis values.
+             * @param length Number of elements in @p x_vals.
+             * @param prev In/out cached segment index updated to the located
+             *        interval.
+             * @return Located zero-based segment index `k`.
+             * @throws RequestedPointOutOfBounds if @p x lies outside
+             *         `[x_vals[0], x_vals[length - 1]]`.
+             */
             template<typename T>
             size_t find_segment( T x, T *x_vals, size_t length,
                                  int& prev ) {
@@ -112,21 +152,40 @@ namespace NCPA {
                 return prev;
             }
 
-            // Return x within x_min <= x <= x_max
+            /**
+             * @brief Clamp @p x to the closed interval `[x_min, x_max]`.
+             * @tparam T Ordered scalar type.
+             * @param x Value to clamp.
+             * @param x_min Lower interval bound.
+             * @param x_max Upper interval bound.
+             * @return Clamped value within `[x_min, x_max]`.
+             */
             template<typename T>
             T in_interval( T x, T x_min, T x_max ) {
                 return std::min( std::max( x, x_min ), x_max );
             }
 
-            // ensure type-safe initialization of the bicubic conversion
-            // matrix.  This might well be overkill but it should be handled at
-            // compile time so no harm no foul
+            /**
+             * @brief Type alias for the 16x16 bicubic Hermite coefficient
+             *        conversion matrix.
+             * @tparam T Floating-point scalar type.
+             */
             template<typename T>
             using bicubic_conversion_matrix_t = T[ 16 ][ 16 ];
 
+            /**
+             * @brief Compile-time mathematical constants used by LANL spline
+             *        engines.
+             * @tparam T Floating-point scalar type.
+             */
             template<typename T>
             class constants {
                 public:
+                    /**
+                     * @brief 16x16 unit-square bicubic Hermite conversion
+                     *        matrix mapping corner values and derivatives to
+                     *        bicubic polynomial coefficients.
+                     */
                     static constexpr bicubic_conversion_matrix_t<T> bicubic_conversion_matrix = {
                         {  1.0,  0.0,  0.0,  0.0,  0.0,  0.0,  0.0,  0.0,  0.0,0.0,
                          0.0,  0.0,  0.0,  0.0,  0.0,  0.0                         },

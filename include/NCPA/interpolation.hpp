@@ -1,3 +1,37 @@
+/**
+ * @file NCPA/interpolation.hpp
+ * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
+ * @date December 4, 2026
+ * @version 1.0.0
+ * @brief Umbrella header for the NCPA interpolation module.
+ *
+ * Includes the complete dimension-agnostic interpolation API (`Interpolator`,
+ * `abstract_spline`, `spline_nd`, `NewInterpolatorFactory`, nearest-neighbor
+ * splines, and optional GSL and LANL InfraGA spline backends) as well as
+ * exception and type declarations.
+ *
+ * @code{.cpp}
+ * #include "NCPA/interpolation.hpp"
+ * #include <vector>
+ *
+ * using namespace NCPA::interpolation;
+ *
+ * std::vector<double> x{ 0.0, 1.0, 2.0, 3.0 };
+ * std::vector<double> f{ 0.0, 1.0, 4.0, 9.0 };
+ *
+ * Interpolator<double> interp( interpolator_type_t::NEAREST_NEIGHBOR );
+ * interp.fill( x, f );
+ * interp.set_extrapolator( extrapolator_type::CONSTANT );
+ * interp.ready();
+ * double val = interp.eval_f( 1.2 );
+ * @endcode
+ */
+
+/**
+ * @namespace NCPA::interpolation
+ * @brief Dimension-agnostic 1D, 2D, and 3D real and complex interpolation
+ *        engines, factories, and value-semantic wrappers.
+ */
 #pragma once
 
 // new API

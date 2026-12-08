@@ -1,6 +1,21 @@
 /**
- * @file dense_matrix.hpp
+ * @file NCPA/linearalgebra/dense_matrix.hpp
+ * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
+ * @date December 4, 2026
+ * @version 1.0.0
  * @brief Row-major contiguous dense matrix implementation of `abstract_matrix`.
+ *
+ * Implements `NCPA::linear::dense_matrix`, storing matrix elements in a
+ * single contiguous row-major `std::vector<ELEMENTTYPE>` buffer suitable for
+ * cache-friendly dense linear algebra and BLAS/LAPACK interoperability.
+ *
+ * @code{.cpp}
+ * #include "NCPA/linearalgebra/dense_matrix.hpp"
+ *
+ * NCPA::linear::dense_matrix<double> A( 2, 2 );
+ * A.set( 0, 0, 1.0 ).set( 0, 1, 2.0 ).set( 1, 0, 3.0 ).set( 1, 1, 4.0 );
+ * A.transpose();
+ * @endcode
  */
 #pragma once
 
@@ -29,26 +44,46 @@
 namespace NCPA {
     namespace linear {
 
+        /**
+         * @brief Row-major contiguous dense matrix backend implementing `abstract_matrix`.
+         * @tparam ELEMENTTYPE Numeric element type (floating-point or complex).
+         */
         template<typename ELEMENTTYPE>
         class dense_matrix<
             ELEMENTTYPE,
             std::enable_if_t<NCPA::types::is_numeric_v<ELEMENTTYPE>>>
             : public abstract_matrix<ELEMENTTYPE> {
             public:
+                /**
+                 * @brief Default constructor creating an empty 0x0 dense matrix.
+                 */
                 dense_matrix() = default;
 
+                /**
+                 * @brief Constructs a zero-initialized `nrows x ncols` dense matrix.
+                 * @param nrows Number of rows.
+                 * @param ncols Number of columns.
+                 */
                 dense_matrix( size_t nrows, size_t ncols ) :
                     _contents( nrows * ncols,
                                NCPA::constants::zero<ELEMENTTYPE>() ),
                     _rows( nrows ),
                     _cols( ncols ) {}
 
+                /**
+                 * @brief Copy constructor.
+                 * @param other Dense matrix to copy.
+                 */
                 dense_matrix( const dense_matrix<ELEMENTTYPE>& other ) :
                     _contents( other._contents ),
                     _rows( other._rows ),
                     _cols( other._cols ),
                     _finalized( other._finalized ) {}
 
+                /**
+                 * @brief Move constructor.
+                 * @param source Dense matrix to move from.
+                 */
                 dense_matrix( dense_matrix<ELEMENTTYPE>&& source ) noexcept :
                     _contents( std::move( source._contents ) ),
                     _rows( source._rows ),
@@ -58,19 +93,36 @@ namespace NCPA {
                     source._cols = 0;
                 }
 
+                /**
+                 * @brief Converting constructor copying any `abstract_matrix` into dense storage.
+                 * @param other Source matrix backend.
+                 */
                 explicit dense_matrix(
                     const abstract_matrix<ELEMENTTYPE>& other ) {
                     this->copy( other );
                 }
 
+                /**
+                 * @brief Virtual destructor.
+                 */
                 virtual ~dense_matrix() = default;
 
+                /**
+                 * @brief Copy-and-swap assignment operator.
+                 * @param other Dense matrix to assign from.
+                 * @return Reference to `*this`.
+                 */
                 dense_matrix<ELEMENTTYPE>& operator=(
                     dense_matrix<ELEMENTTYPE> other ) {
                     swap( *this, other );
                     return *this;
                 }
 
+                /**
+                 * @brief Assignment operator copying from any `abstract_matrix`.
+                 * @param other Source matrix backend.
+                 * @return Reference to `*this`.
+                 */
                 dense_matrix<ELEMENTTYPE>& operator=(
                     const abstract_matrix<ELEMENTTYPE>& other ) {
                     dense_matrix<ELEMENTTYPE> othercopy( other );
@@ -78,6 +130,11 @@ namespace NCPA {
                     return *this;
                 }
 
+                /**
+                 * @brief Exchanges contents and dimensions of two dense matrices.
+                 * @param a First matrix.
+                 * @param b Second matrix.
+                 */
                 friend void swap( dense_matrix<ELEMENTTYPE>& a,
                                   dense_matrix<ELEMENTTYPE>& b ) noexcept {
                     using std::swap;
@@ -98,12 +155,25 @@ namespace NCPA {
                 using abstract_matrix<ELEMENTTYPE>::zero;
 
                 // Contiguous row-major buffer access for BLAS/LAPACK backends
+                /**
+                 * @brief Returns a mutable pointer to the contiguous row-major element buffer.
+                 * @return Pointer to the first element.
+                 */
                 ELEMENTTYPE *data() noexcept { return _contents.data(); }
 
+                /**
+                 * @brief Returns a const pointer to the contiguous row-major element buffer.
+                 * @return Const pointer to the first element.
+                 */
                 const ELEMENTTYPE *data() const noexcept {
                     return _contents.data();
                 }
 
+                /**
+                 * @brief Adds scalar `b` to every element in place.
+                 * @param b Scalar offset.
+                 * @return Reference to `*this`.
+                 */
                 virtual dense_matrix<ELEMENTTYPE>& add(
                     ELEMENTTYPE b ) override {
                     for (auto& elem : _contents) {
@@ -112,6 +182,13 @@ namespace NCPA {
                     return *this;
                 }
 
+                /**
+                 * @brief Adds `modifier * b` to this matrix in place.
+                 * @param b Matrix to add.
+                 * @param modifier Scalar multiplier for `b` (default 1.0).
+                 * @return Reference to `*this`.
+                 * @throws std::invalid_argument If matrix dimensions differ.
+                 */
                 virtual dense_matrix<ELEMENTTYPE>& add(
                     const abstract_matrix<ELEMENTTYPE>& b,
                     ELEMENTTYPE modifier = 1.0 ) override {
@@ -133,6 +210,14 @@ namespace NCPA {
                     return *this;
                 }
 
+                /**
+                 * @brief Exports the matrix into a 2-D C array, allocating if `nrows == 0 && ncols == 0`.
+                 * @param nrows In/out row count.
+                 * @param ncols In/out column count.
+                 * @param vals Destination 2-D array.
+                 * @return Reference to `*this`.
+                 * @throws std::invalid_argument If provided dimensions do not match.
+                 */
                 virtual dense_matrix<ELEMENTTYPE>& as_array(
                     size_t& nrows, size_t& ncols,
                     ELEMENTTYPE **& vals ) override {
@@ -152,6 +237,10 @@ namespace NCPA {
                     return *this;
                 }
 
+                /**
+                 * @brief Returns the full dense bandwidth (`upper_bandwidth + lower_bandwidth + 1`, or 0 if empty).
+                 * @return Matrix bandwidth.
+                 */
                 virtual size_t bandwidth() const override {
                     if (this->is_empty()) {
                         return 0;
@@ -160,11 +249,21 @@ namespace NCPA {
                          + 1;
                 }
 
+                /**
+                 * @brief Builds a compatible `dense_vector` of length `n`.
+                 * @param n Initial vector length (default 0).
+                 * @return Owning pointer to a new `dense_vector`.
+                 */
                 virtual std::unique_ptr<abstract_vector<ELEMENTTYPE>>
                     build_vector( size_t n = 0 ) const override {
                     return std::make_unique<dense_vector<ELEMENTTYPE>>( n );
                 }
 
+                /**
+                 * @brief Zeroes elements whose magnitude is smaller than `tol`.
+                 * @param tol Zeroing tolerance.
+                 * @return Reference to `*this`.
+                 */
                 virtual dense_matrix<ELEMENTTYPE>& clean(
                     ELEMENTTYPE tol ) override {
                     for (auto& elem : _contents) {
@@ -173,6 +272,10 @@ namespace NCPA {
                     return *this;
                 }
 
+                /**
+                 * @brief Clears storage and resets matrix dimensions to 0x0.
+                 * @return Reference to `*this`.
+                 */
                 virtual dense_matrix<ELEMENTTYPE>& clear() override {
                     _contents.clear();
                     _rows = 0;
@@ -180,13 +283,25 @@ namespace NCPA {
                     return *this;
                 }
 
+                /**
+                 * @brief Returns a deep copy of this dense matrix.
+                 * @return Owning pointer to the cloned matrix.
+                 */
                 virtual std::unique_ptr<abstract_matrix<ELEMENTTYPE>> clone()
                     const override {
                     return std::make_unique<dense_matrix<ELEMENTTYPE>>( *this );
                 }
 
+                /**
+                 * @brief Returns the number of columns.
+                 * @return Column count.
+                 */
                 virtual size_t columns() const override { return _cols; }
 
+                /**
+                 * @brief Conjugates every element in place (no-op for real types).
+                 * @return Reference to `*this`.
+                 */
                 virtual dense_matrix<ELEMENTTYPE>& conjugate() override {
                     if constexpr (NCPA::types::is_complex_v<ELEMENTTYPE>) {
                         for (auto& elem : _contents) {
@@ -196,6 +311,11 @@ namespace NCPA {
                     return *this;
                 }
 
+                /**
+                 * @brief Copies dimensions and element values from `other`.
+                 * @param other Source matrix backend.
+                 * @return Reference to `*this`.
+                 */
                 virtual dense_matrix<ELEMENTTYPE>& copy(
                     const abstract_matrix<ELEMENTTYPE>& other ) override {
                     if (const auto *db
@@ -216,17 +336,33 @@ namespace NCPA {
                     return *this;
                 }
 
+                /**
+                 * @brief Creates an empty 0x0 `dense_matrix`.
+                 * @return Owning pointer to the new empty matrix.
+                 */
                 virtual std::unique_ptr<abstract_matrix<ELEMENTTYPE>>
                     fresh_clone() const override {
                     return std::make_unique<dense_matrix<ELEMENTTYPE>>();
                 }
 
+                /**
+                 * @brief Returns a const reference to element `(row, col)` with bounds checking.
+                 * @param row Zero-based row index.
+                 * @param col Zero-based column index.
+                 * @return Const reference to element `(row, col)`.
+                 * @throws std::out_of_range If `(row, col)` is out of bounds.
+                 */
                 virtual const ELEMENTTYPE& get( size_t row,
                                                 size_t col ) const override {
                     _check_bounds( row, col );
                     return _contents[ _rc2ind( row, col ) ];
                 }
 
+                /**
+                 * @brief Extracts column `column` as a `dense_vector`.
+                 * @param column Zero-based column index.
+                 * @return Owning pointer to the column vector.
+                 */
                 virtual std::unique_ptr<abstract_vector<ELEMENTTYPE>>
                     get_column( size_t column ) const override {
                     this->check_size( 0, column );
@@ -238,6 +374,11 @@ namespace NCPA {
                         std::move( vcol ) );
                 }
 
+                /**
+                 * @brief Extracts row `row` as a `dense_vector`.
+                 * @param row Zero-based row index.
+                 * @return Owning pointer to the row vector.
+                 */
                 virtual std::unique_ptr<abstract_vector<ELEMENTTYPE>> get_row(
                     size_t row ) const override {
                     this->check_size( row, 0 );
@@ -245,10 +386,19 @@ namespace NCPA {
                         _cols, _contents.data() + _rc2ind( row, 0 ) );
                 }
 
+                /**
+                 * @brief Returns the backend identifier `"NCPA Basic Dense Matrix"`.
+                 * @return Identifier string.
+                 */
                 virtual std::string id() const override {
                     return "NCPA Basic Dense Matrix";
                 }
 
+                /**
+                 * @brief Checks whether `b` is also a `dense_matrix<ELEMENTTYPE>`.
+                 * @param b Matrix to test.
+                 * @return `true` if `b` is a `dense_matrix<ELEMENTTYPE>`.
+                 */
                 virtual bool is_this_subclass(
                     const abstract_matrix<ELEMENTTYPE>& b ) const override {
                     return dynamic_cast<const dense_matrix<ELEMENTTYPE> *>(
@@ -256,6 +406,11 @@ namespace NCPA {
                         != nullptr;
                 }
 
+                /**
+                 * @brief Checks whether every entry has magnitude `<= tol`.
+                 * @param tol Zero tolerance (default `1.0e-12`).
+                 * @return `true` if empty or all entries are within `tol` of zero.
+                 */
                 virtual bool is_zero( double tol = 1.0e-12 ) const override {
                     if (this->is_empty()) {
                         return true;
@@ -269,12 +424,23 @@ namespace NCPA {
                     return true;
                 }
 
+                /**
+                 * @brief Checks whether element `(r, c)` has magnitude `<= tol`.
+                 * @param r Zero-based row index.
+                 * @param c Zero-based column index.
+                 * @param tol Zero tolerance (default `1.0e-12`).
+                 * @return `true` if `|A(r, c)| <= |tol|`.
+                 */
                 virtual bool is_zero( size_t r, size_t c,
                                       double tol = 1.0e-12 ) const override {
                     return static_cast<double>( std::abs( this->get( r, c ) ) )
                         <= std::abs( tol );
                 }
 
+                /**
+                 * @brief Returns the structural lower bandwidth (`rows - 1` when non-empty).
+                 * @return Lower bandwidth.
+                 */
                 virtual size_t lower_bandwidth() const override {
                     if (_rows <= 1 || _cols == 0) {
                         return 0;
@@ -282,6 +448,12 @@ namespace NCPA {
                     return _rows - 1;
                 }
 
+                /**
+                 * @brief Computes the left vector-matrix product \f$ \mathbf{v}^T A \f$.
+                 * @param v Left-hand vector of length `rows()`.
+                 * @return Owning pointer to the resulting `dense_vector` of length `columns()`.
+                 * @throws std::invalid_argument If `rows() != v.size()`.
+                 */
                 virtual std::unique_ptr<abstract_vector<ELEMENTTYPE>>
                     left_multiply(
                         const abstract_vector<ELEMENTTYPE>& v ) const override {
@@ -323,6 +495,12 @@ namespace NCPA {
                     return product;
                 }
 
+                /**
+                 * @brief Computes the right matrix-vector product \f$ A \mathbf{v} \f$.
+                 * @param v Right-hand vector of length `columns()`.
+                 * @return Owning pointer to the resulting `dense_vector` of length `rows()`.
+                 * @throws std::invalid_argument If `columns() != v.size()`.
+                 */
                 virtual std::unique_ptr<abstract_vector<ELEMENTTYPE>>
                     right_multiply(
                         const abstract_vector<ELEMENTTYPE>& v ) const override {
@@ -365,6 +543,12 @@ namespace NCPA {
                     return product;
                 }
 
+                /**
+                 * @brief Computes the matrix-matrix product `(*this) * b` using a cache-friendly i-p-j kernel for dense operands.
+                 * @param b Right-hand matrix operand.
+                 * @return Owning pointer to the product matrix.
+                 * @throws std::invalid_argument If `columns() != b.rows()`.
+                 */
                 virtual std::unique_ptr<abstract_matrix<ELEMENTTYPE>> multiply(
                     const abstract_matrix<ELEMENTTYPE>& b ) const override {
                     this->check_size_for_mult( b );
@@ -398,6 +582,12 @@ namespace NCPA {
                     return abstract_matrix<ELEMENTTYPE>::multiply( b );
                 }
 
+                /**
+                 * @brief Resizes the matrix to `rows x cols`, preserving overlapping entries and zero-filling new ones.
+                 * @param rows New row count.
+                 * @param cols New column count.
+                 * @return Reference to `*this`.
+                 */
                 virtual dense_matrix<ELEMENTTYPE>& resize(
                     size_t rows, size_t cols ) override {
                     if (_contents.empty() || _rows == 0 || _cols == 0) {
@@ -421,8 +611,17 @@ namespace NCPA {
                     return *this;
                 }
 
+                /**
+                 * @brief Returns the number of rows.
+                 * @return Row count.
+                 */
                 virtual size_t rows() const override { return _rows; }
 
+                /**
+                 * @brief Scales all elements by scalar `val` in place.
+                 * @param val Scalar multiplier.
+                 * @return Reference to `*this`.
+                 */
                 virtual dense_matrix<ELEMENTTYPE>& scale(
                     ELEMENTTYPE val ) override {
                     if (NCPA::constants::is_zero( val )) {
@@ -435,6 +634,12 @@ namespace NCPA {
                     return *this;
                 }
 
+                /**
+                 * @brief Scales this matrix element-wise (Hadamard product) by `b` in place.
+                 * @param b Matrix of element-wise multipliers.
+                 * @return Reference to `*this`.
+                 * @throws std::invalid_argument If matrix dimensions differ.
+                 */
                 virtual dense_matrix<ELEMENTTYPE>& scale(
                     const abstract_matrix<ELEMENTTYPE>& b ) override {
                     this->check_size( b );
@@ -454,6 +659,14 @@ namespace NCPA {
                     return *this;
                 }
 
+                /**
+                 * @brief Sets element `(row, col)` to `val` with bounds checking.
+                 * @param row Zero-based row index.
+                 * @param col Zero-based column index.
+                 * @param val Value to assign.
+                 * @return Reference to `*this`.
+                 * @throws std::out_of_range If `(row, col)` is out of bounds.
+                 */
                 virtual dense_matrix<ELEMENTTYPE>& set(
                     size_t row, size_t col, ELEMENTTYPE val ) override {
                     _check_bounds( row, col );
@@ -461,12 +674,25 @@ namespace NCPA {
                     return *this;
                 }
 
+                /**
+                 * @brief Assigns `val` to every element in the matrix.
+                 * @param val Fill value.
+                 * @return Reference to `*this`.
+                 */
                 virtual dense_matrix<ELEMENTTYPE>& set(
                     ELEMENTTYPE val ) override {
                     std::fill( _contents.begin(), _contents.end(), val );
                     return *this;
                 }
 
+                /**
+                 * @brief Sets selected rows of `column` from raw arrays.
+                 * @param column Zero-based column index.
+                 * @param nvals Number of entries to set.
+                 * @param row_inds Array of row indices.
+                 * @param vals Array of values.
+                 * @return Reference to `*this`.
+                 */
                 virtual dense_matrix<ELEMENTTYPE>& set_column(
                     size_t column, size_t nvals, const size_t *row_inds,
                     const ELEMENTTYPE *vals ) override {
@@ -479,6 +705,14 @@ namespace NCPA {
                     return *this;
                 }
 
+                /**
+                 * @brief Sets selected columns of `row` from raw arrays.
+                 * @param row Zero-based row index.
+                 * @param nvals Number of entries to set.
+                 * @param column_inds Array of column indices.
+                 * @param vals Array of values.
+                 * @return Reference to `*this`.
+                 */
                 virtual dense_matrix<ELEMENTTYPE>& set_row(
                     size_t row, size_t nvals, const size_t *column_inds,
                     const ELEMENTTYPE *vals ) override {
@@ -495,6 +729,12 @@ namespace NCPA {
                     return *this;
                 }
 
+                /**
+                 * @brief Swaps columns `ind1` and `ind2` in place.
+                 * @param ind1 First column index.
+                 * @param ind2 Second column index.
+                 * @return Reference to `*this`.
+                 */
                 virtual dense_matrix<ELEMENTTYPE>& swap_columns(
                     size_t ind1, size_t ind2 ) override {
                     this->check_size( 0, ind1 );
@@ -509,6 +749,12 @@ namespace NCPA {
                     return *this;
                 }
 
+                /**
+                 * @brief Swaps rows `ind1` and `ind2` in place.
+                 * @param ind1 First row index.
+                 * @param ind2 Second row index.
+                 * @return Reference to `*this`.
+                 */
                 virtual dense_matrix<ELEMENTTYPE>& swap_rows(
                     size_t ind1, size_t ind2 ) override {
                     this->check_size( ind1, 0 );
@@ -526,6 +772,10 @@ namespace NCPA {
                     return *this;
                 }
 
+                /**
+                 * @brief Transposes the matrix in place (in-place swap for square matrices).
+                 * @return Reference to `*this`.
+                 */
                 virtual dense_matrix<ELEMENTTYPE>& transpose() override {
                     if (_rows == _cols) {
                         for (size_t i = 0; i < _rows; ++i) {
@@ -548,6 +798,10 @@ namespace NCPA {
                     return *this;
                 }
 
+                /**
+                 * @brief Returns the structural upper bandwidth (`columns - 1` when non-empty).
+                 * @return Upper bandwidth.
+                 */
                 virtual size_t upper_bandwidth() const override {
                     if (_cols <= 1 || _rows == 0) {
                         return 0;

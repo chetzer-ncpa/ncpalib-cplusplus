@@ -190,20 +190,9 @@ namespace NCPA {
                 }
                 out.reserve( total );
 
-                auto shape = c.shape();
-                std::vector<size_t> limits( shape.begin(), shape.end() );
-                Odometer odo;
-                odo.set_limits( std::move( limits ) );
+                Odometer odo( c.shape() );
                 while (odo) {
-                    auto step = odo.tap();
-                    if constexpr (std::is_same_v<shape_t,
-                                                 std::vector<size_t>>) {
-                        out.push_back( std::move( step ) );
-                    } else {
-                        shape_t idx {};
-                        std::copy( step.begin(), step.end(), idx.begin() );
-                        out.push_back( idx );
-                    }
+                    out.push_back( odo.tap() );
                 }
                 return out;
             }

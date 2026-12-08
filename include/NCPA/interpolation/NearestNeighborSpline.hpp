@@ -1,5 +1,8 @@
 /**
- * @file NearestNeighborSpline.hpp
+ * @file NCPA/interpolation/NearestNeighborSpline.hpp
+ * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
+ * @date December 4, 2026
+ * @version 1.0.0
  * @brief 1-D nearest-neighbor interpolator implementing `spline1d<FloatType>`.
  *
  * Evaluates `f(x)` at the grid point closest to `x`, estimates `df/dx` via the
@@ -34,6 +37,15 @@
 
 namespace NCPA {
     namespace interpolation {
+        /**
+         * @brief 1-D nearest-neighbor interpolation engine.
+         *
+         * Returns the value of the closest grid node for `eval_f()`, a local
+         * secant finite-difference approximation for `eval_df()`, and `0` for
+         * second and third derivatives.
+         *
+         * @tparam FloatType Floating-point scalar type.
+         */
         template<typename FloatType>
         class NearestNeighborSpline
             : public NCPA::Cloneable<NearestNeighborSpline<FloatType>,
@@ -45,20 +57,40 @@ namespace NCPA {
             public:
                 using parent_type::init;
 
+                /** @brief Default constructor. */
                 NearestNeighborSpline() = default;
+                /**
+                 * @brief Copy constructor.
+                 * @param other Spline to copy.
+                 */
                 NearestNeighborSpline(
                     const NearestNeighborSpline<FloatType>& other ) = default;
+                /**
+                 * @brief Move constructor.
+                 * @param other Spline to move from.
+                 */
                 NearestNeighborSpline(
                     NearestNeighborSpline<FloatType>&& other ) noexcept
                     = default;
+                /** @brief Default virtual destructor. */
                 ~NearestNeighborSpline() override = default;
 
+                /**
+                 * @brief Copy-and-swap assignment operator.
+                 * @param other Spline to assign from.
+                 * @return Reference to `*this`.
+                 */
                 NearestNeighborSpline<FloatType>& operator=(
                     NearestNeighborSpline<FloatType> other ) {
                     swap( *this, other );
                     return *this;
                 }
 
+                /**
+                 * @brief Swap two `NearestNeighborSpline` instances.
+                 * @param a First spline.
+                 * @param b Second spline.
+                 */
                 friend void swap(
                     NearestNeighborSpline<FloatType>& a,
                     NearestNeighborSpline<FloatType>& b ) noexcept {
@@ -67,10 +99,20 @@ namespace NCPA {
                           static_cast<spline1d<FloatType>&>( b ) );
                 }
 
+                /**
+                 * @brief Return `interpolator_type_t::NEAREST_NEIGHBOR`.
+                 * @return `interpolator_type_t::NEAREST_NEIGHBOR`.
+                 */
                 interpolator_type_t interptype() const override {
                     return interpolator_type_t::NEAREST_NEIGHBOR;
                 }
 
+                /**
+                 * @brief Verify that axis and function values have been
+                 *        populated.
+                 * @throws InterpolatorNotReady if the axis or value array is
+                 *         empty.
+                 */
                 void ready() override {
                     if (this->axes( 0 ).empty() || this->f().empty()) {
                         throw InterpolatorNotReady(

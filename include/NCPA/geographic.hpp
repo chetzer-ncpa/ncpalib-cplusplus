@@ -1,3 +1,31 @@
+/**
+ * @file NCPA/geographic.hpp
+ * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
+ * @date December 4, 2026
+ * @version 1.0.0
+ * @brief Geographic coordinate representation and spherical/geodetic calculation utilities.
+ *
+ * Provides the @ref NCPA::geographic::Location class template and free functions
+ * for computing great-circle paths, Haversine surface ranges, forward and back
+ * azimuths, great-circle intersections, WGS-84 geocentric Earth radius, degree/km
+ * conversions, angle normalization, DMS formatting, and equirectangular
+ * lat/lon-to-Cartesian projections.
+ *
+ * @code{.cpp}
+ * #include "NCPA/geographic.hpp"
+ * #include <vector>
+ *
+ * NCPA::geographic::Location<double> oxford( 34.3665, -89.5192, 154.0 );
+ * double dist_km = NCPA::geographic::range( oxford.lat(), oxford.lon(),
+ *                                           35.1495, -90.0490 );
+ * double az_deg  = NCPA::geographic::azimuth( oxford.lat(), oxford.lon(),
+ *                                             35.1495, -90.0490 );
+ *
+ * std::vector<double> path_lat, path_lon;
+ * NCPA::geographic::great_circle( oxford.lat(), oxford.lon(), az_deg,
+ *                                 dist_km, 10, path_lat, path_lon );
+ * @endcode
+ */
 #pragma once
 
 #include "NCPA/constants.hpp"
@@ -12,6 +40,10 @@
 #include <vector>
 
 namespace NCPA {
+    /**
+     * @namespace NCPA::geographic
+     * @brief Geographic coordinate types and spherical/geodetic calculation functions.
+     */
     namespace geographic {
 
         // forward declarations
@@ -60,50 +92,113 @@ namespace NCPA {
         void xy2latlon( double x, double y, double lat0, double lon0,
                         double& newlat, double& newlon );
 
+        /**
+         * @class Location
+         * @brief Represents a geographic location with latitude, longitude, and elevation.
+         * @tparam T Numeric type used to store coordinates (defaults to @c double).
+         */
         template<typename T>
         class Location {
             protected:
                 T _lat, _lon, _elev;
 
             public:
+                /**
+                 * @brief Default constructor initializing to sentinel values (-999.0, -999.0, 0.0).
+                 */
                 Location() : Location( -999.0, -999.0, 0.0 ) {}
 
+                /**
+                 * @brief Constructs a Location from latitude, longitude, and optional elevation.
+                 * @param lat Latitude in degrees.
+                 * @param lon Longitude in degrees.
+                 * @param elev Elevation (defaults to 0).
+                 */
                 Location( T lat, T lon, T elev = 0 ) {
                     _lat  = lat;
                     _lon  = lon;
                     _elev = elev;
                 }
 
+                /**
+                 * @brief Equality comparison operator.
+                 * @param other Location to compare against.
+                 * @return @c true if latitude, longitude, and elevation are all equal.
+                 */
                 bool operator==( const Location& other ) const {
                     return std::tie( _lat, _lon, _elev )
                         == std::tie( other._lat, other._lon, other._elev );
                 }
 
+                /**
+                 * @brief Inequality comparison operator.
+                 * @param other Location to compare against.
+                 * @return @c true if any coordinate differs from @p other.
+                 */
                 bool operator!=( const Location& other ) const {
                     return !( ( *this ) == other );
                 }
 
+                /**
+                 * @brief Lexicographical less-than comparison operator on (lat, lon, elev).
+                 * @param other Location to compare against.
+                 * @return @c true if this location is lexicographically less than @p other.
+                 */
                 bool operator<( const Location& other ) const {
                     return std::tie( _lat, _lon, _elev )
                          < std::tie( other._lat, other._lon, other._elev );
                 }
 
+                /**
+                 * @brief Lexicographical greater-than comparison operator on (lat, lon, elev).
+                 * @param other Location to compare against.
+                 * @return @c true if this location is lexicographically greater than @p other.
+                 */
                 bool operator>( const Location& other ) const {
                     return other < *this;
                 }
 
+                /**
+                 * @brief Returns a mutable reference to the latitude.
+                 * @return Mutable reference to latitude in degrees.
+                 */
                 T& lat() { return _lat; }
 
+                /**
+                 * @brief Returns a const reference to the latitude.
+                 * @return Const reference to latitude in degrees.
+                 */
                 const T& lat() const { return _lat; }
 
+                /**
+                 * @brief Returns a mutable reference to the longitude.
+                 * @return Mutable reference to longitude in degrees.
+                 */
                 T& lon() { return _lon; }
 
+                /**
+                 * @brief Returns a const reference to the longitude.
+                 * @return Const reference to longitude in degrees.
+                 */
                 const T& lon() const { return _lon; }
 
+                /**
+                 * @brief Returns a mutable reference to the elevation.
+                 * @return Mutable reference to elevation.
+                 */
                 T& elev() { return _elev; }
 
+                /**
+                 * @brief Returns a const reference to the elevation.
+                 * @return Const reference to elevation.
+                 */
                 const T& elev() const { return _elev; }
 
+                /**
+                 * @brief Sets the latitude after validating it lies within [-90, 90].
+                 * @param newlat New latitude value in degrees.
+                 * @throws std::invalid_argument if @c |newlat| > 90.0.
+                 */
                 void setLat( T newlat ) {
                     if (std::fabs( newlat ) > 90.0) {
                         throw std::invalid_argument(
@@ -112,6 +207,11 @@ namespace NCPA {
                     _lat = newlat;
                 }
 
+                /**
+                 * @brief Sets the longitude after validating it lies within [-180, 180].
+                 * @param newlon New longitude value in degrees.
+                 * @throws std::invalid_argument if @c |newlon| > 180.0.
+                 */
                 void setLon( T newlon ) {
                     if (std::fabs( newlon ) > 180.0) {
                         throw std::invalid_argument(
@@ -120,9 +220,21 @@ namespace NCPA {
                     _lon = newlon;
                 }
 
+                /**
+                 * @brief Sets the elevation.
+                 * @param newelev New elevation value.
+                 */
                 void setElev( T newelev ) { _elev = newelev; }
         };
 
+        /**
+         * @brief Computes the initial forward azimuth (bearing) between two geographic points.
+         * @param lat1_deg Starting latitude in degrees.
+         * @param lon1_deg Starting longitude in degrees.
+         * @param lat2_deg Destination latitude in degrees.
+         * @param lon2_deg Destination longitude in degrees.
+         * @return Forward azimuth in degrees clockwise from north, normalized to [0, 360).
+         */
         inline double azimuth( double lat1_deg, double lon1_deg,
                                double lat2_deg, double lon2_deg ) {
             double dlon = NCPA::math::deg2rad( lon2_deg - lon1_deg );
@@ -135,15 +247,33 @@ namespace NCPA {
             return normalize_azimuth( bearing );
         }
 
+        /**
+         * @brief Computes the back-azimuth from point 2 back toward point 1.
+         * @param lat1_deg First point latitude in degrees.
+         * @param lon1_deg First point longitude in degrees.
+         * @param lat2_deg Second point latitude in degrees.
+         * @param lon2_deg Second point longitude in degrees.
+         * @return Back-azimuth in degrees clockwise from north, normalized to [0, 360).
+         */
         inline double backazimuth( double lat1_deg, double lon1_deg,
                                    double lat2_deg, double lon2_deg ) {
             return azimuth( lat2_deg, lon2_deg, lat1_deg, lon1_deg );
         }
 
+        /**
+         * @brief Converts an angular distance along a great circle from degrees to kilometers.
+         * @param angular Angular distance in degrees.
+         * @return Equivalent arc length in kilometers using the mean Earth radius.
+         */
         inline double deg2km( double angular ) {
             return 2.0 * NCPA::constants::pi_v<double> * earthradius() / 360.0 * angular;
         }
 
+        /**
+         * @brief Formats a decimal degree coordinate as a degrees-minutes-seconds string.
+         * @param coord Coordinate value in decimal degrees.
+         * @return Formatted string of the form @c "[-]DdMM'SS.SSS\"".
+         */
         inline std::string dms_str( double coord ) {
             const bool neg         = ( coord < 0.0 );
             const double abs_coord = std::fabs( coord );
@@ -162,10 +292,19 @@ namespace NCPA {
             return std::string( buffer );
         }
 
+        /**
+         * @brief Returns the mean Earth radius in kilometers.
+         * @return Mean volumetric Earth radius (6371.009 km).
+         */
         inline constexpr double earthradius() {
             return 6371.009;
         }
 
+        /**
+         * @brief Computes the WGS-84 geocentric Earth radius at a given latitude.
+         * @param lat Geodetic latitude in degrees.
+         * @return Geocentric Earth radius at @p lat in kilometers.
+         */
         inline double earthradius( double lat ) {
             constexpr double a = 6378.137;
             constexpr double b = 6356.7523;
@@ -180,6 +319,16 @@ namespace NCPA {
             return std::sqrt( num / den );
         }
 
+        /**
+         * @brief Generates evenly spaced latitude/longitude points along a great-circle path.
+         * @param startlat Starting latitude in degrees.
+         * @param startlon Starting longitude in degrees.
+         * @param azimuth Initial bearing in degrees clockwise from north.
+         * @param range_km Total surface distance along the path in kilometers.
+         * @param length Number of points to generate along the path.
+         * @param pathlat Pre-allocated output array of size @p length for latitudes in degrees.
+         * @param pathlon Pre-allocated output array of size @p length for longitudes in degrees.
+         */
         inline void great_circle( double startlat, double startlon,
                                   double azimuth, double range_km, int length,
                                   double *pathlat, double *pathlon ) {
@@ -214,6 +363,16 @@ namespace NCPA {
             }
         }
 
+        /**
+         * @brief Generates evenly spaced latitude/longitude points along a great-circle path into vectors.
+         * @param startlat Starting latitude in degrees.
+         * @param startlon Starting longitude in degrees.
+         * @param azimuth Initial bearing in degrees clockwise from north.
+         * @param range_km Total surface distance along the path in kilometers.
+         * @param length Number of points to generate along the path. If <= 0, output vectors are cleared.
+         * @param pathlat Output vector resized to @p length containing latitudes in degrees.
+         * @param pathlon Output vector resized to @p length containing longitudes in degrees.
+         */
         inline void great_circle( double startlat, double startlon,
                                   double azimuth, double range_km, int length,
                                   std::vector<double>& pathlat,
@@ -229,6 +388,17 @@ namespace NCPA {
                           pathlat.data(), pathlon.data() );
         }
 
+        /**
+         * @brief Computes the intersection point of two great-circle paths defined by start points and bearings.
+         * @param lat1_deg Latitude of the first starting point in degrees.
+         * @param lon1_deg Longitude of the first starting point in degrees.
+         * @param bearing1_deg Bearing from the first point in degrees clockwise from north.
+         * @param lat2_deg Latitude of the second starting point in degrees.
+         * @param lon2_deg Longitude of the second starting point in degrees.
+         * @param bearing2_deg Bearing from the second point in degrees clockwise from north.
+         * @param lat3_deg Output latitude of the intersection point in degrees.
+         * @param lon3_deg Output longitude of the intersection point in degrees.
+         */
         inline void intersection( double lat1_deg, double lon1_deg,
                                   double bearing1_deg, double lat2_deg,
                                   double lon2_deg, double bearing2_deg,
@@ -301,14 +471,29 @@ namespace NCPA {
             lon3_deg = NCPA::math::rad2deg( wrap_pm_pi( lon1 + dlon13 ) );
         }
 
+        /**
+         * @brief Converts a surface distance along a great circle from kilometers to degrees.
+         * @param linear Linear arc distance in kilometers.
+         * @return Equivalent angular distance in degrees using the mean Earth radius.
+         */
         inline double km2deg( double linear ) {
             return linear * 360.0
                  / ( 2.0 * NCPA::constants::pi_v<double> * earthradius() );
         }
 
-        // convert a series of lat/lon points to absolute x/y points using an
-        // equirectangular projection, with reference latitude chosen to be the
-        // center of the latitude range
+        /**
+         * @brief Projects latitude/longitude arrays to Cartesian (x, y) coordinates using an equirectangular projection.
+         *
+         * If @p reflat is less than -90.0, the reference latitude is chosen automatically
+         * as the midpoint of the input latitude range.
+         *
+         * @param npts Number of coordinate points.
+         * @param lat Input array of latitudes in degrees.
+         * @param lon Input array of longitudes in degrees.
+         * @param x Pre-allocated output array of projected x coordinates in kilometers.
+         * @param y Pre-allocated output array of projected y coordinates in kilometers.
+         * @param reflat Reference latitude in degrees (pass < -90.0 to auto-center).
+         */
         inline void latlon2xy( size_t npts, const double *lat,
                                const double *lon, double *x, double *y,
                                double reflat ) {
@@ -328,6 +513,15 @@ namespace NCPA {
             }
         }
 
+        /**
+         * @brief Projects latitude/longitude vectors to Cartesian (x, y) vectors using an equirectangular projection.
+         * @param lat Input vector of latitudes in degrees.
+         * @param lon Input vector of longitudes in degrees.
+         * @param x Output vector of projected x coordinates in kilometers.
+         * @param y Output vector of projected y coordinates in kilometers.
+         * @param reflat Reference latitude in degrees (pass < -90.0 to auto-center).
+         * @throws std::runtime_error if @p lat and @p lon have different sizes.
+         */
         inline void latlon2xy( const std::vector<double>& lat,
                                const std::vector<double>& lon,
                                std::vector<double>& x, std::vector<double>& y,
@@ -343,9 +537,10 @@ namespace NCPA {
         }
 
         /**
-         * @brief Converts from geographic azimuth to math angle
-         * @param deg_in The input value in degrees CW from north
-         * @returns The same value in degrees CCW from the x-axis in [0, 360)
+         * @brief Converts from geographic azimuth to mathematical angle.
+         * @tparam T Numeric angle type.
+         * @param deg_in Input azimuth in degrees clockwise from north.
+         * @return Equivalent angle in degrees counterclockwise from the positive x-axis in [0, 360).
          */
         template<typename T>
         T az2math( T deg_in ) {
@@ -360,9 +555,10 @@ namespace NCPA {
         }
 
         /**
-         * @brief Converts from math angles to geographic azimuth
-         * @param deg_in The input value in degrees CCW from the x-axis
-         * @returns The same value in degrees CW from north in [0, 360)
+         * @brief Converts from mathematical angle to geographic azimuth.
+         * @tparam T Numeric angle type.
+         * @param deg_in Input angle in degrees counterclockwise from the positive x-axis.
+         * @return Equivalent azimuth in degrees clockwise from north in [0, 360).
          */
         template<typename T>
         T math2az( T deg_in ) {
@@ -377,11 +573,12 @@ namespace NCPA {
         }
 
         /**
-        @brief Normalizes an azimuth into the range [0,360) or [0, 2*pi)
-        @param in The azimuth value to normalize.
-        @param radians True if input is in radians, false for degrees.
-        @returns The normalized azimuth.
-        */
+         * @brief Normalizes an azimuth into the range [0, 360) degrees or [0, 2*pi) radians.
+         * @tparam T Numeric angle type.
+         * @param in The azimuth value to normalize.
+         * @param radians @c true if @p in is in radians, @c false for degrees.
+         * @return The normalized azimuth.
+         */
         template<typename T>
         T normalize_azimuth( T in, bool radians ) {
             const double val = static_cast<double>( in );
@@ -397,6 +594,11 @@ namespace NCPA {
             return static_cast<T>( out );
         }
 
+        /**
+         * @brief Normalizes a longitude in degrees into the interval (-180, 180].
+         * @param lon Input longitude in degrees.
+         * @return Normalized longitude in (-180, 180], or @p lon unchanged if non-finite.
+         */
         inline double normalizeLon( double lon ) {
             if (!std::isfinite( lon )) {
                 return lon;
@@ -408,9 +610,16 @@ namespace NCPA {
             return lon - 180.0;
         }
 
-        /*
-         * Computes the range along the surface of the earth using the
-         * Haversine formula
+        /**
+         * @brief Computes the surface range between two geographic points using the Haversine formula.
+         *
+         * Uses the geocentric Earth radius evaluated at the midpoint latitude.
+         *
+         * @param lat1_deg Latitude of the first point in degrees.
+         * @param lon1_deg Longitude of the first point in degrees.
+         * @param lat2_deg Latitude of the second point in degrees.
+         * @param lon2_deg Longitude of the second point in degrees.
+         * @return Surface distance between the two points in kilometers.
          */
         inline double range( double lat1_deg, double lon1_deg, double lat2_deg,
                              double lon2_deg ) {
@@ -431,6 +640,19 @@ namespace NCPA {
             return c * earthradius( 0.5 * lat1_deg + 0.5 * lat2_deg );
         }
 
+        /**
+         * @brief Converts local Cartesian offsets (east @p x, north @p y) from an origin into latitude and longitude.
+         *
+         * Advances north by @p y km along a great circle from (@p lat0, @p lon0),
+         * then east by @p x km along a great circle to compute the destination.
+         *
+         * @param x Eastward offset in kilometers (negative for west).
+         * @param y Northward offset in kilometers (negative for south).
+         * @param lat0 Reference origin latitude in degrees.
+         * @param lon0 Reference origin longitude in degrees.
+         * @param newlat Output destination latitude in degrees.
+         * @param newlon Output destination longitude in degrees.
+         */
         inline void xy2latlon( double x, double y, double lat0, double lon0,
                                double& newlat, double& newlon ) {
             // Simple: go north by y km, then east by x km
@@ -454,6 +676,14 @@ namespace NCPA {
             newlon = templon[ 1 ];
         }
 
+        /**
+         * @brief Converts local Cartesian offsets (east @p x, north @p y) from an origin into a @ref Location.
+         * @param x Eastward offset in kilometers (negative for west).
+         * @param y Northward offset in kilometers (negative for south).
+         * @param lat0 Reference origin latitude in degrees.
+         * @param lon0 Reference origin longitude in degrees.
+         * @return Destination @ref Location with computed latitude and longitude (elevation 0).
+         */
         inline Location<double> xy2latlon( double x, double y, double lat0,
                                            double lon0 ) {
             Location<double> loc;

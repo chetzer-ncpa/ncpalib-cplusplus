@@ -40,7 +40,10 @@ claus@olemiss.edu
 */
 
 /**
- * @file HybridSpline3D.hpp
+ * @file NCPA/interpolation/lanl/HybridSpline3D.hpp
+ * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
+ * @date December 4, 2026
+ * @version 1.0.0
  * @brief 3-D hybrid bicubic/natural-cubic spline engine implementing
  *        `spline3d<FloatType>` (LANL InfraGA algorithm).
  *
@@ -85,6 +88,18 @@ namespace NCPA {
     namespace interpolation {
         namespace LANL {
 
+            /**
+             * @brief 3-D hybrid bicubic/natural-cubic spline engine adapted
+             *        from LANL InfraGA.
+             *
+             * Combines natural cubic splines along the vertical axis (`z`,
+             * axis 2) with local bicubic Hermite interpolation across the
+             * horizontal `(x, y)` plane (axes 0 and 1). Supports function
+             * values plus first and second partial derivatives; third
+             * derivatives throw `UnsupportedDerivative`.
+             *
+             * @tparam FloatType Floating-point scalar type.
+             */
             template<typename FloatType>
             class HybridSpline3D
                 : public NCPA::Cloneable<HybridSpline3D<FloatType>,
@@ -97,17 +112,32 @@ namespace NCPA {
                 public:
                     using clone_t::init;
 
+                    /** @brief Default constructor. */
                     HybridSpline3D() = default;
 
+                    /** @brief Default virtual destructor. */
                     ~HybridSpline3D() override = default;
 
+                    /**
+                     * @brief Copy constructor.
+                     * @param other Spline to copy.
+                     */
                     HybridSpline3D( const HybridSpline3D<FloatType>& other )
                         = default;
 
+                    /**
+                     * @brief Move constructor.
+                     * @param source Spline to move from.
+                     */
                     HybridSpline3D(
                         HybridSpline3D<FloatType>&& source ) noexcept
                         = default;
 
+                    /**
+                     * @brief Swap two `HybridSpline3D` instances.
+                     * @param a First spline.
+                     * @param b Second spline.
+                     */
                     friend void swap(
                         HybridSpline3D<FloatType>& a,
                         HybridSpline3D<FloatType>& b ) noexcept {
@@ -121,16 +151,30 @@ namespace NCPA {
                         swap( a._ready, b._ready );
                     }
 
+                    /**
+                     * @brief Copy-and-swap assignment operator.
+                     * @param other Spline to assign from.
+                     * @return Reference to `*this`.
+                     */
                     HybridSpline3D<FloatType>& operator=(
                         HybridSpline3D<FloatType> other ) {
                         swap( *this, other );
                         return *this;
                     }
 
+                    /**
+                     * @brief Return `interpolator_type_t::LANL_HYBRID_3D`.
+                     * @return `interpolator_type_t::LANL_HYBRID_3D`.
+                     */
                     interpolator_type_t interptype() const override {
                         return interpolator_type_t::LANL_HYBRID_3D;
                     }
 
+                    /**
+                     * @brief Allocate 3-D grid and vertical slope arrays.
+                     * @param dims Three-element vector `{nx, ny, nz}`.
+                     * @throws DimensionsDoNotMatch if `dims.size() != 3`.
+                     */
                     void init( std::vector<size_t> dims ) override {
                         this->_check_dimensions( dims );
                         size_t nx = dims.at( 0 );
@@ -145,6 +189,7 @@ namespace NCPA {
                         }
                     }
 
+                    /** @brief Clear grid data, vertical slope arrays, and segment accelerators. */
                     void clear() override {
                         clone_t::clear();
                         _f_slopes.clear();
@@ -156,6 +201,13 @@ namespace NCPA {
                         _ready      = false;
                     }
 
+                    /**
+                     * @brief Precompute vertical natural cubic spline slopes
+                     *        for `f`, `df/dx`, and `df/dy` at every horizontal
+                     *        grid column.
+                     * @throws InterpolatorNotReady if any axis has fewer than
+                     *         2 points.
+                     */
                     void ready() override {
                         const size_t _length_x = this->axes( 0 ).size();
                         const size_t _length_y = this->axes( 1 ).size();

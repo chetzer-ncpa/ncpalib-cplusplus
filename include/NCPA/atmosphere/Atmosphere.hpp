@@ -1,5 +1,8 @@
 /**
- * @file Atmosphere.hpp
+ * @file NCPA/atmosphere/Atmosphere.hpp
+ * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
+ * @date December 4, 2026
+ * @version 1.0.0
  * @brief Unified, dimension-agnostic (1D, 2D, or 3D) atmospheric model.
  *
  * `NCPA::atmos::Atmosphere` models an atmosphere of arbitrary dimensionality
@@ -18,7 +21,7 @@
  *   automatically `0.0`.
  * - A 2-D surface field (`Z0(x, y)`) in a 3-D atmosphere maps to `{0, 1}`
  *   (`{ "x", "y" }`).
- * - A full $D$-D field uses the identity mapping `{0, ..., D-1}` by default.
+ * - A full \f$D\f$-D field uses the identity mapping `{0, ..., D-1}` by default.
  *
  * Primary evaluation methods follow `NCPA::interpolation::Interpolator`
  * (`eval_f`, `eval_df`, `eval_ddf`), with `Atmosphere3D`-style aliases
@@ -77,22 +80,50 @@
 namespace NCPA {
     namespace atmos {
 
+        /**
+         * @brief Unified, dimension-agnostic (1-D, 2-D, or 3-D) atmospheric
+         *        model storing named scalar and multi-dimensional properties
+         *        mapped onto coordinate axes.
+         *
+         * Supports addressing axes by numeric index or string label, automatic
+         * unit harmonization across axes and properties, stratified and
+         * piecewise-stratified subsets of axes, resampling, interpolation
+         * configuration, and `eval_f`/`eval_df`/`eval_ddf` evaluation.
+         */
         class Atmosphere {
             public:
+                /**
+                 * @brief Metadata and optional coordinate grid for a single
+                 *        atmosphere axis.
+                 */
                 struct AxisInfo {
-                        std::string label;
-                        axis_units_t grid;
+                        std::string label;  ///< Optional human-readable axis label (e.g., `"Z"`, `"R"`).
+                        axis_units_t grid;  ///< Coordinate vector and physical units for this axis.
                 };
 
+                /**
+                 * @brief Stored property together with its mapping from local
+                 *        property axes to atmosphere axes.
+                 */
                 struct PropertyEntry {
-                        AtmosphericProperty property;
-                        std::vector<size_t> axis_map;
+                        AtmosphericProperty property;  ///< Underlying polymorphic atmospheric property.
+                        std::vector<size_t> axis_map;  ///< Atmosphere axis index for each local property axis.
                 };
 
+                /// @brief Default constructor creating an empty 0-D atmosphere.
                 Atmosphere() = default;
 
+                /**
+                 * @brief Constructs an atmosphere with @p ndims unlabeled axes.
+                 * @param ndims Number of coordinate axes.
+                 */
                 explicit Atmosphere( size_t ndims ) : _axes( ndims ) {}
 
+                /**
+                 * @brief Constructs an atmosphere with named coordinate axes.
+                 * @param axis_labels Unique string labels for each axis.
+                 * @throws std::invalid_argument If duplicate non-empty labels exist.
+                 */
                 explicit Atmosphere( std::vector<std::string> axis_labels ) {
                     _axes.reserve( axis_labels.size() );
                     for (auto& lbl : axis_labels) {
@@ -103,6 +134,14 @@ namespace NCPA {
                     _validate_unique_labels();
                 }
 
+                /**
+                 * @brief Constructs an atmosphere from coordinate axis vectors
+                 *        and optional labels.
+                 * @param axes Coordinate vectors with units for each axis.
+                 * @param axis_labels Optional unique labels matching `axes.size()`.
+                 * @throws std::invalid_argument If @p axis_labels is non-empty
+                 *         with mismatched size or contains duplicates.
+                 */
                 Atmosphere( std::vector<axis_units_t> axes,
                             std::vector<std::string> axis_labels = {} ) {
                     if (!axis_labels.empty()
@@ -123,18 +162,32 @@ namespace NCPA {
                     _validate_unique_labels();
                 }
 
+                /// @brief Defaulted copy constructor (deep-copies all properties).
                 Atmosphere( const Atmosphere& )                = default;
+                /// @brief Defaulted move constructor.
                 Atmosphere( Atmosphere&& ) noexcept            = default;
+                /// @brief Defaulted copy assignment operator.
                 Atmosphere& operator=( const Atmosphere& )     = default;
+                /// @brief Defaulted move assignment operator.
                 Atmosphere& operator=( Atmosphere&& ) noexcept = default;
+                /// @brief Defaulted destructor.
                 ~Atmosphere()                                  = default;
 
+                /**
+                 * @brief Swaps two `Atmosphere` instances without throwing.
+                 * @param a First atmosphere.
+                 * @param b Second atmosphere.
+                 */
                 friend void swap( Atmosphere& a, Atmosphere& b ) noexcept {
                     using std::swap;
                     swap( a._axes, b._axes );
                     swap( a._properties, b._properties );
                 }
 
+                /**
+                 * @brief Checks whether the atmosphere has any axes or properties.
+                 * @return `true` if non-empty, `false` otherwise.
+                 */
                 explicit operator bool() const noexcept {
                     return !_axes.empty() || !_properties.empty();
                 }
@@ -142,8 +195,18 @@ namespace NCPA {
                 // -------------------------------------------------------------
                 // Coordinate axes & metadata
                 // -------------------------------------------------------------
+                /**
+                 * @brief Returns the number of coordinate axes.
+                 * @return Dimensionality of the atmosphere.
+                 */
                 size_t dimensions() const noexcept { return _axes.size(); }
 
+                /**
+                 * @brief Resolves a string axis label to its zero-based axis index.
+                 * @param label Axis label to look up.
+                 * @return Zero-based axis index.
+                 * @throws std::out_of_range If no axis has @p label.
+                 */
                 size_t axis_index( std::string_view label ) const {
                     for (size_t i = 0; i < _axes.size(); ++i) {
                         if (!_axes[ i ].label.empty()
@@ -156,6 +219,11 @@ namespace NCPA {
                         + std::string( label ) + "'" );
                 }
 
+                /**
+                 * @brief Checks whether an axis with label @p label exists.
+                 * @param label Axis label to check.
+                 * @return `true` if found, `false` otherwise.
+                 */
                 bool has_axis( std::string_view label ) const noexcept {
                     for (const auto& ax : _axes) {
                         if (!ax.label.empty() && ax.label == label) {
@@ -165,11 +233,25 @@ namespace NCPA {
                     return false;
                 }
 
+                /**
+                 * @brief Returns the string label of axis @p dim.
+                 * @param dim Zero-based axis index.
+                 * @return Const reference to the axis label (may be empty).
+                 * @throws std::out_of_range If @p dim is out of range.
+                 */
                 const std::string& axis_label( size_t dim ) const {
                     _validate_axis( dim );
                     return _axes[ dim ].label;
                 }
 
+                /**
+                 * @brief Assigns a unique label to axis @p dim.
+                 * @param dim Zero-based axis index.
+                 * @param label New axis label.
+                 * @return Reference to `*this` for method chaining.
+                 * @throws std::out_of_range If @p dim is out of range.
+                 * @throws std::invalid_argument If @p label duplicates another axis.
+                 */
                 Atmosphere& set_axis_label( size_t dim, std::string label ) {
                     _validate_axis( dim );
                     _axes[ dim ].label = std::move( label );
@@ -177,6 +259,13 @@ namespace NCPA {
                     return *this;
                 }
 
+                /**
+                 * @brief Sets the coordinate grid for axis @p dim (expanding
+                 *        axis storage if `dim >= dimensions()`).
+                 * @param dim Zero-based axis index.
+                 * @param ax Coordinate vector with units.
+                 * @return Reference to `*this` for method chaining.
+                 */
                 Atmosphere& set_axis( size_t dim, axis_units_t ax ) {
                     if (dim >= _axes.size()) {
                         _axes.resize( dim + 1 );
@@ -185,11 +274,25 @@ namespace NCPA {
                     return *this;
                 }
 
+                /**
+                 * @brief Sets the coordinate grid for the axis named @p label.
+                 * @param label Axis label.
+                 * @param ax Coordinate vector with units.
+                 * @return Reference to `*this` for method chaining.
+                 * @throws std::out_of_range If @p label is not found.
+                 */
                 Atmosphere& set_axis( std::string_view label,
                                       axis_units_t ax ) {
                     return set_axis( axis_index( label ), std::move( ax ) );
                 }
 
+                /**
+                 * @brief Sets (retags without scaling) the units of axis @p dim.
+                 * @param dim Zero-based axis index.
+                 * @param u Pointer to the `Unit` to assign.
+                 * @return Reference to `*this` for method chaining.
+                 * @throws std::out_of_range If @p dim is out of range.
+                 */
                 Atmosphere& set_axis_units( size_t dim,
                                             const NCPA::units::Unit *u ) {
                     _validate_axis( dim );
@@ -197,16 +300,38 @@ namespace NCPA {
                     return *this;
                 }
 
+                /**
+                 * @brief Sets (retags without scaling) the units of axis @p dim.
+                 * @param dim Zero-based axis index.
+                 * @param u Reference to the `Unit` to assign.
+                 * @return Reference to `*this` for method chaining.
+                 * @throws std::out_of_range If @p dim is out of range.
+                 */
                 Atmosphere& set_axis_units( size_t dim,
                                             const NCPA::units::Unit& u ) {
                     return set_axis_units( dim, &u );
                 }
 
+                /**
+                 * @brief Sets (retags without scaling) the units of axis @p dim
+                 *        from a unit string.
+                 * @param dim Zero-based axis index.
+                 * @param u Unit string specification (e.g., `"km"`).
+                 * @return Reference to `*this` for method chaining.
+                 * @throws std::out_of_range If @p dim is out of range.
+                 */
                 Atmosphere& set_axis_units( size_t dim, std::string_view u ) {
                     return set_axis_units(
                         dim, NCPA::units::Units::from_string( u ) );
                 }
 
+                /**
+                 * @brief Returns the physical units of axis @p dim (falling
+                 *        back to mapped properties if the axis grid has no units).
+                 * @param dim Zero-based axis index.
+                 * @return Pointer to axis `Unit`, or `nullptr` if unitless.
+                 * @throws std::out_of_range If @p dim is out of range.
+                 */
                 units_ptr_t get_axis_units( size_t dim ) const {
                     _validate_axis( dim );
                     if (_axes[ dim ].grid.has_units()) {
@@ -223,10 +348,23 @@ namespace NCPA {
                     return nullptr;
                 }
 
+                /**
+                 * @brief Returns the physical units of the axis named @p label.
+                 * @param label Axis label.
+                 * @return Pointer to axis `Unit`, or `nullptr` if unitless.
+                 * @throws std::out_of_range If @p label is not found.
+                 */
                 units_ptr_t get_axis_units( std::string_view label ) const {
                     return get_axis_units( axis_index( label ) );
                 }
 
+                /**
+                 * @brief Returns a copy of the coordinate vector and units for
+                 *        axis @p dim.
+                 * @param dim Zero-based axis index.
+                 * @return Axis coordinates with units.
+                 * @throws std::out_of_range If @p dim is out of range.
+                 */
                 axis_units_t get_axis_vector( size_t dim ) const {
                     _validate_axis( dim );
                     if (!_axes[ dim ].grid.empty()) {
@@ -243,10 +381,23 @@ namespace NCPA {
                     return _axes[ dim ].grid;
                 }
 
+                /**
+                 * @brief Returns a copy of the coordinate vector and units for
+                 *        the axis named @p label.
+                 * @param label Axis label.
+                 * @return Axis coordinates with units.
+                 * @throws std::out_of_range If @p label is not found.
+                 */
                 axis_units_t get_axis_vector( std::string_view label ) const {
                     return get_axis_vector( axis_index( label ) );
                 }
 
+                /**
+                 * @brief Returns the number of grid points along axis @p dim.
+                 * @param dim Zero-based axis index (defaults to `0`).
+                 * @return Axis length, or `0` if no grid is defined.
+                 * @throws std::out_of_range If @p dim is out of range.
+                 */
                 size_t size( size_t dim = 0 ) const {
                     _validate_axis( dim );
                     if (!_axes[ dim ].grid.empty()) {
@@ -263,10 +414,25 @@ namespace NCPA {
                     return 0;
                 }
 
+                /**
+                 * @brief Returns the number of grid points along the axis named
+                 *        @p label.
+                 * @param label Axis label.
+                 * @return Axis length.
+                 * @throws std::out_of_range If @p label is not found.
+                 */
                 size_t size( std::string_view label ) const {
                     return size( axis_index( label ) );
                 }
 
+                /**
+                 * @brief Returns the `[min, max]` coordinate bounds of axis
+                 *        @p dim.
+                 * @param dim Zero-based axis index (defaults to `0`).
+                 * @return Pair of `{min, max}` axis limits.
+                 * @throws std::out_of_range If @p dim is out of range.
+                 * @throws std::logic_error If no grid or property defines axis @p dim.
+                 */
                 std::pair<double, double> axis_limits( size_t dim = 0 ) const {
                     _validate_axis( dim );
                     if (!_axes[ dim ].grid.empty()) {
@@ -296,23 +462,52 @@ namespace NCPA {
                     return { lo, hi };
                 }
 
+                /**
+                 * @brief Returns the `[min, max]` coordinate bounds of the axis
+                 *        named @p label.
+                 * @param label Axis label.
+                 * @return Pair of `{min, max}` axis limits.
+                 * @throws std::out_of_range If @p label is not found.
+                 */
                 std::pair<double, double> axis_limits(
                     std::string_view label ) const {
                     return axis_limits( axis_index( label ) );
                 }
 
+                /**
+                 * @brief Returns the minimum coordinate value along axis @p dim.
+                 * @param dim Zero-based axis index (defaults to `0`).
+                 * @return Lower coordinate bound.
+                 */
                 double get_minimum_axis( size_t dim = 0 ) const {
                     return axis_limits( dim ).first;
                 }
 
+                /**
+                 * @brief Returns the minimum coordinate value along the axis
+                 *        named @p label.
+                 * @param label Axis label.
+                 * @return Lower coordinate bound.
+                 */
                 double get_minimum_axis( std::string_view label ) const {
                     return axis_limits( label ).first;
                 }
 
+                /**
+                 * @brief Returns the maximum coordinate value along axis @p dim.
+                 * @param dim Zero-based axis index (defaults to `0`).
+                 * @return Upper coordinate bound.
+                 */
                 double get_maximum_axis( size_t dim = 0 ) const {
                     return axis_limits( dim ).second;
                 }
 
+                /**
+                 * @brief Returns the maximum coordinate value along the axis
+                 *        named @p label.
+                 * @param label Axis label.
+                 * @return Upper coordinate bound.
+                 */
                 double get_maximum_axis( std::string_view label ) const {
                     return axis_limits( label ).second;
                 }
@@ -320,6 +515,14 @@ namespace NCPA {
                 // -------------------------------------------------------------
                 // Unit conversion (axes and properties)
                 // -------------------------------------------------------------
+                /**
+                 * @brief Converts axis @p dim and all properties mapped onto it
+                 *        in-place to @p new_units.
+                 * @param dim Zero-based axis index.
+                 * @param new_units Target axis units.
+                 * @return Reference to `*this` for method chaining.
+                 * @throws std::out_of_range If @p dim is out of range.
+                 */
                 Atmosphere& convert_axis_units(
                     size_t dim, const NCPA::units::Unit& new_units ) {
                     _validate_axis( dim );
@@ -340,6 +543,13 @@ namespace NCPA {
                     return *this;
                 }
 
+                /**
+                 * @brief Converts axis @p dim in-place using a unit pointer.
+                 * @param dim Zero-based axis index.
+                 * @param new_units Non-null pointer to target axis units.
+                 * @return Reference to `*this` for method chaining.
+                 * @throws NCPA::units::UnitsNotSet If @p new_units is null.
+                 */
                 Atmosphere& convert_axis_units(
                     size_t dim, const NCPA::units::Unit *new_units ) {
                     if (new_units == nullptr) {
@@ -350,29 +560,63 @@ namespace NCPA {
                     return convert_axis_units( dim, *new_units );
                 }
 
+                /**
+                 * @brief Converts axis @p dim in-place using a unit string.
+                 * @param dim Zero-based axis index.
+                 * @param new_units Target unit string (e.g., `"m"`, `"km"`).
+                 * @return Reference to `*this` for method chaining.
+                 */
                 Atmosphere& convert_axis_units( size_t dim,
                                                 std::string_view new_units ) {
                     return convert_axis_units(
                         dim, *NCPA::units::Units::from_string( new_units ) );
                 }
 
+                /**
+                 * @brief Converts the axis named @p label in-place to @p new_units.
+                 * @param label Axis label.
+                 * @param new_units Target axis units.
+                 * @return Reference to `*this` for method chaining.
+                 */
                 Atmosphere& convert_axis_units(
                     std::string_view label,
                     const NCPA::units::Unit& new_units ) {
                     return convert_axis_units( axis_index( label ), new_units );
                 }
 
+                /**
+                 * @brief Converts the axis named @p label in-place using a unit
+                 *        pointer.
+                 * @param label Axis label.
+                 * @param new_units Non-null pointer to target axis units.
+                 * @return Reference to `*this` for method chaining.
+                 */
                 Atmosphere& convert_axis_units(
                     std::string_view label,
                     const NCPA::units::Unit *new_units ) {
                     return convert_axis_units( axis_index( label ), new_units );
                 }
 
+                /**
+                 * @brief Converts the axis named @p label in-place using a unit
+                 *        string.
+                 * @param label Axis label.
+                 * @param new_units Target unit string.
+                 * @return Reference to `*this` for method chaining.
+                 */
                 Atmosphere& convert_axis_units( std::string_view label,
                                                 std::string_view new_units ) {
                     return convert_axis_units( axis_index( label ), new_units );
                 }
 
+                /**
+                 * @brief Converts the values of property @p key in-place to
+                 *        @p new_units.
+                 * @param key Property key name.
+                 * @param new_units Target value units.
+                 * @return Reference to `*this` for method chaining.
+                 * @throws std::out_of_range If @p key is not found.
+                 */
                 Atmosphere& convert_units(
                     const std::string& key,
                     const NCPA::units::Unit& new_units ) {
@@ -380,6 +624,14 @@ namespace NCPA {
                     return *this;
                 }
 
+                /**
+                 * @brief Converts the values of property @p key in-place using
+                 *        a unit pointer.
+                 * @param key Property key name.
+                 * @param new_units Non-null pointer to target value units.
+                 * @return Reference to `*this` for method chaining.
+                 * @throws std::out_of_range If @p key is not found.
+                 */
                 Atmosphere& convert_units(
                     const std::string& key,
                     const NCPA::units::Unit *new_units ) {
@@ -387,12 +639,26 @@ namespace NCPA {
                     return *this;
                 }
 
+                /**
+                 * @brief Converts the values of property @p key in-place using
+                 *        a unit string.
+                 * @param key Property key name.
+                 * @param new_units Target unit string (e.g., `"degC"`, `"Pa"`).
+                 * @return Reference to `*this` for method chaining.
+                 * @throws std::out_of_range If @p key is not found.
+                 */
                 Atmosphere& convert_units( const std::string& key,
                                            std::string_view new_units ) {
                     _entry( key ).property.convert_units( new_units );
                     return *this;
                 }
 
+                /**
+                 * @brief Returns the physical units of property @p key.
+                 * @param key Property key name.
+                 * @return Pointer to value `Unit`, or `nullptr` if unitless.
+                 * @throws std::out_of_range If @p key is not found.
+                 */
                 units_ptr_t get_units( const std::string& key ) const {
                     return _entry( key ).property.get_units();
                 }
@@ -400,6 +666,20 @@ namespace NCPA {
                 // -------------------------------------------------------------
                 // Property management (add, copy, remove, inspect)
                 // -------------------------------------------------------------
+                /**
+                 * @brief Adds or replaces a property with an explicit axis
+                 *        mapping, harmonizing axis units with the atmosphere.
+                 * @param key Property key name.
+                 * @param prop Valid `AtmosphericProperty` to store.
+                 * @param axis_map Atmosphere axis index corresponding to each
+                 *        local axis of @p prop (empty for 0-D scalars).
+                 * @return Reference to `*this` for method chaining.
+                 * @throws std::invalid_argument If @p prop is null, @p axis_map
+                 *         size does not match `prop.dimensions()`, or
+                 *         @p axis_map contains duplicates.
+                 * @throws std::out_of_range If any index in @p axis_map is
+                 *         out of range.
+                 */
                 Atmosphere& add_property( const std::string& key,
                                           AtmosphericProperty prop,
                                           std::vector<size_t> axis_map ) {
@@ -454,6 +734,14 @@ namespace NCPA {
                     return *this;
                 }
 
+                /**
+                 * @brief Adds or replaces a property with an initializer-list
+                 *        axis index mapping.
+                 * @param key Property key name.
+                 * @param prop Valid `AtmosphericProperty`.
+                 * @param axis_map Brace-enclosed list of atmosphere axis indices.
+                 * @return Reference to `*this` for method chaining.
+                 */
                 Atmosphere& add_property(
                     const std::string& key, AtmosphericProperty prop,
                     std::initializer_list<size_t> axis_map ) {
@@ -461,6 +749,14 @@ namespace NCPA {
                                          std::vector<size_t>( axis_map ) );
                 }
 
+                /**
+                 * @brief Adds or replaces a property mapped by an
+                 *        initializer-list of axis labels.
+                 * @param key Property key name.
+                 * @param prop Valid `AtmosphericProperty`.
+                 * @param axis_labels Brace-enclosed list of axis labels.
+                 * @return Reference to `*this` for method chaining.
+                 */
                 Atmosphere& add_property(
                     const std::string& key, AtmosphericProperty prop,
                     std::initializer_list<std::string_view> axis_labels ) {
@@ -473,6 +769,14 @@ namespace NCPA {
                                          std::move( map ) );
                 }
 
+                /**
+                 * @brief Adds or replaces a property mapped by a vector of axis
+                 *        labels.
+                 * @param key Property key name.
+                 * @param prop Valid `AtmosphericProperty`.
+                 * @param axis_labels Vector of axis labels.
+                 * @return Reference to `*this` for method chaining.
+                 */
                 Atmosphere& add_property(
                     const std::string& key, AtmosphericProperty prop,
                     const std::vector<std::string>& axis_labels ) {
@@ -485,6 +789,16 @@ namespace NCPA {
                                          std::move( map ) );
                 }
 
+                /**
+                 * @brief Adds or replaces a property using the default mapping
+                 *        (empty `{}` for 0-D scalars, identity `{0, ..., D-1}`
+                 *        for full-dimensional properties).
+                 * @param key Property key name.
+                 * @param prop Valid `AtmosphericProperty`.
+                 * @return Reference to `*this` for method chaining.
+                 * @throws std::invalid_argument If @p prop is null or its
+                 *         dimensionality is non-zero and differs from `dimensions()`.
+                 */
                 Atmosphere& add_property( const std::string& key,
                                           AtmosphericProperty prop ) {
                     if (!prop) {
@@ -515,6 +829,15 @@ namespace NCPA {
                                          std::move( id ) );
                 }
 
+                /**
+                 * @brief Adds or replaces a property directly from an owning
+                 *        `AtmosphericPropertyBase` engine pointer with an
+                 *        explicit axis mapping.
+                 * @param key Property key name.
+                 * @param engine Owning pointer to a property engine.
+                 * @param axis_map Atmosphere axis index mapping.
+                 * @return Reference to `*this` for method chaining.
+                 */
                 Atmosphere& add_property( const std::string& key,
                                           property_ptr_t engine,
                                           std::vector<size_t> axis_map ) {
@@ -523,12 +846,27 @@ namespace NCPA {
                         std::move( axis_map ) );
                 }
 
+                /**
+                 * @brief Adds or replaces a property directly from an owning
+                 *        `AtmosphericPropertyBase` engine pointer using the
+                 *        default axis mapping.
+                 * @param key Property key name.
+                 * @param engine Owning pointer to a property engine.
+                 * @return Reference to `*this` for method chaining.
+                 */
                 Atmosphere& add_property( const std::string& key,
                                           property_ptr_t engine ) {
                     return add_property(
                         key, AtmosphericProperty( std::move( engine ) ) );
                 }
 
+                /**
+                 * @brief Adds or replaces a 0-D scalar property from a
+                 *        `scalar_units_t`.
+                 * @param key Property key name.
+                 * @param value Scalar value with units.
+                 * @return Reference to `*this` for method chaining.
+                 */
                 Atmosphere& add_property( const std::string& key,
                                           scalar_units_t value ) {
                     return add_property(
@@ -536,6 +874,14 @@ namespace NCPA {
                         std::vector<size_t> {} );
                 }
 
+                /**
+                 * @brief Adds or replaces a 0-D scalar property from a raw
+                 *        value and optional unit string.
+                 * @param key Property key name.
+                 * @param value Numeric scalar value.
+                 * @param units Optional unit string (unitless if empty).
+                 * @return Reference to `*this` for method chaining.
+                 */
                 Atmosphere& add_property( const std::string& key, double value,
                                           std::string_view units = "" ) {
                     return add_property(
@@ -543,6 +889,15 @@ namespace NCPA {
                                            : scalar_units_t( value, units ) );
                 }
 
+                /**
+                 * @brief Convenience method adding a 1-D property using axis 0
+                 *        of a 1-D atmosphere.
+                 * @param key Property key name.
+                 * @param values_1d 1-D values vector with units.
+                 * @return Reference to `*this` for method chaining.
+                 * @throws std::logic_error If the atmosphere is not 1-D or axis
+                 *         0 has not been set.
+                 */
                 Atmosphere& add_property( const std::string& key,
                                           const axis_units_t& values_1d ) {
                     if (_axes.size() != 1 || _axes[ 0 ].grid.empty()) {
@@ -554,6 +909,15 @@ namespace NCPA {
                         key, AtmosphericProperty( _axes[ 0 ].grid, values_1d ) );
                 }
 
+                /**
+                 * @brief Convenience method adding a 1-D gridded property using
+                 *        axis 0 of a 1-D atmosphere.
+                 * @param key Property key name.
+                 * @param values_1d 1-D `SmartArray` values with units.
+                 * @return Reference to `*this` for method chaining.
+                 * @throws std::logic_error If the atmosphere is not 1-D or axis
+                 *         0 has not been set.
+                 */
                 Atmosphere& add_property( const std::string& key,
                                           grid_units_t<1> values_1d ) {
                     if (_axes.size() != 1 || _axes[ 0 ].grid.empty()) {
@@ -566,6 +930,15 @@ namespace NCPA {
                                                   std::move( values_1d ) ) );
                 }
 
+                /**
+                 * @brief Convenience method adding a 2-D gridded property using
+                 *        the axes of a 2-D atmosphere.
+                 * @param key Property key name.
+                 * @param values_2d 2-D `SmartArray` values with units.
+                 * @return Reference to `*this` for method chaining.
+                 * @throws std::logic_error If the atmosphere is not 2-D or axes
+                 *         have not been set.
+                 */
                 Atmosphere& add_property( const std::string& key,
                                           grid_units_t<2> values_2d ) {
                     if (_axes.size() != 2 || _axes[ 0 ].grid.empty()
@@ -580,6 +953,15 @@ namespace NCPA {
                                                   std::move( values_2d ) ) );
                 }
 
+                /**
+                 * @brief Convenience method adding a 3-D gridded property using
+                 *        the axes of a 3-D atmosphere.
+                 * @param key Property key name.
+                 * @param values_3d 3-D `SmartArray` values with units.
+                 * @return Reference to `*this` for method chaining.
+                 * @throws std::logic_error If the atmosphere is not 3-D or axes
+                 *         have not been set.
+                 */
                 Atmosphere& add_property( const std::string& key,
                                           grid_units_t<3> values_3d ) {
                     if (_axes.size() != 3 || _axes[ 0 ].grid.empty()
@@ -595,6 +977,13 @@ namespace NCPA {
                                                   std::move( values_3d ) ) );
                 }
 
+                /**
+                 * @brief Deep-copies an existing property under a new key name.
+                 * @param old_key Existing property key.
+                 * @param new_key Destination property key.
+                 * @return Reference to `*this` for method chaining.
+                 * @throws std::out_of_range If @p old_key is not found.
+                 */
                 Atmosphere& copy_property( const std::string& old_key,
                                            const std::string& new_key ) {
                     const auto& src       = _entry( old_key );
@@ -603,6 +992,12 @@ namespace NCPA {
                     return *this;
                 }
 
+                /**
+                 * @brief Removes the property stored under @p key.
+                 * @param key Property key name to remove.
+                 * @return Reference to `*this` for method chaining.
+                 * @throws std::out_of_range If @p key is not found.
+                 */
                 Atmosphere& remove_property( const std::string& key ) {
                     auto it = _properties.find( key );
                     if (it == _properties.end()) {
@@ -614,22 +1009,43 @@ namespace NCPA {
                     return *this;
                 }
 
+                /**
+                 * @brief Checks whether any property with key @p key exists.
+                 * @param key Property key name.
+                 * @return `true` if present, `false` otherwise.
+                 */
                 bool contains_key( const std::string& key ) const noexcept {
                     return _properties.find( key ) != _properties.end();
                 }
 
+                /**
+                 * @brief Checks whether a 0-D scalar property with key @p key
+                 *        exists.
+                 * @param key Property key name.
+                 * @return `true` if present and 0-D, `false` otherwise.
+                 */
                 bool contains_scalar( const std::string& key ) const noexcept {
                     auto it = _properties.find( key );
                     return it != _properties.end()
                         && it->second.property.dimensions() == 0;
                 }
 
+                /**
+                 * @brief Checks whether a spatially varying (> 0-D) property
+                 *        with key @p key exists.
+                 * @param key Property key name.
+                 * @return `true` if present and `dimensions() > 0`, `false` otherwise.
+                 */
                 bool contains_vector( const std::string& key ) const noexcept {
                     auto it = _properties.find( key );
                     return it != _properties.end()
                         && it->second.property.dimensions() > 0;
                 }
 
+                /**
+                 * @brief Returns all stored property keys.
+                 * @return Vector of all property key names.
+                 */
                 std::vector<std::string> get_keys() const {
                     std::vector<std::string> keys;
                     keys.reserve( _properties.size() );
@@ -639,6 +1055,10 @@ namespace NCPA {
                     return keys;
                 }
 
+                /**
+                 * @brief Returns the keys of all 0-D scalar properties.
+                 * @return Vector of scalar property key names.
+                 */
                 std::vector<std::string> get_scalar_keys() const {
                     std::vector<std::string> keys;
                     for (const auto& kv : _properties) {
@@ -649,6 +1069,11 @@ namespace NCPA {
                     return keys;
                 }
 
+                /**
+                 * @brief Returns the keys of all spatially varying (> 0-D)
+                 *        properties.
+                 * @return Vector of non-scalar property key names.
+                 */
                 std::vector<std::string> get_vector_keys() const {
                     std::vector<std::string> keys;
                     for (const auto& kv : _properties) {
@@ -659,20 +1084,47 @@ namespace NCPA {
                     return keys;
                 }
 
+                /**
+                 * @brief Returns a mutable reference to the `AtmosphericProperty`
+                 *        stored under @p key.
+                 * @param key Property key name.
+                 * @return Mutable reference to the property.
+                 * @throws std::out_of_range If @p key is not found.
+                 */
                 AtmosphericProperty& property( const std::string& key ) {
                     return _entry( key ).property;
                 }
 
+                /**
+                 * @brief Returns a const reference to the `AtmosphericProperty`
+                 *        stored under @p key.
+                 * @param key Property key name.
+                 * @return Const reference to the property.
+                 * @throws std::out_of_range If @p key is not found.
+                 */
                 const AtmosphericProperty& property(
                     const std::string& key ) const {
                     return _entry( key ).property;
                 }
 
+                /**
+                 * @brief Returns the atmosphere axis mapping vector for
+                 *        property @p key.
+                 * @param key Property key name.
+                 * @return Const reference to the property's axis index map.
+                 * @throws std::out_of_range If @p key is not found.
+                 */
                 const std::vector<size_t>& property_axes(
                     const std::string& key ) const {
                     return _entry( key ).axis_map;
                 }
 
+                /**
+                 * @brief Returns the intrinsic dimensionality of property @p key.
+                 * @param key Property key name.
+                 * @return Property dimensionality (0, 1, 2, or 3).
+                 * @throws std::out_of_range If @p key is not found.
+                 */
                 size_t property_dimensions( const std::string& key ) const {
                     return _entry( key ).property.dimensions();
                 }
@@ -680,6 +1132,13 @@ namespace NCPA {
                 // -------------------------------------------------------------
                 // Interpolator, extrapolator, resampling & stratification
                 // -------------------------------------------------------------
+                /**
+                 * @brief Applies an interpolator type to all stored properties
+                 *        whose dimensionality matches @p type (including 1-D
+                 *        vertical splines inside `PiecewiseStratifiedProperty`).
+                 * @param type Interpolator algorithm enum value.
+                 * @return Reference to `*this` for method chaining.
+                 */
                 Atmosphere& set_interpolator(
                     NCPA::interpolation::interpolator_type_t type ) {
                     const size_t tdim = NCPA::interpolation::dimensions( type );
@@ -698,6 +1157,14 @@ namespace NCPA {
                     return *this;
                 }
 
+                /**
+                 * @brief Sets the interpolator algorithm for a single property
+                 *        @p key.
+                 * @param key Property key name.
+                 * @param type Interpolator algorithm enum value.
+                 * @return Reference to `*this` for method chaining.
+                 * @throws std::out_of_range If @p key is not found.
+                 */
                 Atmosphere& set_interpolator(
                     const std::string& key,
                     NCPA::interpolation::interpolator_type_t type ) {
@@ -705,6 +1172,12 @@ namespace NCPA {
                     return *this;
                 }
 
+                /**
+                 * @brief Sets the extrapolation policy for all non-scalar
+                 *        properties.
+                 * @param type Extrapolator policy.
+                 * @return Reference to `*this` for method chaining.
+                 */
                 Atmosphere& set_extrapolator(
                     NCPA::interpolation::extrapolator_type type ) {
                     for (auto& kv : _properties) {
@@ -715,6 +1188,14 @@ namespace NCPA {
                     return *this;
                 }
 
+                /**
+                 * @brief Sets the extrapolation policy along axis @p dim for
+                 *        all properties mapped onto that axis.
+                 * @param dim Zero-based axis index.
+                 * @param type Extrapolator policy.
+                 * @return Reference to `*this` for method chaining.
+                 * @throws std::out_of_range If @p dim is out of range.
+                 */
                 Atmosphere& set_extrapolator(
                     size_t dim, NCPA::interpolation::extrapolator_type type ) {
                     _validate_axis( dim );
@@ -729,12 +1210,25 @@ namespace NCPA {
                     return *this;
                 }
 
+                /**
+                 * @brief Sets the extrapolation policy along the axis named
+                 *        @p label.
+                 * @param label Axis label.
+                 * @param type Extrapolator policy.
+                 * @return Reference to `*this` for method chaining.
+                 */
                 Atmosphere& set_extrapolator(
                     std::string_view label,
                     NCPA::interpolation::extrapolator_type type ) {
                     return set_extrapolator( axis_index( label ), type );
                 }
 
+                /**
+                 * @brief Enables or disables strict bounds checking across all
+                 *        stored properties.
+                 * @param tf `true` to forbid extrapolation, `false` otherwise.
+                 * @return Reference to `*this` for method chaining.
+                 */
                 Atmosphere& set_strict( bool tf ) {
                     for (auto& kv : _properties) {
                         kv.second.property.set_strict( tf );
@@ -742,6 +1236,14 @@ namespace NCPA {
                     return *this;
                 }
 
+                /**
+                 * @brief Resamples axis @p dim and all properties mapped onto
+                 *        it onto @p new_axis.
+                 * @param dim Zero-based axis index.
+                 * @param new_axis Target coordinate vector with optional units.
+                 * @return Reference to `*this` for method chaining.
+                 * @throws std::out_of_range If @p dim is out of range.
+                 */
                 Atmosphere& resample( size_t dim,
                                       const axis_units_t& new_axis ) {
                     _validate_axis( dim );
@@ -764,11 +1266,26 @@ namespace NCPA {
                     return *this;
                 }
 
+                /**
+                 * @brief Resamples the axis named @p label onto @p new_axis.
+                 * @param label Axis label.
+                 * @param new_axis Target coordinate vector with optional units.
+                 * @return Reference to `*this` for method chaining.
+                 */
                 Atmosphere& resample( std::string_view label,
                                       const axis_units_t& new_axis ) {
                     return resample( axis_index( label ), new_axis );
                 }
 
+                /**
+                 * @brief Resamples axis @p dim onto a uniform grid spacing of
+                 *        @p new_step (in current axis units).
+                 * @param dim Zero-based axis index.
+                 * @param new_step Positive step size.
+                 * @return Reference to `*this` for method chaining.
+                 * @throws std::out_of_range If @p dim is out of range.
+                 * @throws std::invalid_argument If `new_step <= 0.0`.
+                 */
                 Atmosphere& resample( size_t dim, double new_step ) {
                     _validate_axis( dim );
                     if (new_step <= 0.0) {
@@ -789,11 +1306,24 @@ namespace NCPA {
                     return resample( dim, new_ax );
                 }
 
+                /**
+                 * @brief Resamples the axis named @p label onto a uniform step
+                 *        size @p new_step.
+                 * @param label Axis label.
+                 * @param new_step Positive step size.
+                 * @return Reference to `*this` for method chaining.
+                 */
                 Atmosphere& resample( std::string_view label,
                                       double new_step ) {
                     return resample( axis_index( label ), new_step );
                 }
 
+                /**
+                 * @brief Returns `true` if the atmosphere is horizontally
+                 *        stratified (all properties depend at most on the final
+                 *        vertical axis).
+                 * @return `true` if stratified (including 0-D/1-D atmospheres).
+                 */
                 bool is_stratified() const {
                     if (_axes.size() <= 1) {
                         return true;
@@ -809,6 +1339,15 @@ namespace NCPA {
                     return true;
                 }
 
+                /**
+                 * @brief Checks whether all properties map two coordinate
+                 *        vectors to the same underlying profile.
+                 * @param coords1 Pointer to first coordinate vector.
+                 * @param coords2 Pointer to second coordinate vector.
+                 * @param ncoords Number of coordinates (must equal `dimensions()`).
+                 * @return `true` if every stored property reports `same()`.
+                 * @throws std::invalid_argument If `ncoords != dimensions()`.
+                 */
                 bool same( const double *coords1, const double *coords2,
                            size_t ncoords ) const {
                     if (ncoords != _axes.size()) {
@@ -830,6 +1369,15 @@ namespace NCPA {
                     return true;
                 }
 
+                /**
+                 * @brief Convenience check whether two axis-0 coordinates (e.g.
+                 *        ranges in a 2-D piecewise-stratified atmosphere) share
+                 *        the same vertical profile.
+                 * @param x0_a First coordinate along axis 0.
+                 * @param x0_b Second coordinate along axis 0.
+                 * @return `true` if both coordinates map to the same profile.
+                 * @throws std::invalid_argument If `dimensions()` is not 1 or 2.
+                 */
                 bool same( double x0_a, double x0_b ) const {
                     if (_axes.size() == 1) {
                         return same( &x0_a, &x0_b, 1 );
@@ -846,6 +1394,12 @@ namespace NCPA {
                         "atmosphere" );
                 }
 
+                /**
+                 * @brief Unit-aware convenience overload of `same(x0_a, x0_b)`.
+                 * @param r1 First axis-0 coordinate with units.
+                 * @param r2 Second axis-0 coordinate with units.
+                 * @return `true` if both coordinates map to the same profile.
+                 */
                 bool same( const scalar_units_t& r1,
                            const scalar_units_t& r2 ) const {
                     return same( _to_axis_units( r1, 0 ),
@@ -855,6 +1409,19 @@ namespace NCPA {
                 // -------------------------------------------------------------
                 // Primary Interpolator-style evaluation API (eval_f/df/ddf)
                 // -------------------------------------------------------------
+                /**
+                 * @brief Evaluates property @p key at a raw coordinate array
+                 *        (accepting either full atmosphere coordinates or the
+                 *        property's local coordinates).
+                 * @param key Property key name.
+                 * @param coords Pointer to @p ncoords coordinate values.
+                 * @param ncoords Number of coordinates (`dimensions()` or
+                 *        `property_dimensions(key)`).
+                 * @return Evaluated property value in its current units.
+                 * @throws std::out_of_range If @p key is not found.
+                 * @throws std::invalid_argument If @p ncoords matches neither
+                 *         atmosphere nor property dimensionality.
+                 */
                 double eval_f( const std::string& key, const double *coords,
                                size_t ncoords ) const {
                     const auto& entry = _entry( key );
@@ -876,19 +1443,43 @@ namespace NCPA {
                     throw std::invalid_argument( oss.str() );
                 }
 
+                /**
+                 * @brief Evaluates property @p key at a vector of coordinates.
+                 * @param key Property key name.
+                 * @param coords Coordinate vector in current axis units.
+                 * @return Evaluated property value.
+                 */
                 double eval_f( const std::string& key,
                                const std::vector<double>& coords ) const {
                     return eval_f( key, coords.data(), coords.size() );
                 }
 
+                /**
+                 * @brief Evaluates a 0-D scalar property @p key.
+                 * @param key Property key name.
+                 * @return Scalar value in current property units.
+                 */
                 double eval_f( const std::string& key ) const {
                     return eval_f( key, nullptr, 0 );
                 }
 
+                /**
+                 * @brief Evaluates property @p key at a 1-D coordinate @p x0.
+                 * @param key Property key name.
+                 * @param x0 Coordinate value in current axis units.
+                 * @return Evaluated property value.
+                 */
                 double eval_f( const std::string& key, double x0 ) const {
                     return eval_f( key, &x0, 1 );
                 }
 
+                /**
+                 * @brief Evaluates property @p key at a unit-aware 1-D
+                 *        coordinate @p x0.
+                 * @param key Property key name.
+                 * @param x0 Coordinate with units.
+                 * @return Evaluated property value.
+                 */
                 double eval_f( const std::string& key,
                                const scalar_units_t& x0 ) const {
                     const auto& entry = _entry( key );
@@ -898,12 +1489,27 @@ namespace NCPA {
                     return eval_f( key, &c0, 1 );
                 }
 
+                /**
+                 * @brief Evaluates property @p key at 2-D coordinates `(@p x0, @p x1)`.
+                 * @param key Property key name.
+                 * @param x0 Coordinate along axis 0.
+                 * @param x1 Coordinate along axis 1.
+                 * @return Evaluated property value.
+                 */
                 double eval_f( const std::string& key, double x0,
                                double x1 ) const {
                     const double c[ 2 ] = { x0, x1 };
                     return eval_f( key, c, 2 );
                 }
 
+                /**
+                 * @brief Evaluates property @p key at unit-aware 2-D
+                 *        coordinates `(@p x0, @p x1)`.
+                 * @param key Property key name.
+                 * @param x0 Coordinate with units along axis 0.
+                 * @param x1 Coordinate with units along axis 1.
+                 * @return Evaluated property value.
+                 */
                 double eval_f( const std::string& key,
                                const scalar_units_t& x0,
                                const scalar_units_t& x1 ) const {
@@ -917,12 +1523,30 @@ namespace NCPA {
                     return eval_f( key, c, 2 );
                 }
 
+                /**
+                 * @brief Evaluates property @p key at 3-D coordinates
+                 *        `(@p x0, @p x1, @p x2)`.
+                 * @param key Property key name.
+                 * @param x0 Coordinate along axis 0.
+                 * @param x1 Coordinate along axis 1.
+                 * @param x2 Coordinate along axis 2.
+                 * @return Evaluated property value.
+                 */
                 double eval_f( const std::string& key, double x0, double x1,
                                double x2 ) const {
                     const double c[ 3 ] = { x0, x1, x2 };
                     return eval_f( key, c, 3 );
                 }
 
+                /**
+                 * @brief Evaluates property @p key at unit-aware 3-D
+                 *        coordinates `(@p x0, @p x1, @p x2)`.
+                 * @param key Property key name.
+                 * @param x0 Coordinate with units along axis 0.
+                 * @param x1 Coordinate with units along axis 1.
+                 * @param x2 Coordinate with units along axis 2.
+                 * @return Evaluated property value.
+                 */
                 double eval_f( const std::string& key,
                                const scalar_units_t& x0,
                                const scalar_units_t& x1,
@@ -934,6 +1558,18 @@ namespace NCPA {
                 }
 
                 // First derivatives
+                /**
+                 * @brief Evaluates the first partial derivative of property
+                 *        @p key with respect to axis @p wrt at a raw coordinate
+                 *        array (returns `0.0` if @p key does not vary along @p wrt).
+                 * @param key Property key name.
+                 * @param coords Pointer to @p ncoords coordinate values.
+                 * @param ncoords Number of coordinates.
+                 * @param wrt Zero-based differentiation axis index.
+                 * @return First partial derivative value.
+                 * @throws std::out_of_range If @p key is not found or @p wrt is invalid.
+                 * @throws std::invalid_argument If @p ncoords is invalid.
+                 */
                 double eval_df( const std::string& key, const double *coords,
                                 size_t ncoords, size_t wrt ) const {
                     const auto& entry = _entry( key );
@@ -964,28 +1600,68 @@ namespace NCPA {
                     throw std::invalid_argument( oss.str() );
                 }
 
+                /**
+                 * @brief Evaluates the first partial derivative of property
+                 *        @p key along axis index @p wrt at a coordinate vector.
+                 * @param key Property key name.
+                 * @param coords Coordinate vector.
+                 * @param wrt Zero-based differentiation axis index.
+                 * @return First partial derivative value.
+                 */
                 double eval_df( const std::string& key,
                                 const std::vector<double>& coords,
                                 size_t wrt ) const {
                     return eval_df( key, coords.data(), coords.size(), wrt );
                 }
 
+                /**
+                 * @brief Evaluates the first partial derivative of property
+                 *        @p key along axis label @p wrt at a coordinate vector.
+                 * @param key Property key name.
+                 * @param coords Coordinate vector.
+                 * @param wrt Differentiation axis label.
+                 * @return First partial derivative value.
+                 */
                 double eval_df( const std::string& key,
                                 const std::vector<double>& coords,
                                 std::string_view wrt ) const {
                     return eval_df( key, coords, axis_index( wrt ) );
                 }
 
+                /**
+                 * @brief Evaluates the first derivative of property @p key at a
+                 *        1-D coordinate @p x0.
+                 * @param key Property key name.
+                 * @param x0 Coordinate value.
+                 * @param wrt Differentiation axis index (defaults to `0`).
+                 * @return First derivative value.
+                 */
                 double eval_df( const std::string& key, double x0,
                                 size_t wrt = 0 ) const {
                     return eval_df( key, &x0, 1, wrt );
                 }
 
+                /**
+                 * @brief Evaluates the first derivative of property @p key at a
+                 *        1-D coordinate @p x0 with respect to axis label @p wrt.
+                 * @param key Property key name.
+                 * @param x0 Coordinate value.
+                 * @param wrt Differentiation axis label.
+                 * @return First derivative value.
+                 */
                 double eval_df( const std::string& key, double x0,
                                 std::string_view wrt ) const {
                     return eval_df( key, &x0, 1, axis_index( wrt ) );
                 }
 
+                /**
+                 * @brief Evaluates the first derivative of property @p key at a
+                 *        unit-aware 1-D coordinate @p x0.
+                 * @param key Property key name.
+                 * @param x0 Coordinate with units.
+                 * @param wrt Differentiation axis index (defaults to `0`).
+                 * @return First derivative value.
+                 */
                 double eval_df( const std::string& key,
                                 const scalar_units_t& x0,
                                 size_t wrt = 0 ) const {
@@ -993,23 +1669,59 @@ namespace NCPA {
                     return eval_df( key, &c0, 1, wrt );
                 }
 
+                /**
+                 * @brief Evaluates the first derivative of property @p key at a
+                 *        unit-aware 1-D coordinate @p x0 along axis label @p wrt.
+                 * @param key Property key name.
+                 * @param x0 Coordinate with units.
+                 * @param wrt Differentiation axis label.
+                 * @return First derivative value.
+                 */
                 double eval_df( const std::string& key,
                                 const scalar_units_t& x0,
                                 std::string_view wrt ) const {
                     return eval_df( key, x0, axis_index( wrt ) );
                 }
 
+                /**
+                 * @brief Evaluates the first partial derivative of property
+                 *        @p key at 2-D coordinates `(@p x0, @p x1)`.
+                 * @param key Property key name.
+                 * @param x0 Coordinate along axis 0.
+                 * @param x1 Coordinate along axis 1.
+                 * @param wrt Differentiation axis index.
+                 * @return First partial derivative value.
+                 */
                 double eval_df( const std::string& key, double x0, double x1,
                                 size_t wrt ) const {
                     const double c[ 2 ] = { x0, x1 };
                     return eval_df( key, c, 2, wrt );
                 }
 
+                /**
+                 * @brief Evaluates the first partial derivative of property
+                 *        @p key at 2-D coordinates `(@p x0, @p x1)` along axis
+                 *        label @p wrt.
+                 * @param key Property key name.
+                 * @param x0 Coordinate along axis 0.
+                 * @param x1 Coordinate along axis 1.
+                 * @param wrt Differentiation axis label.
+                 * @return First partial derivative value.
+                 */
                 double eval_df( const std::string& key, double x0, double x1,
                                 std::string_view wrt ) const {
                     return eval_df( key, x0, x1, axis_index( wrt ) );
                 }
 
+                /**
+                 * @brief Evaluates the first partial derivative of property
+                 *        @p key at unit-aware 2-D coordinates `(@p x0, @p x1)`.
+                 * @param key Property key name.
+                 * @param x0 Coordinate with units along axis 0.
+                 * @param x1 Coordinate with units along axis 1.
+                 * @param wrt Differentiation axis index.
+                 * @return First partial derivative value.
+                 */
                 double eval_df( const std::string& key,
                                 const scalar_units_t& x0,
                                 const scalar_units_t& x1, size_t wrt ) const {
@@ -1018,6 +1730,16 @@ namespace NCPA {
                     return eval_df( key, c, 2, wrt );
                 }
 
+                /**
+                 * @brief Evaluates the first partial derivative of property
+                 *        @p key at unit-aware 2-D coordinates `(@p x0, @p x1)`
+                 *        along axis label @p wrt.
+                 * @param key Property key name.
+                 * @param x0 Coordinate with units along axis 0.
+                 * @param x1 Coordinate with units along axis 1.
+                 * @param wrt Differentiation axis label.
+                 * @return First partial derivative value.
+                 */
                 double eval_df( const std::string& key,
                                 const scalar_units_t& x0,
                                 const scalar_units_t& x1,
@@ -1025,17 +1747,49 @@ namespace NCPA {
                     return eval_df( key, x0, x1, axis_index( wrt ) );
                 }
 
+                /**
+                 * @brief Evaluates the first partial derivative of property
+                 *        @p key at 3-D coordinates `(@p x0, @p x1, @p x2)`.
+                 * @param key Property key name.
+                 * @param x0 Coordinate along axis 0.
+                 * @param x1 Coordinate along axis 1.
+                 * @param x2 Coordinate along axis 2.
+                 * @param wrt Differentiation axis index.
+                 * @return First partial derivative value.
+                 */
                 double eval_df( const std::string& key, double x0, double x1,
                                 double x2, size_t wrt ) const {
                     const double c[ 3 ] = { x0, x1, x2 };
                     return eval_df( key, c, 3, wrt );
                 }
 
+                /**
+                 * @brief Evaluates the first partial derivative of property
+                 *        @p key at 3-D coordinates `(@p x0, @p x1, @p x2)`
+                 *        along axis label @p wrt.
+                 * @param key Property key name.
+                 * @param x0 Coordinate along axis 0.
+                 * @param x1 Coordinate along axis 1.
+                 * @param x2 Coordinate along axis 2.
+                 * @param wrt Differentiation axis label.
+                 * @return First partial derivative value.
+                 */
                 double eval_df( const std::string& key, double x0, double x1,
                                 double x2, std::string_view wrt ) const {
                     return eval_df( key, x0, x1, x2, axis_index( wrt ) );
                 }
 
+                /**
+                 * @brief Evaluates the first partial derivative of property
+                 *        @p key at unit-aware 3-D coordinates
+                 *        `(@p x0, @p x1, @p x2)`.
+                 * @param key Property key name.
+                 * @param x0 Coordinate with units along axis 0.
+                 * @param x1 Coordinate with units along axis 1.
+                 * @param x2 Coordinate with units along axis 2.
+                 * @param wrt Differentiation axis index.
+                 * @return First partial derivative value.
+                 */
                 double eval_df( const std::string& key,
                                 const scalar_units_t& x0,
                                 const scalar_units_t& x1,
@@ -1046,6 +1800,17 @@ namespace NCPA {
                     return eval_df( key, c, 3, wrt );
                 }
 
+                /**
+                 * @brief Evaluates the first partial derivative of property
+                 *        @p key at unit-aware 3-D coordinates
+                 *        `(@p x0, @p x1, @p x2)` along axis label @p wrt.
+                 * @param key Property key name.
+                 * @param x0 Coordinate with units along axis 0.
+                 * @param x1 Coordinate with units along axis 1.
+                 * @param x2 Coordinate with units along axis 2.
+                 * @param wrt Differentiation axis label.
+                 * @return First partial derivative value.
+                 */
                 double eval_df( const std::string& key,
                                 const scalar_units_t& x0,
                                 const scalar_units_t& x1,
@@ -1055,6 +1820,20 @@ namespace NCPA {
                 }
 
                 // Second derivatives
+                /**
+                 * @brief Evaluates the second partial derivative of property
+                 *        @p key with respect to axes @p wrt1 and @p wrt2 at a
+                 *        raw coordinate array (returns `0.0` if @p key does not
+                 *        depend on either axis).
+                 * @param key Property key name.
+                 * @param coords Pointer to @p ncoords coordinate values.
+                 * @param ncoords Number of coordinates.
+                 * @param wrt1 First zero-based differentiation axis index.
+                 * @param wrt2 Second zero-based differentiation axis index.
+                 * @return Second partial derivative value.
+                 * @throws std::out_of_range If @p key is not found or axes are invalid.
+                 * @throws std::invalid_argument If @p ncoords is invalid.
+                 */
                 double eval_ddf( const std::string& key, const double *coords,
                                  size_t ncoords, size_t wrt1,
                                  size_t wrt2 ) const {
@@ -1092,6 +1871,15 @@ namespace NCPA {
                     throw std::invalid_argument( oss.str() );
                 }
 
+                /**
+                 * @brief Evaluates the second partial derivative of property
+                 *        @p key at a coordinate vector using axis indices.
+                 * @param key Property key name.
+                 * @param coords Coordinate vector.
+                 * @param wrt1 First differentiation axis index.
+                 * @param wrt2 Second differentiation axis index.
+                 * @return Second partial derivative value.
+                 */
                 double eval_ddf( const std::string& key,
                                  const std::vector<double>& coords, size_t wrt1,
                                  size_t wrt2 ) const {
@@ -1099,6 +1887,15 @@ namespace NCPA {
                                      wrt2 );
                 }
 
+                /**
+                 * @brief Evaluates the second partial derivative of property
+                 *        @p key at a coordinate vector using axis labels.
+                 * @param key Property key name.
+                 * @param coords Coordinate vector.
+                 * @param wrt1 First differentiation axis label.
+                 * @param wrt2 Second differentiation axis label.
+                 * @return Second partial derivative value.
+                 */
                 double eval_ddf( const std::string& key,
                                  const std::vector<double>& coords,
                                  std::string_view wrt1,
@@ -1107,11 +1904,29 @@ namespace NCPA {
                                      axis_index( wrt2 ) );
                 }
 
+                /**
+                 * @brief Evaluates the second derivative of property @p key at
+                 *        a 1-D coordinate @p x0.
+                 * @param key Property key name.
+                 * @param x0 Coordinate value.
+                 * @param wrt1 First differentiation axis index (defaults to `0`).
+                 * @param wrt2 Second differentiation axis index (defaults to `0`).
+                 * @return Second derivative value.
+                 */
                 double eval_ddf( const std::string& key, double x0,
                                  size_t wrt1 = 0, size_t wrt2 = 0 ) const {
                     return eval_ddf( key, &x0, 1, wrt1, wrt2 );
                 }
 
+                /**
+                 * @brief Evaluates the second derivative of property @p key at
+                 *        a unit-aware 1-D coordinate @p x0.
+                 * @param key Property key name.
+                 * @param x0 Coordinate with units.
+                 * @param wrt1 First differentiation axis index (defaults to `0`).
+                 * @param wrt2 Second differentiation axis index (defaults to `0`).
+                 * @return Second derivative value.
+                 */
                 double eval_ddf( const std::string& key,
                                  const scalar_units_t& x0, size_t wrt1 = 0,
                                  size_t wrt2 = 0 ) const {
@@ -1119,12 +1934,33 @@ namespace NCPA {
                     return eval_ddf( key, &c0, 1, wrt1, wrt2 );
                 }
 
+                /**
+                 * @brief Evaluates the second partial derivative of property
+                 *        @p key at 2-D coordinates `(@p x0, @p x1)`.
+                 * @param key Property key name.
+                 * @param x0 Coordinate along axis 0.
+                 * @param x1 Coordinate along axis 1.
+                 * @param wrt1 First differentiation axis index.
+                 * @param wrt2 Second differentiation axis index.
+                 * @return Second partial derivative value.
+                 */
                 double eval_ddf( const std::string& key, double x0, double x1,
                                  size_t wrt1, size_t wrt2 ) const {
                     const double c[ 2 ] = { x0, x1 };
                     return eval_ddf( key, c, 2, wrt1, wrt2 );
                 }
 
+                /**
+                 * @brief Evaluates the second partial derivative of property
+                 *        @p key at 2-D coordinates `(@p x0, @p x1)` using axis
+                 *        labels.
+                 * @param key Property key name.
+                 * @param x0 Coordinate along axis 0.
+                 * @param x1 Coordinate along axis 1.
+                 * @param wrt1 First differentiation axis label.
+                 * @param wrt2 Second differentiation axis label.
+                 * @return Second partial derivative value.
+                 */
                 double eval_ddf( const std::string& key, double x0, double x1,
                                  std::string_view wrt1,
                                  std::string_view wrt2 ) const {
@@ -1132,6 +1968,16 @@ namespace NCPA {
                                      axis_index( wrt2 ) );
                 }
 
+                /**
+                 * @brief Evaluates the second partial derivative of property
+                 *        @p key at unit-aware 2-D coordinates `(@p x0, @p x1)`.
+                 * @param key Property key name.
+                 * @param x0 Coordinate with units along axis 0.
+                 * @param x1 Coordinate with units along axis 1.
+                 * @param wrt1 First differentiation axis index.
+                 * @param wrt2 Second differentiation axis index.
+                 * @return Second partial derivative value.
+                 */
                 double eval_ddf( const std::string& key,
                                  const scalar_units_t& x0,
                                  const scalar_units_t& x1, size_t wrt1,
@@ -1141,6 +1987,17 @@ namespace NCPA {
                     return eval_ddf( key, c, 2, wrt1, wrt2 );
                 }
 
+                /**
+                 * @brief Evaluates the second partial derivative of property
+                 *        @p key at unit-aware 2-D coordinates `(@p x0, @p x1)`
+                 *        using axis labels.
+                 * @param key Property key name.
+                 * @param x0 Coordinate with units along axis 0.
+                 * @param x1 Coordinate with units along axis 1.
+                 * @param wrt1 First differentiation axis label.
+                 * @param wrt2 Second differentiation axis label.
+                 * @return Second partial derivative value.
+                 */
                 double eval_ddf( const std::string& key,
                                  const scalar_units_t& x0,
                                  const scalar_units_t& x1,
@@ -1150,12 +2007,35 @@ namespace NCPA {
                                      axis_index( wrt2 ) );
                 }
 
+                /**
+                 * @brief Evaluates the second partial derivative of property
+                 *        @p key at 3-D coordinates `(@p x0, @p x1, @p x2)`.
+                 * @param key Property key name.
+                 * @param x0 Coordinate along axis 0.
+                 * @param x1 Coordinate along axis 1.
+                 * @param x2 Coordinate along axis 2.
+                 * @param wrt1 First differentiation axis index.
+                 * @param wrt2 Second differentiation axis index.
+                 * @return Second partial derivative value.
+                 */
                 double eval_ddf( const std::string& key, double x0, double x1,
                                  double x2, size_t wrt1, size_t wrt2 ) const {
                     const double c[ 3 ] = { x0, x1, x2 };
                     return eval_ddf( key, c, 3, wrt1, wrt2 );
                 }
 
+                /**
+                 * @brief Evaluates the second partial derivative of property
+                 *        @p key at 3-D coordinates `(@p x0, @p x1, @p x2)`
+                 *        using axis labels.
+                 * @param key Property key name.
+                 * @param x0 Coordinate along axis 0.
+                 * @param x1 Coordinate along axis 1.
+                 * @param x2 Coordinate along axis 2.
+                 * @param wrt1 First differentiation axis label.
+                 * @param wrt2 Second differentiation axis label.
+                 * @return Second partial derivative value.
+                 */
                 double eval_ddf( const std::string& key, double x0, double x1,
                                  double x2, std::string_view wrt1,
                                  std::string_view wrt2 ) const {
@@ -1163,6 +2043,18 @@ namespace NCPA {
                                      axis_index( wrt2 ) );
                 }
 
+                /**
+                 * @brief Evaluates the second partial derivative of property
+                 *        @p key at unit-aware 3-D coordinates
+                 *        `(@p x0, @p x1, @p x2)`.
+                 * @param key Property key name.
+                 * @param x0 Coordinate with units along axis 0.
+                 * @param x1 Coordinate with units along axis 1.
+                 * @param x2 Coordinate with units along axis 2.
+                 * @param wrt1 First differentiation axis index.
+                 * @param wrt2 Second differentiation axis index.
+                 * @return Second partial derivative value.
+                 */
                 double eval_ddf( const std::string& key,
                                  const scalar_units_t& x0,
                                  const scalar_units_t& x1,
@@ -1174,6 +2066,18 @@ namespace NCPA {
                     return eval_ddf( key, c, 3, wrt1, wrt2 );
                 }
 
+                /**
+                 * @brief Evaluates the second partial derivative of property
+                 *        @p key at unit-aware 3-D coordinates
+                 *        `(@p x0, @p x1, @p x2)` using axis labels.
+                 * @param key Property key name.
+                 * @param x0 Coordinate with units along axis 0.
+                 * @param x1 Coordinate with units along axis 1.
+                 * @param x2 Coordinate with units along axis 2.
+                 * @param wrt1 First differentiation axis label.
+                 * @param wrt2 Second differentiation axis label.
+                 * @return Second partial derivative value.
+                 */
                 double eval_ddf( const std::string& key,
                                  const scalar_units_t& x0,
                                  const scalar_units_t& x1,
@@ -1187,16 +2091,34 @@ namespace NCPA {
                 // -------------------------------------------------------------
                 // Atmosphere3D-style aliases forwarding to eval_f/df/ddf
                 // -------------------------------------------------------------
+                /**
+                 * @brief Alias forwarding all arguments to `eval_f()`.
+                 * @tparam Args Argument types forwarded to `eval_f`.
+                 * @param args Property key and coordinates passed to `eval_f`.
+                 * @return Evaluated property value.
+                 */
                 template<typename... Args>
                 double get( Args&&... args ) const {
                     return eval_f( std::forward<Args>( args )... );
                 }
 
+                /**
+                 * @brief Alias forwarding all arguments to `eval_df()`.
+                 * @tparam Args Argument types forwarded to `eval_df`.
+                 * @param args Property key, coordinates, and axis passed to `eval_df`.
+                 * @return First partial derivative value.
+                 */
                 template<typename... Args>
                 double get_first_derivative( Args&&... args ) const {
                     return eval_df( std::forward<Args>( args )... );
                 }
 
+                /**
+                 * @brief Alias forwarding all arguments to `eval_ddf()`.
+                 * @tparam Args Argument types forwarded to `eval_ddf`.
+                 * @param args Property key, coordinates, and axes passed to `eval_ddf`.
+                 * @return Second partial derivative value.
+                 */
                 template<typename... Args>
                 double get_second_derivative( Args&&... args ) const {
                     return eval_ddf( std::forward<Args>( args )... );
@@ -1205,6 +2127,11 @@ namespace NCPA {
                 // -------------------------------------------------------------
                 // Diagnostics / Printing
                 // -------------------------------------------------------------
+                /**
+                 * @brief Writes a human-readable summary of the atmosphere's
+                 *        axes and properties to @p os.
+                 * @param os Destination output stream.
+                 */
                 void print( std::ostream& os ) const {
                     os << "Atmosphere (" << _axes.size() << "D):\n";
                     for (size_t d = 0; d < _axes.size(); ++d) {
@@ -1253,6 +2180,12 @@ namespace NCPA {
                     }
                 }
 
+                /**
+                 * @brief Stream insertion operator calling `atm.print(os)`.
+                 * @param os Destination output stream.
+                 * @param atm Atmosphere to summarize.
+                 * @return Reference to @p os.
+                 */
                 friend std::ostream& operator<<( std::ostream& os,
                                                  const Atmosphere& atm ) {
                     atm.print( os );

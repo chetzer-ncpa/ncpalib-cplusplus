@@ -1,10 +1,30 @@
-#pragma once
-
 /**
- * @file block_tridiagonal_linear_system_solver.hpp
- * @brief Block Thomas algorithm solver for block-tridiagonal linear systems
- *        with cached Schur-complement inverses.
+ * @file NCPA/linearalgebra/block_tridiagonal_linear_system_solver.hpp
+ * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
+ * @date December 4, 2026
+ * @version 1.0.0
+ * @brief Block Thomas algorithm solver for block-tridiagonal linear systems.
+ *
+ * Implements `NCPA::linear::block_tridiagonal_linear_system_solver<ELEMENTTYPE>`,
+ * which precomputes and caches the Schur-complement inverses and modified
+ * superdiagonal blocks once in `set_system_matrix()` so subsequent `solve()`
+ * calls execute a fast block forward sweep and back substitution.
+ *
+ * @code{.cpp}
+ * #include "NCPA/linearalgebra.hpp"
+ * using namespace NCPA::linear;
+ *
+ * BlockMatrix<double> A( 3, 3, 2, 2, matrix_t::DENSE );
+ * A.identity();
+ * Vector<double> b = VectorFactory<double>::build( vector_t::DENSE, 6 );
+ * b.set( { 1.0, 2.0, 3.0, 4.0, 5.0, 6.0 } );
+ *
+ * block_tridiagonal_linear_system_solver<double> solver( matrix_t::DENSE );
+ * solver.set_system_matrix( A );
+ * Vector<double> x = solver.solve( b );
+ * @endcode
  */
+#pragma once
 
 #include "NCPA/arrays.hpp"
 #include "NCPA/linearalgebra/abstract_linear_system_solver.hpp"
@@ -23,6 +43,16 @@
 
 namespace NCPA {
     namespace linear {
+        /**
+         * @brief Block Thomas algorithm solver for block-square,
+         *        block-tridiagonal linear systems with square blocks.
+         *
+         * Caches the Schur-complement inverses \f$B_i^{-1}\f$ and modified
+         * superdiagonal blocks \f$C'_i\f$ during `set_system_matrix()` to
+         * amortize block inversions across multiple right-hand sides.
+         *
+         * @tparam ELEMENTTYPE Numeric scalar type of the linear system.
+         */
         NCPA_LINEARALGEBRA_DECLARE_SPECIALIZED_TEMPLATE  //
             class block_tridiagonal_linear_system_solver<
                 ELEMENTTYPE, _ENABLE_IF_ELEMENTTYPE_IS_NUMERIC>
@@ -32,14 +62,27 @@ namespace NCPA {
                 friend class block_outrigger_linear_system_solver<ELEMENTTYPE>;
 
             public:
+                /**
+                 * @brief Constructs an uninitialized block-tridiagonal solver.
+                 */
                 block_tridiagonal_linear_system_solver() = default;
 
+                /**
+                 * @brief Constructs a block-tridiagonal solver preconfigured
+                 *        for a specific sub-block storage type.
+                 * @param blocktype Sub-block matrix storage type.
+                 */
                 explicit block_tridiagonal_linear_system_solver(
                     matrix_t blocktype ) :
                     _blocktype { blocktype } {
                     this->init();
                 }
 
+                /**
+                 * @brief Copy constructor duplicating the stored block matrix
+                 *        and cached Schur-complement factorization.
+                 * @param other Solver to copy.
+                 */
                 block_tridiagonal_linear_system_solver(
                     const block_tridiagonal_linear_system_solver<ELEMENTTYPE>&
                         other ) :
@@ -55,14 +98,26 @@ namespace NCPA {
                     }
                 }
 
+                /**
+                 * @brief Move constructor.
+                 * @param source Solver to move from.
+                 */
                 block_tridiagonal_linear_system_solver(
                     block_tridiagonal_linear_system_solver<ELEMENTTYPE>&&
                         source ) noexcept {
                     swap( *this, source );
                 }
 
+                /**
+                 * @brief Virtual destructor.
+                 */
                 virtual ~block_tridiagonal_linear_system_solver() = default;
 
+                /**
+                 * @brief Exchanges the state of two block-tridiagonal solvers.
+                 * @param a First solver.
+                 * @param b Second solver.
+                 */
                 friend void swap(
                     block_tridiagonal_linear_system_solver<ELEMENTTYPE>& a,
                     block_tridiagonal_linear_system_solver<ELEMENTTYPE>&
@@ -82,6 +137,11 @@ namespace NCPA {
                     swap( a._C_prime, b._C_prime );
                 }
 
+                /**
+                 * @brief Copy-and-swap assignment operator.
+                 * @param other Solver to assign from.
+                 * @return Reference to `*this`.
+                 */
                 block_tridiagonal_linear_system_solver<ELEMENTTYPE>& operator=(
                     block_tridiagonal_linear_system_solver<ELEMENTTYPE>
                         other ) noexcept {
@@ -89,10 +149,22 @@ namespace NCPA {
                     return *this;
                 }
 
+                /**
+                 * @brief Reports whether a block-tridiagonal system matrix has
+                 *        been factorized and is ready to solve.
+                 * @return `true` if cached factors are populated, `false`
+                 *         otherwise.
+                 */
                 virtual bool ready() const override {
                     return static_cast<bool>( _mat ) && !_B_inv.empty();
                 }
 
+                /**
+                 * @brief Clears the stored matrix and cached Schur-complement
+                 *        factors, then reinitializes the internal block matrix
+                 *        handle if a valid block type is configured.
+                 * @return Reference to `*this`.
+                 */
                 virtual block_tridiagonal_linear_system_solver<ELEMENTTYPE>&
                     clear() override {
                     _mat.reset();
@@ -102,6 +174,11 @@ namespace NCPA {
                     return *this;
                 }
 
+                /**
+                 * @brief Initializes an empty internal `BlockMatrix` for the
+                 *        configured sub-block storage type.
+                 * @return Reference to `*this`.
+                 */
                 virtual block_tridiagonal_linear_system_solver<ELEMENTTYPE>&
                     init() {
                     if (_blocktype != matrix_t::INVALID) {
@@ -111,6 +188,20 @@ namespace NCPA {
                     return *this;
                 }
 
+                /**
+                 * @brief Configures and factorizes a block-tridiagonal system
+                 *        matrix `M`.
+                 * @param M     Block-square, block-tridiagonal `Matrix` backed
+                 *              by `block_matrix<ELEMENTTYPE>` with square
+                 *              sub-blocks.
+                 * @param check If `true`, validates squareness, block-square
+                 *              layout, and block-tridiagonal structure.
+                 * @return Reference to `*this`.
+                 * @throws std::logic_error      If `M` is not a block matrix or
+                 *                               fails structural checks.
+                 * @throws std::invalid_argument If `M` is empty or a Schur
+                 *                               complement is singular.
+                 */
                 virtual block_tridiagonal_linear_system_solver<ELEMENTTYPE>&
                     set_system_matrix( const Matrix<ELEMENTTYPE>& M,
                                        bool check = true ) override {
@@ -178,6 +269,15 @@ namespace NCPA {
                     return *this;
                 }
 
+                /**
+                 * @brief Solves \f$A x = b\f$ using the cached block Thomas
+                 *        factorization.
+                 * @param b Right-hand-side vector matching the total matrix
+                 *          dimension.
+                 * @return Solution vector \f$x\f$.
+                 * @throws std::logic_error If the solver is not ready or the
+                 *                          vector size does not match.
+                 */
                 virtual NCPA::linear::Vector<ELEMENTTYPE> solve(
                     const NCPA::linear::Vector<ELEMENTTYPE>& b ) override {
                     if (!this->ready()) {
@@ -230,6 +330,16 @@ namespace NCPA {
                     return x;
                 }
 
+                /**
+                 * @brief Solves \f$A x = b\f$ for a single-column or
+                 *        single-row matrix right-hand side.
+                 * @param b Right-hand side represented as a column or row
+                 *          matrix.
+                 * @return Solution vector \f$x\f$.
+                 * @throws std::logic_error If `b` is neither a column matrix
+                 *                          nor a row matrix, or if solving
+                 *                          fails validation.
+                 */
                 virtual NCPA::linear::Vector<ELEMENTTYPE> solve(
                     const NCPA::linear::Matrix<ELEMENTTYPE>& b ) override {
                     if (b.is_column_matrix()) {

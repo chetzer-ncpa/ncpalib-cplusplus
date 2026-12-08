@@ -1,5 +1,8 @@
 /**
- * @file GridProperty.hpp
+ * @file NCPA/atmosphere/GridProperty.hpp
+ * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
+ * @date December 4, 2026
+ * @version 1.0.0
  * @brief N-dimensional (1D, 2D, or 3D) interpolated atmospheric property with
  *        per-axis and value units.
  *
@@ -44,18 +47,40 @@
 namespace NCPA {
     namespace atmos {
 
+        /**
+         * @brief N-dimensional (1-D, 2-D, or 3-D) gridded atmospheric property
+         *        with spline interpolation and unit tracking.
+         *
+         * Lazily builds and caches an `NCPA::interpolation::Interpolator<double>`
+         * on first evaluation and rebuilds it automatically whenever units,
+         * resampling, or interpolation settings change.
+         *
+         * @tparam N Number of spatial dimensions (must be 1, 2, or 3).
+         */
         template<size_t N>
         class GridProperty : public AtmosphericPropertyBase {
             static_assert( N >= 1 && N <= 3,
                            "GridProperty dimensionality N must be 1, 2, or 3" );
 
             public:
+                /**
+                 * @brief Default constructor using the compile-time default
+                 *        N-D interpolator and constant extrapolation.
+                 */
                 GridProperty() :
                     _interp_type( default_interpolator_type( N ) ) {
                     _extrap_types.fill(
                         NCPA::interpolation::extrapolator_type::CONSTANT );
                 }
 
+                /**
+                 * @brief Constructs an empty grid property with a specific
+                 *        interpolator type.
+                 * @param interp_type Interpolator algorithm (must have
+                 *        dimensionality @p N).
+                 * @throws std::invalid_argument If @p interp_type does not
+                 *         match dimensionality @p N.
+                 */
                 explicit GridProperty(
                     NCPA::interpolation::interpolator_type_t interp_type ) :
                     _interp_type( interp_type ) {
@@ -65,6 +90,16 @@ namespace NCPA {
                 }
 
                 // 1-D convenience constructor
+                /**
+                 * @brief Constructs a 1-D `GridProperty<1>` from an axis and a
+                 *        1-D `SmartArray` of values.
+                 * @tparam M SFINAE helper matching @p N (enabled only when `M == 1`).
+                 * @param ax0 Coordinate axis with units.
+                 * @param vals 1-D gridded property values with units.
+                 * @param interp_type 1-D interpolator type.
+                 * @throws std::invalid_argument If axis length does not match
+                 *         @p vals shape or @p interp_type is not 1-D.
+                 */
                 template<size_t M = N, std::enable_if_t<M == 1, int> = 0>
                 GridProperty(
                     axis_units_t ax0, grid_units_t<1> vals,
@@ -80,6 +115,16 @@ namespace NCPA {
                 }
 
                 // 1-D convenience constructor from axis_units_t values
+                /**
+                 * @brief Constructs a 1-D `GridProperty<1>` from an axis and a
+                 *        `std::vector`-backed `axis_units_t` of values.
+                 * @tparam M SFINAE helper matching @p N (enabled only when `M == 1`).
+                 * @param ax0 Coordinate axis with units.
+                 * @param vals 1-D property values with units.
+                 * @param interp_type 1-D interpolator type.
+                 * @throws std::invalid_argument If axis length does not match
+                 *         @p vals size or @p interp_type is not 1-D.
+                 */
                 template<size_t M = N, std::enable_if_t<M == 1, int> = 0>
                 GridProperty(
                     axis_units_t ax0, const axis_units_t& vals,
@@ -96,6 +141,17 @@ namespace NCPA {
                 }
 
                 // 2-D convenience constructor
+                /**
+                 * @brief Constructs a 2-D `GridProperty<2>` from two axes and a
+                 *        2-D `SmartArray` of values.
+                 * @tparam M SFINAE helper matching @p N (enabled only when `M == 2`).
+                 * @param ax0 First coordinate axis with units.
+                 * @param ax1 Second coordinate axis with units.
+                 * @param vals 2-D gridded property values with units.
+                 * @param interp_type 2-D interpolator type.
+                 * @throws std::invalid_argument If axis lengths do not match
+                 *         @p vals shape or @p interp_type is not 2-D.
+                 */
                 template<size_t M = N, std::enable_if_t<M == 2, int> = 0>
                 GridProperty(
                     axis_units_t ax0, axis_units_t ax1, grid_units_t<2> vals,
@@ -111,6 +167,18 @@ namespace NCPA {
                 }
 
                 // 3-D convenience constructor
+                /**
+                 * @brief Constructs a 3-D `GridProperty<3>` from three axes and
+                 *        a 3-D `SmartArray` of values.
+                 * @tparam M SFINAE helper matching @p N (enabled only when `M == 3`).
+                 * @param ax0 First coordinate axis with units.
+                 * @param ax1 Second coordinate axis with units.
+                 * @param ax2 Third coordinate axis with units.
+                 * @param vals 3-D gridded property values with units.
+                 * @param interp_type 3-D interpolator type.
+                 * @throws std::invalid_argument If axis lengths do not match
+                 *         @p vals shape or @p interp_type is not 3-D.
+                 */
                 template<size_t M = N, std::enable_if_t<M == 3, int> = 0>
                 GridProperty(
                     axis_units_t ax0, axis_units_t ax1, axis_units_t ax2,
@@ -128,6 +196,15 @@ namespace NCPA {
                 }
 
                 // Generic array-of-axes constructor
+                /**
+                 * @brief Constructs an N-D `GridProperty<N>` from an array of
+                 *        @p N axes and an N-D `SmartArray` of values.
+                 * @param axes Array of @p N coordinate axes with units.
+                 * @param vals N-D gridded property values with units.
+                 * @param interp_type N-D interpolator type.
+                 * @throws std::invalid_argument If axis lengths do not match
+                 *         @p vals shape or @p interp_type does not match @p N.
+                 */
                 GridProperty(
                     std::array<axis_units_t, N> axes, grid_units_t<N> vals,
                     NCPA::interpolation::interpolator_type_t interp_type
@@ -141,6 +218,11 @@ namespace NCPA {
                         NCPA::interpolation::extrapolator_type::CONSTANT );
                 }
 
+                /**
+                 * @brief Copy constructor (marks internal interpolator dirty so
+                 *        it is rebuilt lazily on demand).
+                 * @param other Property to copy.
+                 */
                 GridProperty( const GridProperty& other ) :
                     AtmosphericPropertyBase( other ),
                     _axes( other._axes ),
@@ -149,13 +231,24 @@ namespace NCPA {
                     _extrap_types( other._extrap_types ),
                     _dirty( true ) {}
 
+                /// @brief Defaulted move constructor.
                 GridProperty( GridProperty&& ) noexcept = default;
 
+                /**
+                 * @brief Copy-and-swap assignment operator.
+                 * @param other Source property passed by value.
+                 * @return Reference to `*this`.
+                 */
                 GridProperty& operator=( GridProperty other ) {
                     swap( *this, other );
                     return *this;
                 }
 
+                /**
+                 * @brief Swaps two `GridProperty` instances without throwing.
+                 * @param a First property.
+                 * @param b Second property.
+                 */
                 friend void swap( GridProperty& a, GridProperty& b ) noexcept {
                     using std::swap;
                     swap( a._strict, b._strict );
@@ -167,28 +260,58 @@ namespace NCPA {
                     swap( a._dirty, b._dirty );
                 }
 
+                /**
+                 * @brief Creates a deep polymorphic copy of this grid property.
+                 * @return Owning pointer to the cloned `GridProperty<N>`.
+                 */
                 std::unique_ptr<AtmosphericPropertyBase> clone()
                     const override {
                     return std::make_unique<GridProperty<N>>( *this );
                 }
 
+                /**
+                 * @brief Returns the dimensionality @p N.
+                 * @return Template parameter @p N.
+                 */
                 size_t dimensions() const override { return N; }
 
+                /**
+                 * @brief Returns the physical units of the gridded values.
+                 * @return Pointer to the value `Unit`, or `nullptr` if unitless.
+                 */
                 units_ptr_t get_units() const override {
                     return _values.get_units();
                 }
 
+                /**
+                 * @brief Converts the gridded values in-place to @p new_units
+                 *        and invalidates the cached interpolator.
+                 * @param new_units Target value units.
+                 */
                 void convert_units(
                     const NCPA::units::Unit& new_units ) override {
                     _values.convert_units( new_units );
                     _dirty = true;
                 }
 
+                /**
+                 * @brief Returns the physical units of coordinate axis @p dim.
+                 * @param dim Zero-based axis index (`0 <= dim < N`).
+                 * @return Pointer to the axis `Unit`, or `nullptr` if unitless.
+                 * @throws std::out_of_range If `dim >= N`.
+                 */
                 units_ptr_t get_axis_units( size_t dim ) const override {
                     _validate_axis( dim );
                     return _axes[ dim ].get_units();
                 }
 
+                /**
+                 * @brief Converts coordinate axis @p dim in-place to
+                 *        @p new_units and invalidates the cached interpolator.
+                 * @param dim Zero-based axis index (`0 <= dim < N`).
+                 * @param new_units Target axis units.
+                 * @throws std::out_of_range If `dim >= N`.
+                 */
                 void convert_axis_units(
                     size_t dim, const NCPA::units::Unit& new_units ) override {
                     _validate_axis( dim );
@@ -196,11 +319,24 @@ namespace NCPA {
                     _dirty = true;
                 }
 
+                /**
+                 * @brief Returns the number of grid points along axis @p dim.
+                 * @param dim Zero-based axis index (`0 <= dim < N`).
+                 * @return Axis length.
+                 * @throws std::out_of_range If `dim >= N`.
+                 */
                 size_t size( size_t dim ) const override {
                     _validate_axis( dim );
                     return _axes[ dim ].get().size();
                 }
 
+                /**
+                 * @brief Returns the `[first, last]` bounds of axis @p dim.
+                 * @param dim Zero-based axis index (`0 <= dim < N`).
+                 * @return Pair of `{front, back}` axis coordinates.
+                 * @throws std::out_of_range If `dim >= N`.
+                 * @throws std::logic_error If the axis is empty.
+                 */
                 std::pair<double, double> axis_limits(
                     size_t dim ) const override {
                     _validate_axis( dim );
@@ -212,15 +348,33 @@ namespace NCPA {
                     return { ax.front(), ax.back() };
                 }
 
+                /**
+                 * @brief Returns a copy of axis @p dim with its units.
+                 * @param dim Zero-based axis index (`0 <= dim < N`).
+                 * @return Copy of the requested coordinate axis.
+                 * @throws std::out_of_range If `dim >= N`.
+                 */
                 axis_units_t axis( size_t dim ) const override {
                     _validate_axis( dim );
                     return _axes[ dim ];
                 }
 
+                /**
+                 * @brief Returns a const reference to the underlying N-D value
+                 *        grid with units.
+                 * @return Const reference to the stored `grid_units_t<N>`.
+                 */
                 const grid_units_t<N>& values() const noexcept {
                     return _values;
                 }
 
+                /**
+                 * @brief Changes the interpolation algorithm and marks the
+                 *        internal spline dirty for rebuild.
+                 * @param type New N-D interpolator type.
+                 * @throws std::invalid_argument If @p type dimensionality does
+                 *         not equal @p N.
+                 */
                 void set_interpolator(
                     NCPA::interpolation::interpolator_type_t type ) override {
                     _validate_interp_type( type );
@@ -228,11 +382,19 @@ namespace NCPA {
                     _dirty       = true;
                 }
 
+                /**
+                 * @brief Returns the currently configured interpolator type.
+                 * @return Active `interpolator_type_t`.
+                 */
                 NCPA::interpolation::interpolator_type_t interpolator_type()
                     const noexcept {
                     return _interp_type;
                 }
 
+                /**
+                 * @brief Sets the extrapolation mode across all @p N axes.
+                 * @param type Extrapolator policy.
+                 */
                 void set_extrapolator(
                     NCPA::interpolation::extrapolator_type type ) override {
                     _extrap_types.fill( type );
@@ -244,6 +406,12 @@ namespace NCPA {
                     }
                 }
 
+                /**
+                 * @brief Sets the extrapolation mode for a single axis @p dim.
+                 * @param dim Zero-based axis index (`0 <= dim < N`).
+                 * @param type Extrapolator policy.
+                 * @throws std::out_of_range If `dim >= N`.
+                 */
                 void set_extrapolator(
                     size_t dim,
                     NCPA::interpolation::extrapolator_type type ) override {
@@ -254,6 +422,12 @@ namespace NCPA {
                     }
                 }
 
+                /**
+                 * @brief Enables or disables strict bounds checking (maps to
+                 *        `FORBIDDEN` vs `CONSTANT` extrapolation on all axes).
+                 * @param tf `true` to forbid extrapolation, `false` to use
+                 *        constant boundary clamping.
+                 */
                 void set_strict( bool tf ) override {
                     _strict = tf;
                     auto et = tf
@@ -267,6 +441,14 @@ namespace NCPA {
                     }
                 }
 
+                /**
+                 * @brief Evaluates the interpolated field value at @p coords.
+                 * @param coords Pointer to @p N coordinate values in current
+                 *        axis units.
+                 * @param ncoords Coordinate count (must equal @p N).
+                 * @return Interpolated property value.
+                 * @throws std::invalid_argument If `ncoords != N`.
+                 */
                 double eval_f( const double *coords,
                                size_t ncoords ) const override {
                     _validate_coord_count( ncoords );
@@ -281,6 +463,16 @@ namespace NCPA {
                     }
                 }
 
+                /**
+                 * @brief Evaluates the first partial derivative along axis
+                 *        @p wrt at @p coords.
+                 * @param coords Pointer to @p N coordinate values.
+                 * @param ncoords Coordinate count (must equal @p N).
+                 * @param wrt Zero-based differentiation axis (`0 <= wrt < N`).
+                 * @return First partial derivative value.
+                 * @throws std::invalid_argument If `ncoords != N`.
+                 * @throws std::out_of_range If `wrt >= N`.
+                 */
                 double eval_df( const double *coords, size_t ncoords,
                                 size_t wrt ) const override {
                     _validate_coord_count( ncoords );
@@ -296,6 +488,17 @@ namespace NCPA {
                     }
                 }
 
+                /**
+                 * @brief Evaluates the second partial derivative with respect
+                 *        to axes @p wrt1 and @p wrt2 at @p coords.
+                 * @param coords Pointer to @p N coordinate values.
+                 * @param ncoords Coordinate count (must equal @p N).
+                 * @param wrt1 First zero-based differentiation axis (`0 <= wrt1 < N`).
+                 * @param wrt2 Second zero-based differentiation axis (`0 <= wrt2 < N`).
+                 * @return Second partial derivative value.
+                 * @throws std::invalid_argument If `ncoords != N`.
+                 * @throws std::out_of_range If `wrt1 >= N` or `wrt2 >= N`.
+                 */
                 double eval_ddf( const double *coords, size_t ncoords,
                                  size_t wrt1, size_t wrt2 ) const override {
                     _validate_coord_count( ncoords );
@@ -313,6 +516,16 @@ namespace NCPA {
                     }
                 }
 
+                /**
+                 * @brief Resamples the grid in-place onto a new coordinate
+                 *        vector along axis @p dim.
+                 * @param dim Zero-based axis index (`0 <= dim < N`).
+                 * @param new_axis Target coordinate vector (converted into
+                 *        current axis units during evaluation; adopts
+                 *        @p new_axis units if present).
+                 * @throws std::out_of_range If `dim >= N`.
+                 * @throws std::invalid_argument If @p new_axis is empty.
+                 */
                 void resample( size_t dim,
                                const axis_units_t& new_axis ) override {
                     _validate_axis( dim );
@@ -382,6 +595,14 @@ namespace NCPA {
                     _dirty = true;
                 }
 
+                /**
+                 * @brief Resamples the grid in-place onto a uniform spacing of
+                 *        @p new_step along axis @p dim (in current axis units).
+                 * @param dim Zero-based axis index (`0 <= dim < N`).
+                 * @param new_step Positive uniform grid step size.
+                 * @throws std::out_of_range If `dim >= N`.
+                 * @throws std::invalid_argument If `new_step <= 0.0`.
+                 */
                 void resample( size_t dim, double new_step ) override {
                     _validate_axis( dim );
                     if (new_step <= 0.0) {

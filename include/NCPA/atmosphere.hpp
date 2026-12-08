@@ -1,5 +1,8 @@
 /**
- * @file atmosphere.hpp
+ * @file NCPA/atmosphere.hpp
+ * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
+ * @date December 4, 2026
+ * @version 1.0.0
  * @brief Top-level umbrella header for the `NCPA::atmos` library.
  *
  * Includes the unified dimension-agnostic atmosphere API (`Atmosphere`,
@@ -8,8 +11,30 @@
  * `NCPAPropReader2D`, `AtmosphereReaderFactory`, and `calculations.hpp`),
  * followed by the deprecated legacy 1D/2D/3D classes for backwards
  * compatibility.
+ *
+ * @code{.cpp}
+ * #include "NCPA/atmosphere.hpp"
+ *
+ * using namespace NCPA::atmos;
+ *
+ * auto reader = AtmosphereReaderFactory::build( reader_type_t::NCPAPROP_1D );
+ * Atmosphere atm = reader.read( "profile_1d.ncpaprop" );
+ * double t_5km   = atm.eval_f( "T", 5.0 );
+ * double dtdz    = atm.eval_df( "T", 5.0, 0 );
+ * @endcode
  */
 #pragma once
+
+/**
+ * @namespace NCPA::atmos
+ * @brief Dimension-agnostic atmospheric modeling, property interpolation,
+ *        file I/O, and acoustic/thermodynamic calculations.
+ *
+ * Provides the unified `Atmosphere` container, polymorphic `AtmosphericProperty`
+ * representations (scalar, N-D interpolated grids, piecewise-stratified profiles,
+ * and custom user-defined engines), `Configurable` file readers, and unit-aware
+ * thermodynamic and acoustic attenuation calculation utilities.
+ */
 
 // Modern unified API
 #include "NCPA/atmosphere/declarations.hpp"

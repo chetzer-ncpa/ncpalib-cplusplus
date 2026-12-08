@@ -1,5 +1,8 @@
 /**
- * @file GSLSpline.hpp
+ * @file NCPA/interpolation/gsl/GSLSpline.hpp
+ * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
+ * @date December 4, 2026
+ * @version 1.0.0
  * @brief 1-D GNU Scientific Library (GSL) spline engine implementing
  *        `spline1d<FloatType>`.
  *
@@ -45,6 +48,18 @@
 namespace NCPA {
     namespace interpolation {
         namespace GSL {
+            /**
+             * @brief 1-D spline engine wrapping GNU Scientific Library (GSL)
+             *        interpolation routines.
+             *
+             * Manages `gsl_spline` and `gsl_interp_accel` handles with RAII
+             * and deep-copy semantics. Supports function evaluation plus first
+             * and second derivatives; requesting third derivatives throws
+             * `UnsupportedDerivative`.
+             *
+             * @tparam FloatType Floating-point scalar type. Non-`double` types
+             *         are converted to `double` internally when calling GSL.
+             */
             template<typename FloatType>
             class GSLSpline
                 : public NCPA::Cloneable<GSLSpline<FloatType>,
@@ -56,11 +71,23 @@ namespace NCPA {
                 public:
                     using parent_t::init;
 
+                    /** @brief Default constructor (creates an untyped GSL spline). */
                     GSLSpline() = default;
 
+                    /**
+                     * @brief Construct a GSL spline engine for the specified
+                     *        GSL interpolation type.
+                     * @param gsl_type Pointer to a GSL interpolation type
+                     *        descriptor (e.g., `gsl_interp_cspline`).
+                     */
                     explicit GSLSpline( const gsl_interp_type *gsl_type ) :
                         parent_t(), _interp_type { gsl_type } {}
 
+                    /**
+                     * @brief Deep-copy constructor (allocates independent GSL
+                     *        resources if the source is ready).
+                     * @param other Spline engine to copy.
+                     */
                     GSLSpline( const GSLSpline& other ) :
                         parent_t( other ),
                         _interp_type { other._interp_type },
@@ -73,6 +100,11 @@ namespace NCPA {
                         }
                     }
 
+                    /**
+                     * @brief Move constructor (transfers ownership of GSL
+                     *        handles).
+                     * @param other Spline engine to move from.
+                     */
                     GSLSpline( GSLSpline&& other ) noexcept :
                         parent_t( std::move( other ) ),
                         _interp_type { other._interp_type },
@@ -86,13 +118,24 @@ namespace NCPA {
                         other._ready     = false;
                     }
 
+                    /** @brief Destructor releasing any allocated GSL resources. */
                     ~GSLSpline() override { _free_spline(); }
 
+                    /**
+                     * @brief Copy-and-swap assignment operator.
+                     * @param other Spline engine to assign from.
+                     * @return Reference to `*this`.
+                     */
                     GSLSpline& operator=( GSLSpline other ) {
                         swap( *this, other );
                         return *this;
                     }
 
+                    /**
+                     * @brief Swap two `GSLSpline` instances.
+                     * @param a First spline.
+                     * @param b Second spline.
+                     */
                     friend void swap( GSLSpline<FloatType>& a,
                                       GSLSpline<FloatType>& b ) noexcept {
                         using std::swap;
@@ -105,20 +148,44 @@ namespace NCPA {
                         swap( a._ready, b._ready );
                     }
 
+                    /** @brief Free GSL handles and clear stored axis/value arrays. */
                     void clear() override {
                         _free_spline();
                         clone_t::clear();
                     }
 
+                    /**
+                     * @brief Free existing GSL resources and resize 1-D grid
+                     *        storage.
+                     * @param dims Single-element vector containing the grid
+                     *        size.
+                     */
                     void init( std::vector<size_t> dims ) override {
                         _free_spline();
                         clone_t::init( std::move( dims ) );
                     }
 
+                    /**
+                     * @brief Return the `interpolator_type_t` corresponding to
+                     *        the configured GSL interpolation type.
+                     * @return Enumerated `interpolator_type_t`.
+                     * @throws UnsupportedInterpolator if the GSL type pointer
+                     *         is null or unrecognized.
+                     */
                     interpolator_type_t interptype() const override {
                         return interpolator_type( _interp_type );
                     }
 
+                    /**
+                     * @brief Allocate and initialize the underlying GSL spline
+                     *        and lookup accelerator.
+                     * @throws InterpolatorNotReady if input data have not been
+                     *         populated.
+                     * @throws BadInput if the number of points is smaller than
+                     *         GSL's `min_size` for the selected spline type.
+                     * @throws std::logic_error if the GSL interpolation type
+                     *         was not set.
+                     */
                     void ready() override {
                         if (this->size() == 0) {
                             throw InterpolatorNotReady(

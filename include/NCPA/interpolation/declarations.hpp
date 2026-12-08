@@ -1,3 +1,25 @@
+/**
+ * @file NCPA/interpolation/declarations.hpp
+ * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical
+ * Acoustics, the University of Mississippi
+ * @date December 4, 2026
+ * @version 1.0.0
+ * @brief Forward declarations, enumerations, and helper utilities for the
+ *        NCPA interpolation module.
+ *
+ * Declares `interpolator_type_t`, `extrapolator_type`, the `dimensions()`
+ * query utility, smart-pointer alias `spline_ptr_t`, and forward declarations
+ * for core interpolation engine and wrapper classes.
+ *
+ * @code{.cpp}
+ * #include "NCPA/interpolation/declarations.hpp"
+ *
+ * using namespace NCPA::interpolation;
+ *
+ * size_t nd = dimensions( interpolator_type_t::NEAREST_NEIGHBOR_2D ); // 2
+ * extrapolator_type ext = extrapolator_type::CONSTANT;
+ * @endcode
+ */
 #pragma once
 
 #include "NCPA/arrays.hpp"
@@ -13,34 +35,61 @@
 
 namespace NCPA {
     namespace interpolation {
+        /**
+         * @brief Enumeration of supported dimension-agnostic interpolation
+         *        algorithms.
+         */
         enum class interpolator_type_t {
-            NEAREST_NEIGHBOR,
-            NEAREST_NEIGHBOR_2D
+            NEAREST_NEIGHBOR,    ///< 1-D nearest-neighbor interpolation.
+            NEAREST_NEIGHBOR_2D  ///< 2-D nearest-neighbor interpolation.
 #if NCPA_ENABLE_LANL
             ,
-            LANL_LINEAR,
-            LANL_CUBIC,
-            LANL_NATURAL_2D,
-            LANL_BICUBIC_2D,
-            LANL_HYBRID_3D
+            LANL_LINEAR,      ///< 1-D piecewise linear spline (LANL InfraGA).
+            LANL_CUBIC,       ///< 1-D natural cubic spline (LANL InfraGA).
+            LANL_NATURAL_2D,  ///< 2-D natural cubic spline (LANL InfraGA).
+            LANL_BICUBIC_2D,  ///< 2-D bicubic Hermite spline (LANL InfraGA).
+            LANL_HYBRID_3D  ///< 3-D hybrid bicubic/natural-cubic spline (LANL
+                            ///< InfraGA).
 #endif
 #if NCPA_ENABLE_GSL
             ,
-            GSL_LINEAR,
-            GSL_POLYNOMIAL,
-            GSL_CUBIC,
-            GSL_AKIMA,
-            GSL_CUBIC_PERIODIC,
-            GSL_AKIMA_PERIODIC
+            GSL_LINEAR,          ///< 1-D GSL linear interpolation.
+            GSL_POLYNOMIAL,      ///< 1-D GSL polynomial interpolation.
+            GSL_CUBIC,           ///< 1-D GSL natural cubic spline.
+            GSL_AKIMA,           ///< 1-D GSL non-rounded Akima spline.
+            GSL_CUBIC_PERIODIC,  ///< 1-D GSL periodic cubic spline.
+            GSL_AKIMA_PERIODIC   ///< 1-D GSL periodic Akima spline.
 #  if NCPA_ENABLE_GSL_STEFFEN
             ,
-            GSL_STEFFEN
+            GSL_STEFFEN  ///< 1-D GSL monotonic Steffen spline (GSL >= 2).
 #  endif
+            ,
+            DELAUNAY_CLOUGH_TOCHER_2D  ///< 2-D Delaunay triangulation with
+                                       ///< Clough-Tocher interpolation
 #endif
         };
 
-        enum class extrapolator_type { FORBIDDEN, CONSTANT, PERIODIC, ZERO };
+        /**
+         * @brief Enumeration of out-of-domain extrapolation behaviors applied
+         *        independently along each interpolation axis.
+         */
+        enum class extrapolator_type {
+            FORBIDDEN,  ///< Throw ExtrapolationForbidden when outside bounds.
+            CONSTANT,   ///< Clamp out-of-bounds coordinates to axis limits
+                        ///< (derivatives become 0).
+            PERIODIC,   ///< Wrap out-of-bounds coordinates periodically into
+                        ///< the axis domain.
+            ZERO  ///< Return 0 for values and derivatives outside axis limits.
+        };
 
+        /**
+         * @brief Return the spatial dimensionality associated with an
+         *        interpolator type.
+         * @param inttype Interpolator type identifier.
+         * @return Number of spatial dimensions (1, 2, or 3).
+         * @throws UnsupportedInterpolator if @p inttype is unrecognized or
+         *         its backend is unavailable.
+         */
         inline size_t dimensions( interpolator_type_t inttype ) {
             switch (inttype) {
                 case interpolator_type_t::NEAREST_NEIGHBOR:
@@ -61,6 +110,7 @@ namespace NCPA {
 #endif
                     return 1;
                 case interpolator_type_t::NEAREST_NEIGHBOR_2D:
+                case interpolator_type_t::DELAUNAY_CLOUGH_TOCHER_2D:
 #if NCPA_ENABLE_LANL
                 case interpolator_type_t::LANL_NATURAL_2D:
                 case interpolator_type_t::LANL_BICUBIC_2D:
@@ -79,24 +129,57 @@ namespace NCPA {
             }
         }
 
+        /**
+         * @brief Polymorphic base class for dimension-agnostic spline engines.
+         * @tparam FloatType Floating-point scalar type (defaults to `double`).
+         */
         template<typename FloatType = double>
         class abstract_spline;
 
+        /**
+         * @brief Fixed-dimension storage base class for 1D, 2D, and 3D spline
+         *        engines.
+         * @tparam N Number of spatial dimensions (1, 2, or 3).
+         * @tparam FloatType Floating-point scalar type (defaults to `double`).
+         */
         template<size_t N, typename FloatType = double>
         class spline_nd;
 
+        /**
+         * @brief Owning smart pointer to a polymorphic `abstract_spline`.
+         * @tparam FloatType Floating-point scalar type.
+         */
         template<typename FloatType>
         using spline_ptr_t = std::unique_ptr<abstract_spline<FloatType>>;
 
+        /**
+         * @brief 1-D nearest-neighbor spline engine.
+         * @tparam FloatType Floating-point scalar type (defaults to `double`).
+         */
         template<typename FloatType = double>
         class NearestNeighborSpline;
 
+        /**
+         * @brief 2-D nearest-neighbor spline engine.
+         * @tparam FloatType Floating-point scalar type (defaults to `double`).
+         */
         template<typename FloatType = double>
         class NearestNeighborSpline2D;
 
+        /**
+         * @brief Dimension-agnostic value-semantic interpolator wrapper for
+         *        real and complex scalar types.
+         * @tparam FloatType Real floating-point or `std::complex` scalar type
+         *         (defaults to `double`).
+         * @tparam Enabler SFINAE enabler parameter.
+         */
         template<typename FloatType = double, typename Enabler = void>
         class Interpolator;
 
+        /**
+         * @brief Factory class for constructing `abstract_spline` instances
+         *        from `interpolator_type_t`.
+         */
         class NewInterpolatorFactory;
 
         // old API (deprecated; retained for backwards compatibility)

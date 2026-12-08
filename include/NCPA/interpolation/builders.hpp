@@ -1,5 +1,8 @@
 /**
- * @file builders.hpp
+ * @file NCPA/interpolation/builders.hpp
+ * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
+ * @date December 4, 2026
+ * @version 1.0.0
  * @brief Factory classes for constructing concrete interpolation engines.
  *
  * Defines `NCPA::interpolation::NewInterpolatorFactory` for the unified
@@ -12,9 +15,9 @@
  *
  * using namespace NCPA::interpolation;
  *
- * if (NewInterpolatorFactory::can_build( interpolator_type_t::LANL_CUBIC )) {
+ * if (NewInterpolatorFactory::can_build( interpolator_type_t::NEAREST_NEIGHBOR )) {
  *     auto engine = NewInterpolatorFactory::build<double>(
- *         interpolator_type_t::LANL_CUBIC );
+ *         interpolator_type_t::NEAREST_NEIGHBOR );
  *     Interpolator<double> interp( std::move( engine ) );
  * }
  * @endcode
@@ -54,8 +57,19 @@
 namespace NCPA {
     namespace interpolation {
 
+        /**
+         * @brief Factory for instantiating concrete `abstract_spline` engines
+         *        from `interpolator_type_t`.
+         */
         class NewInterpolatorFactory {
             public:
+                /**
+                 * @brief Check whether the requested interpolator type is
+                 *        supported in the current build configuration.
+                 * @param interptype Interpolator type to query.
+                 * @return `true` if `build()` can construct an engine for
+                 *         @p interptype, `false` otherwise.
+                 */
                 static bool can_build( interpolator_type_t interptype ) {
                     switch (interptype) {
                         case interpolator_type_t::NEAREST_NEIGHBOR:
@@ -84,6 +98,17 @@ namespace NCPA {
                     }
                 }
 
+                /**
+                 * @brief Construct a concrete spline engine for the specified
+                 *        interpolator type.
+                 * @tparam FloatType Floating-point scalar type (defaults to
+                 *         `double`).
+                 * @param interptype Interpolator type to construct.
+                 * @return Owning pointer to a newly allocated
+                 *         `abstract_spline<FloatType>`.
+                 * @throws UnsupportedInterpolator if @p interptype is
+                 *         unrecognized or its backend library is disabled.
+                 */
                 template<typename FloatType = double>
                 static spline_ptr_t<FloatType> build(
                     interpolator_type_t interptype ) {

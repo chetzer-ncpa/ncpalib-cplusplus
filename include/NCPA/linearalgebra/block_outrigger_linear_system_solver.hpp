@@ -1,11 +1,35 @@
-#pragma once
-
 /**
- * @file block_outrigger_linear_system_solver.hpp
- * @brief Sherman-Morrison cyclic block-tridiagonal ("outrigger") linear system
- *        solver for block matrices with diagonal blocks and periodic corners
- *        at \f$(0, m-1)\f$ and \f$(m-1, 0)\f$.
+ * @file NCPA/linearalgebra/block_outrigger_linear_system_solver.hpp
+ * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
+ * @date December 4, 2026
+ * @version 1.0.0
+ * @brief Sherman-Morrison cyclic block-tridiagonal ("outrigger") linear system solver.
+ *
+ * Implements `NCPA::linear::block_outrigger_linear_system_solver<ELEMENTTYPE>`,
+ * which solves block-square systems whose non-zero blocks lie on the block
+ * tridiagonal plus the periodic corners \f$(0, m-1)\f$ and \f$(m-1, 0)\f$,
+ * with each active block being diagonal.
+ *
+ * @code{.cpp}
+ * #include "NCPA/linearalgebra.hpp"
+ * using namespace NCPA::linear;
+ *
+ * BlockMatrix<double> A( 4, 4, 3, 3, matrix_t::BAND_DIAGONAL );
+ * A.identity();
+ * A.scale( 4.0 );
+ * // Add periodic corner diagonal blocks at (0, 3) and (3, 0)
+ * A.get_block( 0, 3 ).identity().scale( -1.0 );
+ * A.get_block( 3, 0 ).identity().scale( -1.0 );
+ *
+ * Vector<double> b = VectorFactory<double>::build( vector_t::DENSE, 12 );
+ * b.set( 1.0 );
+ *
+ * block_outrigger_linear_system_solver<double> solver( matrix_t::BAND_DIAGONAL );
+ * solver.set_system_matrix( A );
+ * Vector<double> x = solver.solve( b );
+ * @endcode
  */
+#pragma once
 
 #include "NCPA/arrays.hpp"
 #include "NCPA/cloneable.hpp"
@@ -27,6 +51,20 @@
 
 namespace NCPA {
     namespace linear {
+        /**
+         * @brief Cyclic block-tridiagonal ("outrigger") linear system solver
+         *        using the Sherman-Morrison rank-update decomposition.
+         *
+         * Handles \f$m \times m\f$ block matrices with square \f$n \times n\f$
+         * diagonal sub-blocks on the block tridiagonal and periodic corner
+         * blocks \f$(0, m-1)\f$ and \f$(m-1, 0)\f$. For \f$m \ge 3\f$, splits
+         * \f$A = B + U V^T\f$, caches the block Thomas factorization of
+         * \f$B\f$ together with \f$Q = B^{-1} U\f$ and
+         * \f$(I + V^T Q)^{-1}\f$, and solves each right-hand side in
+         * \f$O(m n)\f$ time.
+         *
+         * @tparam ELEMENTTYPE Numeric scalar type of the linear system.
+         */
         NCPA_LINEARALGEBRA_DECLARE_SPECIALIZED_TEMPLATE  //
             class block_outrigger_linear_system_solver<
                 ELEMENTTYPE, _ENABLE_IF_ELEMENTTYPE_IS_NUMERIC>
@@ -34,14 +72,27 @@ namespace NCPA {
                   block_outrigger_linear_system_solver<ELEMENTTYPE>,
                   abstract_linear_system_solver<ELEMENTTYPE>> {
             public:
+                /**
+                 * @brief Constructs an uninitialized block-outrigger solver.
+                 */
                 block_outrigger_linear_system_solver() = default;
 
+                /**
+                 * @brief Constructs a block-outrigger solver preconfigured for
+                 *        a specific sub-block storage type.
+                 * @param blocktype Sub-block matrix storage type.
+                 */
                 explicit block_outrigger_linear_system_solver(
                     matrix_t blocktype ) :
                     _blocktype { blocktype } {
                     this->init();
                 }
 
+                /**
+                 * @brief Copy constructor duplicating the stored block matrix
+                 *        and cached Sherman-Morrison factors.
+                 * @param other Solver to copy.
+                 */
                 block_outrigger_linear_system_solver(
                     const block_outrigger_linear_system_solver<ELEMENTTYPE>&
                         other ) :
@@ -62,14 +113,26 @@ namespace NCPA {
                     }
                 }
 
+                /**
+                 * @brief Move constructor.
+                 * @param source Solver to move from.
+                 */
                 block_outrigger_linear_system_solver(
                     block_outrigger_linear_system_solver<ELEMENTTYPE>&&
                         source ) noexcept {
                     swap( *this, source );
                 }
 
+                /**
+                 * @brief Virtual destructor.
+                 */
                 virtual ~block_outrigger_linear_system_solver() = default;
 
+                /**
+                 * @brief Exchanges the state of two block-outrigger solvers.
+                 * @param a First solver.
+                 * @param b Second solver.
+                 */
                 friend void swap(
                     block_outrigger_linear_system_solver<ELEMENTTYPE>& a,
                     block_outrigger_linear_system_solver<ELEMENTTYPE>&
@@ -94,6 +157,11 @@ namespace NCPA {
                     swap( a._use_sherman_morrison, b._use_sherman_morrison );
                 }
 
+                /**
+                 * @brief Copy-and-swap assignment operator.
+                 * @param other Solver to assign from.
+                 * @return Reference to `*this`.
+                 */
                 block_outrigger_linear_system_solver<ELEMENTTYPE>& operator=(
                     block_outrigger_linear_system_solver<ELEMENTTYPE>
                         other ) noexcept {
@@ -101,10 +169,23 @@ namespace NCPA {
                     return *this;
                 }
 
+                /**
+                 * @brief Reports whether a cyclic block-tridiagonal system
+                 *        matrix has been factorized and is ready to solve.
+                 * @return `true` if cached factors are populated, `false`
+                 *         otherwise.
+                 */
                 virtual bool ready() const override {
                     return static_cast<bool>( _mat ) && !_B_inv.empty();
                 }
 
+                /**
+                 * @brief Clears the stored matrix and all cached block Thomas
+                 *        and Sherman-Morrison factors, then reinitializes the
+                 *        internal block matrix handle if a valid block type is
+                 *        configured.
+                 * @return Reference to `*this`.
+                 */
                 virtual block_outrigger_linear_system_solver<ELEMENTTYPE>&
                     clear() override {
                     _mat.reset();
@@ -119,6 +200,11 @@ namespace NCPA {
                     return *this;
                 }
 
+                /**
+                 * @brief Initializes an empty internal `BlockMatrix` for the
+                 *        configured sub-block storage type.
+                 * @return Reference to `*this`.
+                 */
                 virtual block_outrigger_linear_system_solver<ELEMENTTYPE>&
                     init() {
                     if (_blocktype != matrix_t::INVALID) {
@@ -128,6 +214,23 @@ namespace NCPA {
                     return *this;
                 }
 
+                /**
+                 * @brief Configures and factorizes a cyclic block-tridiagonal
+                 *        ("outrigger") system matrix `M`.
+                 * @param M     Block-square `Matrix` backed by
+                 *              `block_matrix<ELEMENTTYPE>` with square
+                 *              diagonal blocks on the block tridiagonal and
+                 *              corners \f$(0, m-1)\f$ and \f$(m-1, 0)\f$.
+                 * @param check If `true`, validates block-square layout,
+                 *              diagonal active blocks, and zero off-band
+                 *              blocks.
+                 * @return Reference to `*this`.
+                 * @throws std::invalid_argument If `M` is not a block matrix,
+                 *                               is empty, or fails structural
+                 *                               checks.
+                 * @throws std::runtime_error    If the Sherman-Morrison
+                 *                               denominator is singular.
+                 */
                 virtual block_outrigger_linear_system_solver<ELEMENTTYPE>&
                     set_system_matrix( const Matrix<ELEMENTTYPE>& M,
                                        bool check = true ) override {
@@ -276,6 +379,16 @@ namespace NCPA {
                     return *this;
                 }
 
+                /**
+                 * @brief Solves \f$A x = b\f$ using the cached block Thomas
+                 *        factors and Sherman-Morrison update.
+                 * @param b Right-hand-side vector matching the total matrix
+                 *          dimension.
+                 * @return Solution vector \f$x\f$.
+                 * @throws std::logic_error      If the solver is not ready.
+                 * @throws std::invalid_argument If `b.size()` does not match
+                 *                               the matrix row count.
+                 */
                 virtual Vector<ELEMENTTYPE> solve(
                     const Vector<ELEMENTTYPE>& b ) override {
                     if (!this->ready()) {
@@ -336,6 +449,16 @@ namespace NCPA {
                     return X;
                 }
 
+                /**
+                 * @brief Solves \f$A x = b\f$ for a single-column or
+                 *        single-row matrix right-hand side.
+                 * @param b Right-hand side represented as a column or row
+                 *          matrix.
+                 * @return Solution vector \f$x\f$.
+                 * @throws std::logic_error If `b` is neither a column matrix
+                 *                          nor a row matrix, or if solving
+                 *                          fails validation.
+                 */
                 virtual Vector<ELEMENTTYPE> solve(
                     const Matrix<ELEMENTTYPE>& b ) override {
                     if (b.is_column_matrix()) {

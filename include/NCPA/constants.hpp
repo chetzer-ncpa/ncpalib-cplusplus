@@ -1,9 +1,27 @@
 /**
- * @file constants.hpp
- * @author Claus Hetzer
- * @date April 16, 2026
+ * @file NCPA/constants.hpp
+ * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
+ * @date December 4, 2026
  * @version 1.0.0
- * @brief Header file providing templates and expressions for useful constants
+ * @brief Mathematical constant templates and numeric zero/one helpers.
+ *
+ * Provides templated mathematical constants (@ref NCPA::constants::pi_v,
+ * @ref NCPA::constants::egamma_v, @ref NCPA::constants::i_v) along with
+ * generic helper functions (@ref NCPA::constants::zero,
+ * @ref NCPA::constants::one, @ref NCPA::constants::is_zero, and
+ * @ref NCPA::constants::zero_out) that work uniformly across arithmetic and
+ * @c std::complex types.
+ *
+ * @code{.cpp}
+ * #include "NCPA/constants.hpp"
+ * #include <complex>
+ *
+ * constexpr double two_pi = 2.0 * NCPA::constants::pi_v<double>;
+ * constexpr auto imag_unit = NCPA::constants::i_v<double>;
+ *
+ * std::complex<double> val( 1e-16, 2.5 );
+ * NCPA::constants::zero_out( val, 1e-12 ); // val becomes (0.0, 2.5)
+ * @endcode
  */
 
 #pragma once
@@ -15,15 +33,22 @@
 #include <type_traits>
 
 namespace NCPA {
+    /**
+     * @namespace NCPA::constants
+     * @brief Templated mathematical constants and numeric identity utilities.
+     */
     namespace constants {
         using NCPA::types::is_complex_v;
         using NCPA::types::always_false_v;
 
         /**
-         * @brief Pi to double precision.
+         * @brief Mathematical constant @f$\pi@f$ at the requested precision.
          *
-         * Useful for DOUBLE_EQ unit tests and other uses requiring double
-         * precision
+         * Useful for floating-point computations and unit tests requiring
+         * full precision for type @p T.
+         *
+         * @tparam T Floating-point type of the constant (defaults to
+         *         @c double).
          */
         template<typename T = double>
         inline constexpr T pi_v = static_cast<T>(
@@ -33,10 +58,14 @@ namespace NCPA {
         inline constexpr double PI = pi_v<double>;
 
         /**
-         * @brief Euler-Mascheroni constant to double precision.
+         * @brief Euler-Mascheroni constant @f$\gamma@f$ at the requested
+         *        precision.
          *
-         * Useful for DOUBLE_EQ unit tests and other uses requiring double
-         * precision
+         * Useful for floating-point computations and unit tests requiring
+         * full precision for type @p T.
+         *
+         * @tparam T Floating-point type of the constant (defaults to
+         *         @c double).
          */
         template<typename T = double>
         inline constexpr T egamma_v = static_cast<T>(
@@ -46,7 +75,9 @@ namespace NCPA {
         inline constexpr double EGAMMA = egamma_v<double>;
 
         /**
-         * @brief Convenience constant for I.
+         * @brief Imaginary unit @f$i = (0, 1)@f$ as @c std::complex<T>.
+         * @tparam T Underlying scalar type of the complex constant (defaults
+         *         to @c double).
          */
         template<typename T = double>
         inline constexpr std::complex<T> i_v = { T { 0 }, T { 1 } };
@@ -56,9 +87,8 @@ namespace NCPA {
 
         /**
          * @brief Returns zero as the specified type.
-         * @tparam T The type to return.  Must be arithmetic or complex.
-         * @return The value 0, static_cast to the correct type (if arithmetic)
-         * or constructed (if complex).
+         * @tparam T The type to return. Must be arithmetic or @c std::complex.
+         * @return The value @c 0 constructed as type @p T.
          */
         template<typename T>
         [[nodiscard]]
@@ -76,9 +106,8 @@ namespace NCPA {
 
         /**
          * @brief Returns one as the specified type.
-         * @tparam T The type to return.  Must be arithmetic or complex.
-         * @return The value 1, static_cast to the correct type (if arithmetic)
-         *      or constructed (if complex).
+         * @tparam T The type to return. Must be arithmetic or @c std::complex.
+         * @return The value @c 1 constructed as type @p T.
          */
         template<typename T>
         [[nodiscard]]
@@ -96,9 +125,10 @@ namespace NCPA {
 
         /**
          * @brief Determines if a value evaluates to zero.
-         * @tparam T The type to check.  Must be arithmetic or complex.
+         * @tparam T The type to check. Must be arithmetic or @c std::complex.
          * @param val The value to evaluate against zero.
-         * @return true if the value evaluates to zero, false otherwise.
+         * @return @c true if @p val evaluates to zero (both real and imaginary
+         *         parts for complex types), @c false otherwise.
          */
         template<typename T>
         [[nodiscard]]
@@ -116,21 +146,21 @@ namespace NCPA {
 
         /**
          * @brief Sets a variable to zero if its magnitude is less than a
-         * tolerance value.
+         *        tolerance value.
          *
-         * This function zeros out floating-point values if their magnitude
-         * is below a specified tolerance.  This is useful e.g. to deal with
-         * calculations that may return insignificantly small, but still
-         * nonzero, results that should be treated as zero.  Real and imaginary
-         * parts of complex values are evaluated, and zeroed out, separately.
+         * Zeros out values whose magnitude is strictly below the specified
+         * tolerance. This is useful for cleaning up calculations that return
+         * insignificantly small nonzero residuals. Real and imaginary parts of
+         * complex values are evaluated and zeroed out independently.
          *
-         * @tparam T U The types of the variable and the tolerance.  If T is
-         *      arithmetic, U defaults to T.  If T is complex, U defaults to
-         *      double.
-         * @param val A reference to the value to evaluate and potentially zero
-         *      out.
-         * @param tol The tolerance for the evaluation.
-         * @return true if the value was zeroed out, false otherwise
+         * @tparam T Type of the variable to evaluate. Must be arithmetic or
+         *         @c std::complex.
+         * @tparam U Type of the tolerance (defaults to @c double).
+         * @param val Reference to the value to evaluate and potentially zero
+         *        out.
+         * @param tol Tolerance threshold for the evaluation.
+         * @return @c true if @p val (or either component of a complex @p val)
+         *         was modified to zero, @c false otherwise.
          */
         template<typename T, typename U = double>
         bool zero_out( T& val, const U& tol ) {

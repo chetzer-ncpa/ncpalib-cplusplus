@@ -1,5 +1,8 @@
 /**
- * @file NCPAPropReader1D.hpp
+ * @file NCPA/atmosphere/readers/NCPAPropReader1D.hpp
+ * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
+ * @date December 4, 2026
+ * @version 1.0.0
  * @brief `Configurable` reader for 1-D `ncpaprop` ASCII atmosphere profiles.
  *
  * Parses `ncpaprop` 1-D files containing `#% <col>, <key>, <units>[, <val>]`
@@ -43,8 +46,20 @@
 namespace NCPA {
     namespace atmos {
 
+        /**
+         * @brief `Configurable` reader for 1-D `ncpaprop` ASCII atmospheric
+         *        profile files and streams.
+         *
+         * Registers the `"filename"` and optional `"header_filename"`
+         * parameters and produces a 1-D `Atmosphere` whose axis label matches
+         * the column-1 header key (typically `"Z"`).
+         */
         class NCPAPropReader1D : public abstract_atmosphere_reader {
             public:
+                /**
+                 * @brief Default constructor registering `"filename"` and
+                 *        `"header_filename"` configuration parameters.
+                 */
                 NCPAPropReader1D() {
                     this->add_parameter(
                         NCPA::config::Parameter( "filename", std::string {} )
@@ -57,6 +72,12 @@ namespace NCPA {
                                               "header definition file" ) );
                 }
 
+                /**
+                 * @brief Constructs a 1-D reader pre-configured with file paths.
+                 * @param filename Path to the 1-D `ncpaprop` data file.
+                 * @param header_filename Optional path to a separate `#%`
+                 *        header definition file.
+                 */
                 explicit NCPAPropReader1D( const std::string& filename,
                                            const std::string& header_filename
                                            = "" ) :
@@ -68,12 +89,25 @@ namespace NCPA {
                     }
                 }
 
+                /**
+                 * @brief Creates a deep polymorphic copy of this reader.
+                 * @return Owning pointer to the cloned `NCPAPropReader1D`.
+                 */
                 reader_ptr_t clone() const override {
                     return std::make_unique<NCPAPropReader1D>( *this );
                 }
 
                 using abstract_atmosphere_reader::read;
 
+                /**
+                 * @brief Reads a 1-D `Atmosphere` from the configured
+                 *        `"filename"` (and optional `"header_filename"`).
+                 * @return Populated 1-D `Atmosphere`.
+                 * @throws std::invalid_argument If `"filename"` is empty or
+                 *         file headers/columns are malformed.
+                 * @throws std::runtime_error If files cannot be opened or
+                 *         parsed.
+                 */
                 Atmosphere read() const override {
                     const std::string filename
                         = this->get_parameter<std::string>( "filename" );
@@ -103,10 +137,27 @@ namespace NCPA {
                     return _read_from_streams( fs, nullptr );
                 }
 
+                /**
+                 * @brief Reads a 1-D `Atmosphere` from an input stream with
+                 *        embedded `#%` header lines.
+                 * @param in Input stream containing header and data lines.
+                 * @return Populated 1-D `Atmosphere`.
+                 * @throws std::invalid_argument If header or column data is malformed.
+                 * @throws std::runtime_error If stream state is invalid or empty.
+                 */
                 Atmosphere read( std::istream& in ) const override {
                     return _read_from_streams( in, nullptr );
                 }
 
+                /**
+                 * @brief Reads a 1-D `Atmosphere` from separate data and header
+                 *        input streams.
+                 * @param data_in Input stream containing numeric profile rows.
+                 * @param header_in Input stream containing `#%` header declarations.
+                 * @return Populated 1-D `Atmosphere`.
+                 * @throws std::invalid_argument If header or column data is malformed.
+                 * @throws std::runtime_error If stream state is invalid or empty.
+                 */
                 Atmosphere read( std::istream& data_in,
                                  std::istream& header_in ) const override {
                     return _read_from_streams( data_in, &header_in );

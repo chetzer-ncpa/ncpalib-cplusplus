@@ -1,16 +1,18 @@
 /**
- * @file calculations.hpp
+ * @file NCPA/atmosphere/calculations.hpp
+ * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
+ * @date December 4, 2026
+ * @version 1.0.0
  * @brief Acoustic and thermodynamic atmospheric property calculations.
  *
  * Provides unit-aware helpers for converting between temperature, pressure,
  * density, sound speed, horizontal wind components, wind speed/direction,
  * projected wind component, and Sutherland-Bass atmospheric attenuation.
  *
- * All primary overloads accept `NCPA::units::WithUnits<double>`,
- * `NCPA::units::WithUnits<NCPA::arrays::SmartVector<double>>`, and
- * `NCPA::units::WithUnits<NCPA::arrays::SmartArray<N, double>>`, as well as
- * raw `double` / `std::vector<double>` / `SmartArray<N, double>` values with
- * explicit unit arguments.
+ * All primary overloads accept `NCPA::units::WithUnits<double>` and
+ * `NCPA::units::WithUnits<Container>` for any iterable container such as
+ * `std::vector<double>`, `NCPA::arrays::SmartVector<double>`, or
+ * `NCPA::arrays::SmartArray<N, double>`.
  *
  * @code{.cpp}
  * #include "NCPA/atmosphere/calculations.hpp"
@@ -315,6 +317,15 @@ namespace NCPA {
         // =====================================================================
 
         // --- Temperature & Pressure -> Density (ideal gas: rho = P / (R * T))
+        /**
+         * @brief Computes air density from scalar temperature and pressure
+         *        using the ideal gas law (\f$\rho = P / (R T)\f$).
+         * @param t Temperature with units.
+         * @param p Pressure with units.
+         * @param units_out Desired output density units (defaults to
+         *        `"kg/m3"`; if null, returns `"kg/m3"`).
+         * @return Density with the requested output units.
+         */
         inline NCPA::units::WithUnits<double> tp2d(
             const NCPA::units::WithUnits<double>& t,
             const NCPA::units::WithUnits<double>& p,
@@ -327,6 +338,18 @@ namespace NCPA {
             return ( units_out == nullptr ? res : res.as( units_out ) );
         }
 
+        /**
+         * @brief Computes element-wise air density from temperature and
+         *        pressure containers using the ideal gas law.
+         * @tparam Container Iterable container type (e.g., `std::vector<double>`,
+         *         `SmartVector<double>`, or `SmartArray<N, double>`).
+         * @param t Temperature values with units.
+         * @param p Pressure values with units (must have the same shape/size as @p t).
+         * @param units_out Desired output density units (defaults to
+         *        `"kg/m3"`; if null, returns `"kg/m3"`).
+         * @return Container of density values with the requested output units.
+         * @throws std::invalid_argument If @p t and @p p shapes or sizes do not match.
+         */
         template<typename Container,
                  std::enable_if_t<NCPA::types::is_iterable_v<Container>, int>
                  = 0>
@@ -350,6 +373,14 @@ namespace NCPA {
         }
 
         // --- Temperature -> Sound Speed
+        /**
+         * @brief Computes adiabatic sound speed from scalar temperature
+         *        (\f$c = \sqrt{\gamma R T}\f$).
+         * @param t Temperature with units.
+         * @param units_out Desired output speed units (defaults to `"m/s"`;
+         *        if null, returns `"m/s"`).
+         * @return Sound speed with the requested output units.
+         */
         inline NCPA::units::WithUnits<double> t2c(
             const NCPA::units::WithUnits<double>& t,
             const units_ptr_t units_out = NCPA_ATMOS_T2C_C_UNITS ) {
@@ -360,6 +391,15 @@ namespace NCPA {
             return ( units_out == nullptr ? res : res.as( units_out ) );
         }
 
+        /**
+         * @brief Computes element-wise adiabatic sound speed from a container
+         *        of temperatures.
+         * @tparam Container Iterable container type.
+         * @param t Temperature values with units.
+         * @param units_out Desired output speed units (defaults to `"m/s"`;
+         *        if null, returns `"m/s"`).
+         * @return Container of sound speeds with the requested output units.
+         */
         template<typename Container,
                  std::enable_if_t<NCPA::types::is_iterable_v<Container>, int>
                  = 0>
@@ -379,6 +419,14 @@ namespace NCPA {
         }
 
         // --- Sound Speed -> Temperature
+        /**
+         * @brief Computes temperature from scalar adiabatic sound speed
+         *        (\f$T = c^2 / (\gamma R)\f$).
+         * @param c Sound speed with units.
+         * @param units_out Desired output temperature units (defaults to `"K"`;
+         *        if null, returns `"K"`).
+         * @return Temperature with the requested output units.
+         */
         inline NCPA::units::WithUnits<double> c2t(
             const NCPA::units::WithUnits<double>& c,
             const units_ptr_t units_out = NCPA_ATMOS_C2T_T_UNITS ) {
@@ -389,6 +437,15 @@ namespace NCPA {
             return ( units_out == nullptr ? res : res.as( units_out ) );
         }
 
+        /**
+         * @brief Computes element-wise temperature from a container of sound
+         *        speeds.
+         * @tparam Container Iterable container type.
+         * @param c Sound speed values with units.
+         * @param units_out Desired output temperature units (defaults to `"K"`;
+         *        if null, returns `"K"`).
+         * @return Container of temperatures with the requested output units.
+         */
         template<typename Container,
                  std::enable_if_t<NCPA::types::is_iterable_v<Container>, int>
                  = 0>
@@ -408,6 +465,15 @@ namespace NCPA {
         }
 
         // --- Pressure & Density -> Sound Speed
+        /**
+         * @brief Computes adiabatic sound speed from scalar pressure and
+         *        density (\f$c = \sqrt{\gamma P / \rho}\f$).
+         * @param p Pressure with units.
+         * @param d Density with units.
+         * @param units_out Desired output speed units (defaults to `"m/s"`;
+         *        if null, returns `"m/s"`).
+         * @return Sound speed with the requested output units.
+         */
         inline NCPA::units::WithUnits<double> pd2c(
             const NCPA::units::WithUnits<double>& p,
             const NCPA::units::WithUnits<double>& d,
@@ -420,6 +486,17 @@ namespace NCPA {
             return ( units_out == nullptr ? res : res.as( units_out ) );
         }
 
+        /**
+         * @brief Computes element-wise adiabatic sound speed from pressure and
+         *        density containers.
+         * @tparam Container Iterable container type.
+         * @param p Pressure values with units.
+         * @param d Density values with units (must have the same shape/size as @p p).
+         * @param units_out Desired output speed units (defaults to `"m/s"`;
+         *        if null, returns `"m/s"`).
+         * @return Container of sound speeds with the requested output units.
+         * @throws std::invalid_argument If @p p and @p d shapes or sizes do not match.
+         */
         template<typename Container,
                  std::enable_if_t<NCPA::types::is_iterable_v<Container>, int>
                  = 0>
@@ -443,6 +520,15 @@ namespace NCPA {
         }
 
         // --- U & V Winds -> Wind Speed
+        /**
+         * @brief Computes horizontal wind speed magnitude from scalar zonal
+         *        (@p u) and meridional (@p v) wind components.
+         * @param u Zonal (eastward) wind component with units.
+         * @param v Meridional (northward) wind component with units.
+         * @param units_out Desired output speed units (defaults to the units
+         *        of @p u when null).
+         * @return Wind speed magnitude with the requested output units.
+         */
         inline NCPA::units::WithUnits<double> uv2ws(
             const NCPA::units::WithUnits<double>& u,
             const NCPA::units::WithUnits<double>& v,
@@ -454,6 +540,18 @@ namespace NCPA {
             return NCPA::units::WithUnits<double>( std::hypot( uu, vv ), uout );
         }
 
+        /**
+         * @brief Computes element-wise horizontal wind speed magnitude from
+         *        zonal (@p u) and meridional (@p v) wind component containers.
+         * @tparam Container Iterable container type.
+         * @param u Zonal (eastward) wind components with units.
+         * @param v Meridional (northward) wind components with units (must
+         *        match the shape/size of @p u).
+         * @param units_out Desired output speed units (defaults to the units
+         *        of @p u when null).
+         * @return Container of wind speed magnitudes with the requested output units.
+         * @throws std::invalid_argument If @p u and @p v shapes or sizes do not match.
+         */
         template<typename Container,
                  std::enable_if_t<NCPA::types::is_iterable_v<Container>, int>
                  = 0>
@@ -477,6 +575,16 @@ namespace NCPA {
         }
 
         // --- U & V Winds -> Wind Direction
+        /**
+         * @brief Computes geographic wind direction (azimuth blowing toward,
+         *        clockwise from north) from scalar zonal (@p u) and meridional
+         *        (@p v) wind components.
+         * @param u Zonal (eastward) wind component with units.
+         * @param v Meridional (northward) wind component with units.
+         * @param units_out Desired output angle units (defaults to `"deg"`;
+         *        if null, returns `"deg"`).
+         * @return Wind direction azimuth with the requested output units.
+         */
         inline NCPA::units::WithUnits<double> uv2wd(
             const NCPA::units::WithUnits<double>& u,
             const NCPA::units::WithUnits<double>& v,
@@ -488,6 +596,19 @@ namespace NCPA {
             return ( units_out == nullptr ? res : res.as( units_out ) );
         }
 
+        /**
+         * @brief Computes element-wise geographic wind direction (azimuth
+         *        blowing toward, clockwise from north) from zonal (@p u) and
+         *        meridional (@p v) wind containers.
+         * @tparam Container Iterable container type.
+         * @param u Zonal (eastward) wind components with units.
+         * @param v Meridional (northward) wind components with units (must
+         *        match the shape/size of @p u).
+         * @param units_out Desired output angle units (defaults to `"deg"`;
+         *        if null, returns `"deg"`).
+         * @return Container of wind direction azimuths with the requested output units.
+         * @throws std::invalid_argument If @p u and @p v shapes or sizes do not match.
+         */
         template<typename Container,
                  std::enable_if_t<NCPA::types::is_iterable_v<Container>, int>
                  = 0>
@@ -511,6 +632,16 @@ namespace NCPA {
         }
 
         // --- Wind Speed & Direction -> Component along Azimuth (deg)
+        /**
+         * @brief Projects a scalar wind speed and direction onto a specified
+         *        propagation azimuth.
+         * @param ws Wind speed magnitude with units.
+         * @param wd Wind direction azimuth with angular units.
+         * @param az Propagation azimuth in degrees (clockwise from north).
+         * @param units_out Desired output speed units (defaults to the units
+         *        of @p ws when null).
+         * @return Wind component along @p az with the requested output units.
+         */
         inline NCPA::units::WithUnits<double> w2wc(
             const NCPA::units::WithUnits<double>& ws,
             const NCPA::units::WithUnits<double>& wd, double az,
@@ -524,6 +655,19 @@ namespace NCPA {
             return NCPA::units::WithUnits<double>( val, uout );
         }
 
+        /**
+         * @brief Projects element-wise wind speed and direction containers
+         *        onto a specified propagation azimuth.
+         * @tparam Container Iterable container type.
+         * @param ws Wind speed magnitudes with units.
+         * @param wd Wind direction azimuths with angular units (must match
+         *        the shape/size of @p ws).
+         * @param az Propagation azimuth in degrees (clockwise from north).
+         * @param units_out Desired output speed units (defaults to the units
+         *        of @p ws when null).
+         * @return Container of projected wind components with the requested output units.
+         * @throws std::invalid_argument If @p ws and @p wd shapes or sizes do not match.
+         */
         template<typename Container,
                  std::enable_if_t<NCPA::types::is_iterable_v<Container>, int>
                  = 0>
@@ -549,6 +693,18 @@ namespace NCPA {
         }
 
         // --- Sutherland-Bass Atmospheric Attenuation
+        /**
+         * @brief Computes scalar atmospheric acoustic attenuation using the
+         *        Sutherland-Bass (2004) absorption model.
+         * @param zs Altitude with length units.
+         * @param ts Temperature with temperature units.
+         * @param ps Pressure with pressure units.
+         * @param ds Density with density units.
+         * @param freq Acoustic frequency in Hz.
+         * @param units_out Desired output attenuation units (defaults to
+         *        `"np/m"`; if null, returns `"np/m"`).
+         * @return Attenuation coefficient with the requested output units.
+         */
         inline NCPA::units::WithUnits<double> attenuation_sutherland_bass(
             const NCPA::units::WithUnits<double>& zs,
             const NCPA::units::WithUnits<double>& ts,
@@ -567,6 +723,20 @@ namespace NCPA {
             return ( units_out == nullptr ? alpha : alpha.as( units_out ) );
         }
 
+        /**
+         * @brief Computes element-wise atmospheric acoustic attenuation using
+         *        the Sutherland-Bass (2004) absorption model.
+         * @tparam Container Iterable container type.
+         * @param zs Altitudes with length units.
+         * @param ts Temperatures with temperature units (must match shape/size of @p zs).
+         * @param ps Pressures with pressure units (must match shape/size of @p zs).
+         * @param ds Densities with density units (must match shape/size of @p zs).
+         * @param freq Acoustic frequency in Hz.
+         * @param units_out Desired output attenuation units (defaults to
+         *        `"np/m"`; if null, returns `"np/m"`).
+         * @return Container of attenuation coefficients with the requested output units.
+         * @throws std::invalid_argument If input container shapes or sizes do not match.
+         */
         template<typename Container,
                  std::enable_if_t<NCPA::types::is_iterable_v<Container>, int>
                  = 0>

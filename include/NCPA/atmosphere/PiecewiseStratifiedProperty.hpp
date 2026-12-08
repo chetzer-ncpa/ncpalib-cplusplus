@@ -1,5 +1,8 @@
 /**
- * @file PiecewiseStratifiedProperty.hpp
+ * @file NCPA/atmosphere/PiecewiseStratifiedProperty.hpp
+ * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
+ * @date December 4, 2026
+ * @version 1.0.0
  * @brief 2-D piecewise-stratified atmospheric property (stepped along axis 0,
  *        continuously interpolated 1-D profiles along axis 1).
  *
@@ -15,6 +18,7 @@
  *
  * axis_units_t ranges( { 0.0, 350.0, 500.0 }, "km" );
  * PiecewiseStratifiedProperty prop( ranges, profiles_1d );
+ * double coords[ 2 ] = { 400.0, 10.0 };
  * double val = prop.eval_f( coords, 2 );
  * @endcode
  */
@@ -37,10 +41,35 @@
 namespace NCPA {
     namespace atmos {
 
+        /**
+         * @brief 2-D piecewise-stratified atmospheric property combining
+         *        discrete outer-axis profile selection with 1-D vertical
+         *        interpolation.
+         *
+         * Along axis 0 (outer coordinate, e.g. range), profiles are sorted in
+         * ascending order and partitioned at exact midpoints
+         * `(r[i] + r[i+1]) / 2`. Along axis 1 (inner coordinate, e.g. altitude),
+         * the selected 1-D `AtmosphericProperty` is evaluated continuously.
+         */
         class PiecewiseStratifiedProperty : public AtmosphericPropertyBase {
             public:
+                /// @brief Default constructor creating an empty property.
                 PiecewiseStratifiedProperty() = default;
 
+                /**
+                 * @brief Constructs a piecewise-stratified 2-D property from an
+                 *        outer axis and matching 1-D profiles.
+                 *
+                 * Automatically harmonizes all profile value and axis-1 units
+                 * to match `profiles[0]`, sorts profiles by ascending outer
+                 * coordinate, and computes midpoint change-points.
+                 *
+                 * @param outer_axis Outer coordinate axis (axis 0) with units.
+                 * @param profiles Vector of valid 1-D `AtmosphericProperty`
+                 *        instances, one per coordinate in @p outer_axis.
+                 * @throws std::invalid_argument If inputs are empty, sizes
+                 *         mismatch, or any profile is null or not 1-D.
+                 */
                 PiecewiseStratifiedProperty(
                     axis_units_t outer_axis,
                     std::vector<AtmosphericProperty> profiles ) :
@@ -79,19 +108,37 @@ namespace NCPA {
                     _sort_and_build_change_points();
                 }
 
+                /**
+                 * @brief Creates a deep polymorphic copy of this property.
+                 * @return Owning pointer to the cloned `PiecewiseStratifiedProperty`.
+                 */
                 std::unique_ptr<AtmosphericPropertyBase> clone()
                     const override {
                     return std::make_unique<PiecewiseStratifiedProperty>(
                         *this );
                 }
 
+                /**
+                 * @brief Returns the dimensionality (always `2`).
+                 * @return `2`.
+                 */
                 size_t dimensions() const override { return 2; }
 
+                /**
+                 * @brief Returns the physical units of the property values.
+                 * @return Pointer to the value `Unit`, or `nullptr` if unitless.
+                 * @throws std::logic_error If no profiles are set.
+                 */
                 units_ptr_t get_units() const override {
                     _check_non_empty();
                     return _profiles[ 0 ].get_units();
                 }
 
+                /**
+                 * @brief Converts property values across all stored 1-D
+                 *        profiles to @p new_units.
+                 * @param new_units Target value units.
+                 */
                 void convert_units(
                     const NCPA::units::Unit& new_units ) override {
                     for (auto& p : _profiles) {
@@ -99,6 +146,14 @@ namespace NCPA {
                     }
                 }
 
+                /**
+                 * @brief Returns the physical units of axis @p dim (`0` for
+                 *        outer range axis, `1` for inner vertical axis).
+                 * @param dim Zero-based axis index (`0` or `1`).
+                 * @return Pointer to the axis `Unit`, or `nullptr` if unitless.
+                 * @throws std::out_of_range If `dim >= 2`.
+                 * @throws std::logic_error If no profiles are set.
+                 */
                 units_ptr_t get_axis_units( size_t dim ) const override {
                     _validate_axis( dim );
                     _check_non_empty();
@@ -106,6 +161,15 @@ namespace NCPA {
                                         : _profiles[ 0 ].get_axis_units( 0 );
                 }
 
+                /**
+                 * @brief Converts axis @p dim in-place to @p new_units.
+                 *
+                 * Converting axis 0 also rebuilds the midpoint change-points.
+                 *
+                 * @param dim Zero-based axis index (`0` or `1`).
+                 * @param new_units Target axis units.
+                 * @throws std::out_of_range If `dim >= 2`.
+                 */
                 void convert_axis_units(
                     size_t dim, const NCPA::units::Unit& new_units ) override {
                     _validate_axis( dim );
@@ -119,6 +183,14 @@ namespace NCPA {
                     }
                 }
 
+                /**
+                 * @brief Returns the number of points along axis @p dim (`0`
+                 *        for profile count, `1` for first profile's length).
+                 * @param dim Zero-based axis index (`0` or `1`).
+                 * @return Number of samples along axis @p dim.
+                 * @throws std::out_of_range If `dim >= 2`.
+                 * @throws std::logic_error If no profiles are set.
+                 */
                 size_t size( size_t dim ) const override {
                     _validate_axis( dim );
                     _check_non_empty();
@@ -126,6 +198,14 @@ namespace NCPA {
                                         : _profiles[ 0 ].size( 0 );
                 }
 
+                /**
+                 * @brief Returns the `[min, max]` coordinate bounds of axis
+                 *        @p dim (encompassing all profiles for axis 1).
+                 * @param dim Zero-based axis index (`0` or `1`).
+                 * @return Pair of `{min, max}` axis limits.
+                 * @throws std::out_of_range If `dim >= 2`.
+                 * @throws std::logic_error If no profiles are set.
+                 */
                 std::pair<double, double> axis_limits(
                     size_t dim ) const override {
                     _validate_axis( dim );
@@ -143,6 +223,14 @@ namespace NCPA {
                     return lim;
                 }
 
+                /**
+                 * @brief Returns a copy of axis @p dim with units.
+                 * @param dim Zero-based axis index (`0` for outer axis, `1`
+                 *        for first profile's axis).
+                 * @return Coordinate axis with units.
+                 * @throws std::out_of_range If `dim >= 2`.
+                 * @throws std::logic_error If no profiles are set.
+                 */
                 axis_units_t axis( size_t dim ) const override {
                     _validate_axis( dim );
                     _check_non_empty();
@@ -150,6 +238,11 @@ namespace NCPA {
                                         : _profiles[ 0 ].axis( 0 );
                 }
 
+                /**
+                 * @brief Sets the 1-D interpolator algorithm for every stored
+                 *        vertical profile.
+                 * @param type 1-D interpolator type.
+                 */
                 void set_interpolator(
                     NCPA::interpolation::interpolator_type_t type ) override {
                     for (auto& p : _profiles) {
@@ -157,6 +250,11 @@ namespace NCPA {
                     }
                 }
 
+                /**
+                 * @brief Sets the extrapolation policy for every stored 1-D
+                 *        profile.
+                 * @param type Extrapolator policy.
+                 */
                 void set_extrapolator(
                     NCPA::interpolation::extrapolator_type type ) override {
                     for (auto& p : _profiles) {
@@ -164,6 +262,13 @@ namespace NCPA {
                     }
                 }
 
+                /**
+                 * @brief Sets the extrapolation policy along axis @p dim
+                 *        (effective for axis 1; no-op for stepped axis 0).
+                 * @param dim Zero-based axis index (`0` or `1`).
+                 * @param type Extrapolator policy.
+                 * @throws std::out_of_range If `dim >= 2`.
+                 */
                 void set_extrapolator(
                     size_t dim,
                     NCPA::interpolation::extrapolator_type type ) override {
@@ -175,6 +280,11 @@ namespace NCPA {
                     }
                 }
 
+                /**
+                 * @brief Enables or disables strict bounds checking on all
+                 *        stored 1-D profiles.
+                 * @param tf `true` to forbid extrapolation, `false` otherwise.
+                 */
                 void set_strict( bool tf ) override {
                     _strict = tf;
                     for (auto& p : _profiles) {
@@ -182,6 +292,14 @@ namespace NCPA {
                     }
                 }
 
+                /**
+                 * @brief Resamples all 1-D profiles along axis 1 onto
+                 *        @p new_axis.
+                 * @param dim Must be `1` (resampling discrete axis 0 is forbidden).
+                 * @param new_axis Target coordinate vector with optional units.
+                 * @throws std::out_of_range If `dim >= 2`.
+                 * @throws std::invalid_argument If `dim == 0`.
+                 */
                 void resample( size_t dim,
                                const axis_units_t& new_axis ) override {
                     _validate_axis( dim );
@@ -195,6 +313,14 @@ namespace NCPA {
                     }
                 }
 
+                /**
+                 * @brief Resamples all 1-D profiles along axis 1 onto a
+                 *        uniform step size @p new_step.
+                 * @param dim Must be `1` (resampling discrete axis 0 is forbidden).
+                 * @param new_step Positive uniform grid spacing.
+                 * @throws std::out_of_range If `dim >= 2`.
+                 * @throws std::invalid_argument If `dim == 0`.
+                 */
                 void resample( size_t dim, double new_step ) override {
                     _validate_axis( dim );
                     if (dim == 0) {
@@ -207,6 +333,14 @@ namespace NCPA {
                     }
                 }
 
+                /**
+                 * @brief Evaluates the property at `coords = {outer, inner}`.
+                 * @param coords Pointer to 2 coordinates `{axis0, axis1}`.
+                 * @param ncoords Must be `2`.
+                 * @return Evaluated value from the nearest 1-D profile.
+                 * @throws std::invalid_argument If `ncoords != 2`.
+                 * @throws std::logic_error If no profiles are set.
+                 */
                 double eval_f( const double *coords,
                                size_t ncoords ) const override {
                     _validate_coord_count( ncoords );
@@ -215,6 +349,18 @@ namespace NCPA {
                         coords[ 1 ] );
                 }
 
+                /**
+                 * @brief Evaluates the first partial derivative along axis
+                 *        @p wrt (`0.0` along stepped axis 0, profile derivative
+                 *        along axis 1).
+                 * @param coords Pointer to 2 coordinates `{axis0, axis1}`.
+                 * @param ncoords Must be `2`.
+                 * @param wrt Differentiation axis (`0` or `1`).
+                 * @return First partial derivative value.
+                 * @throws std::invalid_argument If `ncoords != 2`.
+                 * @throws std::out_of_range If `wrt >= 2`.
+                 * @throws std::logic_error If no profiles are set.
+                 */
                 double eval_df( const double *coords, size_t ncoords,
                                 size_t wrt ) const override {
                     _validate_coord_count( ncoords );
@@ -227,6 +373,18 @@ namespace NCPA {
                         coords[ 1 ], 0 );
                 }
 
+                /**
+                 * @brief Evaluates the second partial derivative (non-zero only
+                 *        when `wrt1 == 1 && wrt2 == 1`).
+                 * @param coords Pointer to 2 coordinates `{axis0, axis1}`.
+                 * @param ncoords Must be `2`.
+                 * @param wrt1 First differentiation axis (`0` or `1`).
+                 * @param wrt2 Second differentiation axis (`0` or `1`).
+                 * @return Second partial derivative value.
+                 * @throws std::invalid_argument If `ncoords != 2`.
+                 * @throws std::out_of_range If `wrt1 >= 2` or `wrt2 >= 2`.
+                 * @throws std::logic_error If no profiles are set.
+                 */
                 double eval_ddf( const double *coords, size_t ncoords,
                                  size_t wrt1, size_t wrt2 ) const override {
                     _validate_coord_count( ncoords );
@@ -240,6 +398,16 @@ namespace NCPA {
                     return 0.0;
                 }
 
+                /**
+                 * @brief Returns `true` if two coordinates fall within the same
+                 *        piecewise-stratified range segment (same 1-D profile).
+                 * @param coords1 Pointer to first coordinate vector.
+                 * @param coords2 Pointer to second coordinate vector.
+                 * @param ncoords Number of coordinates in each vector.
+                 * @return `true` if `coords1[0]` and `coords2[0]` select the
+                 *         same 1-D profile.
+                 * @throws std::logic_error If no profiles are set.
+                 */
                 bool same( const double *coords1, const double *coords2,
                            size_t ncoords ) const override {
                     _check_non_empty();
@@ -250,16 +418,35 @@ namespace NCPA {
                         == _profile_index( coords2[ 0 ] );
                 }
 
+                /**
+                 * @brief Returns the zero-based index of the 1-D profile active
+                 *        at @p outer_coord.
+                 * @param outer_coord Coordinate along axis 0 in current axis units.
+                 * @return Active profile index.
+                 * @throws std::logic_error If no profiles are set.
+                 */
                 size_t profile_index( double outer_coord ) const {
                     _check_non_empty();
                     return _profile_index( outer_coord );
                 }
 
+                /**
+                 * @brief Returns a const reference to the 1-D
+                 *        `AtmosphericProperty` active at @p outer_coord.
+                 * @param outer_coord Coordinate along axis 0 in current axis units.
+                 * @return Const reference to the selected 1-D profile.
+                 * @throws std::logic_error If no profiles are set.
+                 */
                 const AtmosphericProperty& extract( double outer_coord ) const {
                     _check_non_empty();
                     return _profiles[ _profile_index( outer_coord ) ];
                 }
 
+                /**
+                 * @brief Returns the sorted midpoint change-points separating
+                 *        adjacent profiles along axis 0.
+                 * @return Const reference to the vector of change-point coordinates.
+                 */
                 const std::vector<double>& change_points() const noexcept {
                     return _change_points;
                 }

@@ -1,5 +1,8 @@
 /**
- * @file Interpolator.hpp
+ * @file NCPA/interpolation/Interpolator.hpp
+ * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
+ * @date December 4, 2026
+ * @version 1.0.0
  * @brief Dimension-agnostic value-semantic interface for 1D, 2D, and 3D
  *        real and complex interpolation.
  *
@@ -81,6 +84,17 @@ namespace NCPA {
                     typename scalar_element_type<std::decay_t<Container>>::type>;
         }  // namespace details
 
+        /**
+         * @brief Value-semantic interpolator wrapper for real floating-point
+         *        scalar types.
+         *
+         * Owns a polymorphic `abstract_spline<FloatType>` engine and forwards
+         * grid population, initialization, extrapolation configuration, and
+         * evaluation requests while supporting deep copying and move semantics.
+         *
+         * @tparam FloatType Real floating-point scalar type (e.g. `float`,
+         *         `double`, `long double`).
+         */
         template<typename FloatType>
         class Interpolator<
             FloatType,
@@ -88,68 +102,140 @@ namespace NCPA {
                 friend class Interpolator<std::complex<FloatType>>;
 
             public:
+                /** @brief Value type returned by evaluation methods. */
                 using value_type = FloatType;
 
+                /** @brief Default-construct an empty (null-engine) interpolator. */
                 Interpolator() = default;
 
+                /**
+                 * @brief Construct an interpolator backed by the requested
+                 *        algorithm via `NewInterpolatorFactory`.
+                 * @param interptype Interpolator algorithm identifier.
+                 * @throws UnsupportedInterpolator if @p interptype is
+                 *         unrecognized or disabled.
+                 */
                 explicit Interpolator( interpolator_type_t interptype ) :
                     _spline {
                         NewInterpolatorFactory::build<FloatType>( interptype )
                     } {}
 
+                /**
+                 * @brief Construct by taking ownership of a spline engine
+                 *        pointer.
+                 * @param spline Owning pointer to a concrete spline engine.
+                 */
                 explicit Interpolator(
                     std::unique_ptr<abstract_spline<FloatType>> spline ) :
                     _spline { std::move( spline ) } {}
 
+                /**
+                 * @brief Construct by cloning the engine owned by a smart
+                 *        pointer.
+                 * @param spline Pointer to the engine to clone (may be null).
+                 */
                 explicit Interpolator(
                     const std::unique_ptr<abstract_spline<FloatType>>& spline )
                     :
                     _spline { spline ? spline->clone() : nullptr } {}
 
+                /**
+                 * @brief Construct by cloning a spline engine reference.
+                 * @param spline Spline engine to clone.
+                 */
                 explicit Interpolator(
                     const abstract_spline<FloatType>& spline ) :
                     _spline { spline.clone() } {}
 
+                /**
+                 * @brief Deep-copy constructor.
+                 * @param other Interpolator to copy.
+                 */
                 Interpolator( const Interpolator<FloatType>& other ) :
                     _spline { other._spline ? other._spline->clone()
                                             : nullptr } {}
 
+                /**
+                 * @brief Move constructor.
+                 * @param other Interpolator to move from.
+                 */
                 Interpolator( Interpolator&& other ) noexcept = default;
 
+                /**
+                 * @brief Copy-and-swap assignment operator.
+                 * @param other Interpolator to assign from.
+                 * @return Reference to `*this`.
+                 */
                 Interpolator<FloatType>& operator=(
                     Interpolator<FloatType> other ) {
                     swap( *this, other );
                     return *this;
                 }
 
+                /**
+                 * @brief Swap two real `Interpolator` instances.
+                 * @param a First interpolator.
+                 * @param b Second interpolator.
+                 */
                 friend void swap( Interpolator<FloatType>& a,
                                   Interpolator<FloatType>& b ) noexcept {
                     using std::swap;
                     swap( a._spline, b._spline );
                 }
 
+                /**
+                 * @brief Check whether an underlying spline engine is present.
+                 * @return `true` if the internal engine is non-null, `false`
+                 *         otherwise.
+                 */
                 explicit operator bool() const noexcept {
                     return static_cast<bool>( _spline );
                 }
 
+                /** @brief Clear all data stored in the underlying engine. */
                 void clear() {
                     if (_spline) {
                         _spline->clear();
                     }
                 }
 
+                /**
+                 * @brief Return the spatial dimensionality of the engine.
+                 * @return Dimensionality (1, 2, or 3), or `0` if empty.
+                 */
                 size_t dimensions() const {
                     return _spline ? _spline->dimensions() : 0;
                 }
 
+                /**
+                 * @brief Return the total number of grid points stored.
+                 * @return Grid point count, or `0` if empty or uninitialized.
+                 */
                 size_t size() const { return _spline ? _spline->size() : 0; }
 
+                /**
+                 * @brief Evaluate the interpolated function value.
+                 * @tparam Coords Argument types forwarded to
+                 *         `abstract_spline::eval_f()`.
+                 * @param coords Coordinate arguments (variadic scalars,
+                 *        `std::vector`, or pointer + count).
+                 * @return Interpolated function value.
+                 * @throws InterpolatorNotReady if the engine is null.
+                 */
                 template<typename... Coords>
                 FloatType eval_f( Coords&&... coords ) {
                     _check_spline();
                     return _spline->eval_f( std::forward<Coords>( coords )... );
                 }
 
+                /**
+                 * @brief Evaluate a first partial derivative.
+                 * @tparam Coords Argument types forwarded to
+                 *         `abstract_spline::eval_df()`.
+                 * @param coords Coordinates and differentiation axis index.
+                 * @return First partial derivative.
+                 * @throws InterpolatorNotReady if the engine is null.
+                 */
                 template<typename... Coords>
                 FloatType eval_df( Coords&&... coords ) {
                     _check_spline();
@@ -157,6 +243,14 @@ namespace NCPA {
                         std::forward<Coords>( coords )... );
                 }
 
+                /**
+                 * @brief Evaluate a second partial derivative.
+                 * @tparam Coords Argument types forwarded to
+                 *         `abstract_spline::eval_ddf()`.
+                 * @param coords Coordinates and differentiation axis indices.
+                 * @return Second partial derivative.
+                 * @throws InterpolatorNotReady if the engine is null.
+                 */
                 template<typename... Coords>
                 FloatType eval_ddf( Coords&&... coords ) {
                     _check_spline();
@@ -164,6 +258,14 @@ namespace NCPA {
                         std::forward<Coords>( coords )... );
                 }
 
+                /**
+                 * @brief Evaluate a third partial derivative.
+                 * @tparam Coords Argument types forwarded to
+                 *         `abstract_spline::eval_dddf()`.
+                 * @param coords Coordinates and differentiation axis indices.
+                 * @return Third partial derivative.
+                 * @throws InterpolatorNotReady if the engine is null.
+                 */
                 template<typename... Coords>
                 FloatType eval_dddf( Coords&&... coords ) {
                     _check_spline();
@@ -171,12 +273,31 @@ namespace NCPA {
                         std::forward<Coords>( coords )... );
                 }
 
+                /**
+                 * @brief Populate a 1-D interpolator from axis and value
+                 *        containers.
+                 * @tparam Container1 1-D container type for @p x.
+                 * @tparam Container2 1-D container type for @p f.
+                 * @param x Independent axis coordinates.
+                 * @param f Dependent function values.
+                 * @throws InterpolatorNotReady if the engine is null.
+                 */
                 template<typename Container1, typename Container2>
                 void fill( const Container1& x, const Container2& f ) {
                     _check_spline();
                     _spline->fill( x, f );
                 }
 
+                /**
+                 * @brief Populate a 2-D interpolator from axis containers and
+                 *        a 2-D grid.
+                 * @tparam Container1 1-D container type for axes.
+                 * @tparam Container2 2-D grid container type for @p f.
+                 * @param x1 Coordinates along axis 0.
+                 * @param x2 Coordinates along axis 1.
+                 * @param f 2-D grid of dependent values.
+                 * @throws InterpolatorNotReady if the engine is null.
+                 */
                 template<typename Container1, typename Container2>
                 void fill( const Container1& x1, const Container1& x2,
                            const Container2& f ) {
@@ -184,6 +305,17 @@ namespace NCPA {
                     _spline->fill( x1, x2, f );
                 }
 
+                /**
+                 * @brief Populate a 3-D interpolator from axis containers and
+                 *        a 3-D grid.
+                 * @tparam Container1 1-D container type for axes.
+                 * @tparam Container2 3-D grid container type for @p f.
+                 * @param x1 Coordinates along axis 0.
+                 * @param x2 Coordinates along axis 1.
+                 * @param x3 Coordinates along axis 2.
+                 * @param f 3-D grid of dependent values.
+                 * @throws InterpolatorNotReady if the engine is null.
+                 */
                 template<typename Container1, typename Container2>
                 void fill( const Container1& x1, const Container1& x2,
                            const Container1& x3, const Container2& f ) {
@@ -191,11 +323,23 @@ namespace NCPA {
                     _spline->fill( x1, x2, x3, f );
                 }
 
+                /**
+                 * @brief Initialize grid dimensions from a vector of sizes.
+                 * @param dims Number of grid points along each axis.
+                 * @throws InterpolatorNotReady if the engine is null.
+                 */
                 void init( std::vector<size_t> dims ) {
                     _check_spline();
                     _spline->init( std::move( dims ) );
                 }
 
+                /**
+                 * @brief Initialize grid dimensions from variadic integral
+                 *        sizes.
+                 * @tparam Dims Integral dimension size types.
+                 * @param dims Number of grid points along each axis.
+                 * @throws InterpolatorNotReady if the engine is null.
+                 */
                 template<typename... Dims,
                          std::enable_if_t<
                              ( sizeof...( Dims ) > 0 )
@@ -206,37 +350,76 @@ namespace NCPA {
                         static_cast<size_t>( dims )... } );
                 }
 
+                /**
+                 * @brief Return the underlying interpolator algorithm type.
+                 * @return Enumerated `interpolator_type_t`.
+                 * @throws InterpolatorNotReady if the engine is null.
+                 */
                 interpolator_type_t interptype() const {
                     _check_spline();
                     return _spline->interptype();
                 }
 
+                /**
+                 * @brief Return the `[min, max]` coordinate bounds of an axis.
+                 * @param axis Zero-based axis index.
+                 * @return Pair `{min_coord, max_coord}`.
+                 * @throws InterpolatorNotReady if the engine is null.
+                 */
                 std::pair<FloatType, FloatType> axis_limits(
                     size_t axis ) const {
                     _check_spline();
                     return _spline->axis_limits( axis );
                 }
 
+                /**
+                 * @brief Return coordinate `[min, max]` bounds for all axes.
+                 * @return Vector of `{min, max}` pairs.
+                 * @throws InterpolatorNotReady if the engine is null.
+                 */
                 std::vector<std::pair<FloatType, FloatType>> limits() const {
                     _check_spline();
                     return _spline->limits();
                 }
 
+                /**
+                 * @brief Finalize the underlying engine and precompute spline
+                 *        coefficients.
+                 * @throws InterpolatorNotReady if the engine is null or data
+                 *         have not been populated.
+                 */
                 void ready() {
                     _check_spline();
                     _spline->ready();
                 }
 
+                /**
+                 * @brief Set the extrapolation policy uniformly for all axes.
+                 * @param extype Extrapolation policy.
+                 * @throws InterpolatorNotReady if the engine is null.
+                 */
                 void set_extrapolator( extrapolator_type extype ) {
                     _check_spline();
                     _spline->set_extrapolator( extype );
                 }
 
+                /**
+                 * @brief Set the extrapolation policy for a specific axis.
+                 * @param axis Zero-based axis index.
+                 * @param extype Extrapolation policy.
+                 * @throws InterpolatorNotReady if the engine is null.
+                 */
                 void set_extrapolator( size_t axis, extrapolator_type extype ) {
                     _check_spline();
                     _spline->set_extrapolator( axis, extype );
                 }
 
+                /**
+                 * @brief Query the extrapolation policy for an axis.
+                 * @param axis Zero-based axis index (defaults to `0`).
+                 * @return Configured `extrapolator_type` for @p axis.
+                 * @throws InterpolatorNotReady if the engine is null.
+                 */
                 extrapolator_type extrapolator( size_t axis = 0 ) {
                     _check_spline();
                     return _spline->extrapolator( axis );
@@ -253,6 +436,18 @@ namespace NCPA {
                 }
         };
 
+        /**
+         * @brief Value-semantic interpolator specialization for
+         *        `std::complex` scalar types.
+         *
+         * Pairs two independent real `abstract_spline<FloatType>` engines
+         * (for real and imaginary components) and exposes the same unified
+         * `fill()`, `ready()`, and `eval_*()` interface, supporting both
+         * complex-valued containers and separate real/imaginary container
+         * pairs.
+         *
+         * @tparam ComplexType Complex scalar type (`std::complex<FloatType>`).
+         */
         template<typename ComplexType>
         class Interpolator<
             ComplexType,
@@ -260,10 +455,19 @@ namespace NCPA {
                 using FloatType = typename ComplexType::value_type;
 
             public:
+                /** @brief Complex value type returned by evaluation methods. */
                 using value_type = ComplexType;
 
+                /** @brief Default-construct an empty complex interpolator. */
                 Interpolator() = default;
 
+                /**
+                 * @brief Construct a complex interpolator by creating real and
+                 *        imaginary engines of the requested type.
+                 * @param interptype Interpolator algorithm identifier.
+                 * @throws UnsupportedInterpolator if @p interptype is
+                 *         unrecognized or disabled.
+                 */
                 explicit Interpolator( interpolator_type_t interptype ) :
                     _rspline {
                         NewInterpolatorFactory::build<FloatType>( interptype )
@@ -272,12 +476,24 @@ namespace NCPA {
                         NewInterpolatorFactory::build<FloatType>( interptype )
                     } {}
 
+                /**
+                 * @brief Construct by taking ownership of separate real and
+                 *        imaginary spline engines.
+                 * @param rspline Owning pointer to the real-part engine.
+                 * @param ispline Owning pointer to the imaginary-part engine.
+                 */
                 Interpolator(
                     std::unique_ptr<abstract_spline<FloatType>> rspline,
                     std::unique_ptr<abstract_spline<FloatType>> ispline ) :
                     _rspline { std::move( rspline ) },
                     _ispline { std::move( ispline ) } {}
 
+                /**
+                 * @brief Construct by cloning separate real and imaginary
+                 *        spline engine pointers.
+                 * @param rspline Real-part engine pointer to clone (may be null).
+                 * @param ispline Imaginary-part engine pointer to clone (may be null).
+                 */
                 Interpolator(
                     const std::unique_ptr<abstract_spline<FloatType>>& rspline,
                     const std::unique_ptr<abstract_spline<FloatType>>& ispline )
@@ -285,17 +501,32 @@ namespace NCPA {
                     _rspline { rspline ? rspline->clone() : nullptr },
                     _ispline { ispline ? ispline->clone() : nullptr } {}
 
+                /**
+                 * @brief Deep-copy constructor.
+                 * @param other Complex interpolator to copy.
+                 */
                 Interpolator( const Interpolator<ComplexType>& other ) :
                     _rspline { other._rspline ? other._rspline->clone()
                                               : nullptr },
                     _ispline { other._ispline ? other._ispline->clone()
                                               : nullptr } {}
 
+                /**
+                 * @brief Construct a complex interpolator with zero imaginary
+                 *        part from a real `Interpolator<FloatType>`.
+                 * @param other Real interpolator to clone as the real part.
+                 */
                 explicit Interpolator( const Interpolator<FloatType>& other ) :
                     _rspline { other._spline ? other._spline->clone()
                                              : nullptr },
                     _ispline { nullptr } {}
 
+                /**
+                 * @brief Construct from two real `Interpolator<FloatType>`
+                 *        instances representing real and imaginary parts.
+                 * @param other_r Interpolator for the real part.
+                 * @param other_i Interpolator for the imaginary part.
+                 */
                 Interpolator( const Interpolator<FloatType>& other_r,
                               const Interpolator<FloatType>& other_i ) :
                     _rspline { other_r._spline ? other_r._spline->clone()
@@ -303,14 +534,28 @@ namespace NCPA {
                     _ispline { other_i._spline ? other_i._spline->clone()
                                                : nullptr } {}
 
+                /**
+                 * @brief Move constructor.
+                 * @param other Complex interpolator to move from.
+                 */
                 Interpolator( Interpolator&& other ) noexcept = default;
 
+                /**
+                 * @brief Copy-and-swap assignment operator.
+                 * @param other Complex interpolator to assign from.
+                 * @return Reference to `*this`.
+                 */
                 Interpolator<ComplexType>& operator=(
                     Interpolator<ComplexType> other ) {
                     swap( *this, other );
                     return *this;
                 }
 
+                /**
+                 * @brief Swap two complex `Interpolator` instances.
+                 * @param a First interpolator.
+                 * @param b Second interpolator.
+                 */
                 friend void swap( Interpolator<ComplexType>& a,
                                   Interpolator<ComplexType>& b ) noexcept {
                     using std::swap;
@@ -318,10 +563,16 @@ namespace NCPA {
                     swap( a._ispline, b._ispline );
                 }
 
+                /**
+                 * @brief Check whether the real-part spline engine is non-null.
+                 * @return `true` if the real engine is present, `false`
+                 *         otherwise.
+                 */
                 explicit operator bool() const noexcept {
                     return static_cast<bool>( _rspline );
                 }
 
+                /** @brief Clear both real and imaginary engines. */
                 void clear() {
                     if (_rspline) {
                         _rspline->clear();
@@ -331,13 +582,32 @@ namespace NCPA {
                     }
                 }
 
+                /**
+                 * @brief Return the spatial dimensionality of the engine.
+                 * @return Dimensionality (1, 2, or 3), or `0` if empty.
+                 */
                 size_t dimensions() const {
                     return _rspline ? _rspline->dimensions() : 0;
                 }
 
+                /**
+                 * @brief Return the total number of grid points stored.
+                 * @return Grid point count, or `0` if empty or uninitialized.
+                 */
                 size_t size() const { return _rspline ? _rspline->size() : 0; }
 
                 // 1D fill: real + imag containers
+
+                /**
+                 * @brief Populate a 1-D complex interpolator from separate
+                 *        real and imaginary value containers.
+                 * @tparam Container1 1-D coordinate container type.
+                 * @tparam Container2 1-D real scalar container type.
+                 * @param x Independent axis coordinates.
+                 * @param fr Real parts of dependent values.
+                 * @param fi Imaginary parts of dependent values.
+                 * @throws InterpolatorNotReady if either engine is null.
+                 */
                 template<
                     typename Container1, typename Container2,
                     std::enable_if_t<
@@ -351,6 +621,16 @@ namespace NCPA {
                 }
 
                 // 1D fill: complex container
+
+                /**
+                 * @brief Populate a 1-D complex interpolator from a container
+                 *        of complex values.
+                 * @tparam Container1 1-D coordinate container type.
+                 * @tparam Container2 1-D complex value container type.
+                 * @param x Independent axis coordinates.
+                 * @param f Complex dependent function values.
+                 * @throws InterpolatorNotReady if either engine is null.
+                 */
                 template<
                     typename Container1, typename Container2,
                     std::enable_if_t<
@@ -372,6 +652,18 @@ namespace NCPA {
                 }
 
                 // 2D fill: real + imag containers
+
+                /**
+                 * @brief Populate a 2-D complex interpolator from separate
+                 *        real and imaginary 2-D value grids.
+                 * @tparam Container1 1-D axis container type.
+                 * @tparam Container2 2-D real grid container type.
+                 * @param x1 Coordinates along axis 0.
+                 * @param x2 Coordinates along axis 1.
+                 * @param fr 2-D grid of real parts.
+                 * @param fi 2-D grid of imaginary parts.
+                 * @throws InterpolatorNotReady if either engine is null.
+                 */
                 template<
                     typename Container1, typename Container2,
                     std::enable_if_t<
@@ -386,6 +678,18 @@ namespace NCPA {
 
                 // 2D fill: complex container (SmartArray<2>, SmartVector, or
                 // nested std::vector)
+
+                /**
+                 * @brief Populate a 2-D complex interpolator from a 2-D grid
+                 *        of complex values.
+                 * @tparam Container1 1-D axis container type.
+                 * @tparam Container2 2-D complex grid container type
+                 *         (`SmartArray<2>`, nested `std::vector`, etc.).
+                 * @param x1 Coordinates along axis 0.
+                 * @param x2 Coordinates along axis 1.
+                 * @param f 2-D grid of complex function values.
+                 * @throws InterpolatorNotReady if either engine is null.
+                 */
                 template<
                     typename Container1, typename Container2,
                     std::enable_if_t<
@@ -421,6 +725,19 @@ namespace NCPA {
                 }
 
                 // 3D fill: real + imag containers
+
+                /**
+                 * @brief Populate a 3-D complex interpolator from separate
+                 *        real and imaginary 3-D value grids.
+                 * @tparam Container1 1-D axis container type.
+                 * @tparam Container2 3-D real grid container type.
+                 * @param x1 Coordinates along axis 0.
+                 * @param x2 Coordinates along axis 1.
+                 * @param x3 Coordinates along axis 2.
+                 * @param fr 3-D grid of real parts.
+                 * @param fi 3-D grid of imaginary parts.
+                 * @throws InterpolatorNotReady if either engine is null.
+                 */
                 template<
                     typename Container1, typename Container2,
                     std::enable_if_t<
@@ -436,6 +753,19 @@ namespace NCPA {
 
                 // 3D fill: complex container (SmartArray<3>, SmartVector, or
                 // nested std::vector)
+
+                /**
+                 * @brief Populate a 3-D complex interpolator from a 3-D grid
+                 *        of complex values.
+                 * @tparam Container1 1-D axis container type.
+                 * @tparam Container2 3-D complex grid container type
+                 *         (`SmartArray<3>`, nested `std::vector`, etc.).
+                 * @param x1 Coordinates along axis 0.
+                 * @param x2 Coordinates along axis 1.
+                 * @param x3 Coordinates along axis 2.
+                 * @param f 3-D grid of complex function values.
+                 * @throws InterpolatorNotReady if either engine is null.
+                 */
                 template<
                     typename Container1, typename Container2,
                     std::enable_if_t<
@@ -474,6 +804,12 @@ namespace NCPA {
                     _ispline->fill( x1, x2, x3, igrid );
                 }
 
+                /**
+                 * @brief Initialize grid dimensions for both real and
+                 *        imaginary engines.
+                 * @param dims Number of grid points along each axis.
+                 * @throws InterpolatorNotReady if the real engine is null.
+                 */
                 void init( std::vector<size_t> dims ) {
                     _check_rspline();
                     _rspline->init( dims );
@@ -482,6 +818,13 @@ namespace NCPA {
                     }
                 }
 
+                /**
+                 * @brief Initialize grid dimensions using variadic integral
+                 *        sizes.
+                 * @tparam Dims Integral dimension size types.
+                 * @param dims Number of grid points along each axis.
+                 * @throws InterpolatorNotReady if the real engine is null.
+                 */
                 template<typename... Dims,
                          std::enable_if_t<
                              ( sizeof...( Dims ) > 0 )
@@ -492,22 +835,43 @@ namespace NCPA {
                         static_cast<size_t>( dims )... } );
                 }
 
+                /**
+                 * @brief Return the underlying interpolator algorithm type.
+                 * @return Enumerated `interpolator_type_t`.
+                 * @throws InterpolatorNotReady if the real engine is null.
+                 */
                 interpolator_type_t interptype() const {
                     _check_rspline();
                     return _rspline->interptype();
                 }
 
+                /**
+                 * @brief Return the `[min, max]` coordinate bounds of an axis.
+                 * @param axis Zero-based axis index.
+                 * @return Pair `{min_coord, max_coord}`.
+                 * @throws InterpolatorNotReady if the real engine is null.
+                 */
                 std::pair<FloatType, FloatType> axis_limits(
                     size_t axis ) const {
                     _check_rspline();
                     return _rspline->axis_limits( axis );
                 }
 
+                /**
+                 * @brief Return coordinate `[min, max]` bounds for all axes.
+                 * @return Vector of `{min, max}` pairs.
+                 * @throws InterpolatorNotReady if the real engine is null.
+                 */
                 std::vector<std::pair<FloatType, FloatType>> limits() const {
                     _check_rspline();
                     return _rspline->limits();
                 }
 
+                /**
+                 * @brief Finalize both real and imaginary spline engines.
+                 * @throws InterpolatorNotReady if the real engine is null or
+                 *         grid data are missing.
+                 */
                 void ready() {
                     _check_rspline();
                     _rspline->ready();
@@ -516,6 +880,12 @@ namespace NCPA {
                     }
                 }
 
+                /**
+                 * @brief Set the extrapolation policy uniformly across all
+                 *        axes for both engines.
+                 * @param extype Extrapolation policy.
+                 * @throws InterpolatorNotReady if the real engine is null.
+                 */
                 void set_extrapolator( extrapolator_type extype ) {
                     _check_rspline();
                     _rspline->set_extrapolator( extype );
@@ -524,6 +894,13 @@ namespace NCPA {
                     }
                 }
 
+                /**
+                 * @brief Set the extrapolation policy for a single axis on
+                 *        both engines.
+                 * @param axis Zero-based axis index.
+                 * @param extype Extrapolation policy.
+                 * @throws InterpolatorNotReady if the real engine is null.
+                 */
                 void set_extrapolator( size_t axis, extrapolator_type extype ) {
                     _check_rspline();
                     _rspline->set_extrapolator( axis, extype );
@@ -532,11 +909,26 @@ namespace NCPA {
                     }
                 }
 
+                /**
+                 * @brief Query the extrapolation policy for an axis.
+                 * @param axis Zero-based axis index (defaults to `0`).
+                 * @return Configured `extrapolator_type` for @p axis.
+                 * @throws InterpolatorNotReady if the real engine is null.
+                 */
                 extrapolator_type extrapolator( size_t axis = 0 ) {
                     _check_rspline();
                     return _rspline->extrapolator( axis );
                 }
 
+                /**
+                 * @brief Evaluate the interpolated complex function value.
+                 * @tparam Coords Argument types forwarded to
+                 *         `abstract_spline::eval_f()`.
+                 * @param coords Coordinate arguments.
+                 * @return Complex interpolated value (with imaginary part `0`
+                 *         if the imaginary engine is null).
+                 * @throws InterpolatorNotReady if the real engine is null.
+                 */
                 template<typename... Coords>
                 ComplexType eval_f( Coords&&... coords ) {
                     _check_rspline();
@@ -547,6 +939,14 @@ namespace NCPA {
                     };
                 }
 
+                /**
+                 * @brief Evaluate a complex first partial derivative.
+                 * @tparam Coords Argument types forwarded to
+                 *         `abstract_spline::eval_df()`.
+                 * @param coords Coordinates and differentiation axis index.
+                 * @return Complex first partial derivative.
+                 * @throws InterpolatorNotReady if the real engine is null.
+                 */
                 template<typename... Coords>
                 ComplexType eval_df( Coords&&... coords ) {
                     _check_rspline();
@@ -557,6 +957,14 @@ namespace NCPA {
                     };
                 }
 
+                /**
+                 * @brief Evaluate a complex second partial derivative.
+                 * @tparam Coords Argument types forwarded to
+                 *         `abstract_spline::eval_ddf()`.
+                 * @param coords Coordinates and differentiation axis indices.
+                 * @return Complex second partial derivative.
+                 * @throws InterpolatorNotReady if the real engine is null.
+                 */
                 template<typename... Coords>
                 ComplexType eval_ddf( Coords&&... coords ) {
                     _check_rspline();
@@ -567,6 +975,14 @@ namespace NCPA {
                     };
                 }
 
+                /**
+                 * @brief Evaluate a complex third partial derivative.
+                 * @tparam Coords Argument types forwarded to
+                 *         `abstract_spline::eval_dddf()`.
+                 * @param coords Coordinates and differentiation axis indices.
+                 * @return Complex third partial derivative.
+                 * @throws InterpolatorNotReady if the real engine is null.
+                 */
                 template<typename... Coords>
                 ComplexType eval_dddf( Coords&&... coords ) {
                     _check_rspline();

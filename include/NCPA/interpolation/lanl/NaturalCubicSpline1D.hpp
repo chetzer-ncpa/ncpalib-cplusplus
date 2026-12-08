@@ -40,8 +40,31 @@ claus@olemiss.edu
 */
 
 /**
- * @file NaturalCubicSpline1D.hpp
+ * @file NCPA/interpolation/lanl/NaturalCubicSpline1D.hpp
+ * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
+ * @date December 4, 2026
+ * @version 1.0.0
  * @brief 1-D natural cubic spline engine (LANL InfraGA algorithm).
+ *
+ * Defines `NCPA::interpolation::LANL::NaturalCubicSpline1D<FloatType>`,
+ * solving a tridiagonal system for natural cubic spline nodal slopes (zero
+ * second derivative at endpoints) and supporting function evaluation as well
+ * as first, second, and third derivatives.
+ *
+ * @code{.cpp}
+ * #include "NCPA/interpolation.hpp"
+ * #include <vector>
+ *
+ * #if NCPA_ENABLE_LANL
+ * using namespace NCPA::interpolation;
+ * Interpolator<double> interp( interpolator_type_t::LANL_CUBIC );
+ * interp.fill( std::vector<double>{ 0.0, 1.0, 2.0, 3.0 },
+ *              std::vector<double>{ 0.0, 1.0, 4.0, 9.0 } );
+ * interp.ready();
+ * double val   = interp.eval_f( 1.5 );
+ * double d2val = interp.eval_ddf( 1.5 );
+ * #endif
+ * @endcode
  */
 #pragma once
 
@@ -66,6 +89,17 @@ claus@olemiss.edu
 namespace NCPA {
     namespace interpolation {
         namespace LANL {
+            /**
+             * @brief 1-D natural cubic spline interpolation engine adapted
+             *        from LANL InfraGA.
+             *
+             * Solves a tridiagonal linear system in `ready()` for nodal first
+             * derivatives with natural boundary conditions
+             * (\f$f''(x_0) = f''(x_{n-1}) = 0\f$), supporting function
+             * evaluation and analytical derivatives through third order.
+             *
+             * @tparam FloatType Floating-point scalar type.
+             */
             template<typename FloatType>
             class NaturalCubicSpline1D
                 : public NCPA::Cloneable<NaturalCubicSpline1D<FloatType>,
@@ -77,16 +111,31 @@ namespace NCPA {
                 public:
                     using parent_t::init;
 
+                    /** @brief Default constructor. */
                     NaturalCubicSpline1D()          = default;
+                    /** @brief Default virtual destructor. */
                     ~NaturalCubicSpline1D() override = default;
+                    /**
+                     * @brief Copy constructor.
+                     * @param other Spline to copy.
+                     */
                     NaturalCubicSpline1D(
                         const NaturalCubicSpline1D<FloatType>& other )
                         = default;
 
+                    /**
+                     * @brief Move constructor.
+                     * @param source Spline to move from.
+                     */
                     NaturalCubicSpline1D(
                         NaturalCubicSpline1D<FloatType>&& source ) noexcept
                         = default;
 
+                    /**
+                     * @brief Swap two `NaturalCubicSpline1D` instances.
+                     * @param a First spline.
+                     * @param b Second spline.
+                     */
                     friend void swap(
                         NaturalCubicSpline1D<FloatType>& a,
                         NaturalCubicSpline1D<FloatType>& b ) noexcept {
@@ -95,12 +144,23 @@ namespace NCPA {
                               static_cast<LANLSpline1D<FloatType>&>( b ) );
                     }
 
+                    /**
+                     * @brief Copy-and-swap assignment operator.
+                     * @param other Spline to assign from.
+                     * @return Reference to `*this`.
+                     */
                     NaturalCubicSpline1D<FloatType>& operator=(
                         NaturalCubicSpline1D<FloatType> other ) {
                         swap( *this, other );
                         return *this;
                     }
 
+                    /**
+                     * @brief Solve the tridiagonal system to compute nodal
+                     *        cubic spline slopes.
+                     * @throws InterpolatorNotReady if fewer than 2 grid points
+                     *         have been populated.
+                     */
                     void ready() override {
                         const size_t n = this->_get_length();
                         if (n < 2) {
@@ -159,6 +219,10 @@ namespace NCPA {
                         this->_ready = true;
                     }
 
+                    /**
+                     * @brief Return `interpolator_type_t::LANL_CUBIC`.
+                     * @return `interpolator_type_t::LANL_CUBIC`.
+                     */
                     interpolator_type_t interptype() const override {
                         return interpolator_type_t::LANL_CUBIC;
                     }

@@ -40,8 +40,28 @@ claus@olemiss.edu
 */
 
 /**
- * @file NaturalSpline2D.hpp
+ * @file NCPA/interpolation/lanl/NaturalSpline2D.hpp
+ * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
+ * @date December 4, 2026
+ * @version 1.0.0
  * @brief 2-D natural cubic spline engine (LANL InfraGA algorithm).
+ *
+ * Defines `NCPA::interpolation::LANL::NaturalSpline2D<FloatType>`, performing
+ * tensor-product natural cubic spline interpolation across rectilinear 2-D
+ * grids with support for partial derivatives through third order.
+ *
+ * @code{.cpp}
+ * #include "NCPA/interpolation.hpp"
+ *
+ * #if NCPA_ENABLE_LANL
+ * using namespace NCPA::interpolation;
+ * Interpolator<double> interp( interpolator_type_t::LANL_NATURAL_2D );
+ * interp.fill( x_axis, y_axis, f_grid_2d );
+ * interp.ready();
+ * double val  = interp.eval_f( 1.2, 2.3 );
+ * double dfdx = interp.eval_df( 1.2, 2.3, 0 );
+ * #endif
+ * @endcode
  */
 #pragma once
 
@@ -68,6 +88,17 @@ namespace NCPA {
     namespace interpolation {
         namespace LANL {
 
+            /**
+             * @brief 2-D natural cubic spline interpolation engine adapted
+             *        from LANL InfraGA.
+             *
+             * Precomputes natural cubic spline slopes along axis 1 (`y`) in
+             * `ready()` and constructs a 1-D natural cubic spline along axis 0
+             * (`x`) during evaluation, supporting partial derivatives through
+             * third order.
+             *
+             * @tparam FloatType Floating-point scalar type.
+             */
             template<typename FloatType>
             class NaturalSpline2D
                 : public NCPA::Cloneable<NaturalSpline2D<FloatType>,
@@ -80,17 +111,32 @@ namespace NCPA {
                 public:
                     using clone_t::init;
 
+                    /** @brief Default constructor. */
                     NaturalSpline2D() = default;
 
+                    /** @brief Default virtual destructor. */
                     ~NaturalSpline2D() override = default;
 
+                    /**
+                     * @brief Copy constructor.
+                     * @param other Spline to copy.
+                     */
                     NaturalSpline2D( const NaturalSpline2D<FloatType>& other )
                         = default;
 
+                    /**
+                     * @brief Move constructor.
+                     * @param source Spline to move from.
+                     */
                     NaturalSpline2D(
                         NaturalSpline2D<FloatType>&& source ) noexcept
                         = default;
 
+                    /**
+                     * @brief Swap two `NaturalSpline2D` instances.
+                     * @param a First spline.
+                     * @param b Second spline.
+                     */
                     friend void swap(
                         NaturalSpline2D<FloatType>& a,
                         NaturalSpline2D<FloatType>& b ) noexcept {
@@ -106,16 +152,31 @@ namespace NCPA {
                         swap( a._ready, b._ready );
                     }
 
+                    /**
+                     * @brief Copy-and-swap assignment operator.
+                     * @param other Spline to assign from.
+                     * @return Reference to `*this`.
+                     */
                     NaturalSpline2D<FloatType>& operator=(
                         NaturalSpline2D<FloatType> other ) {
                         swap( *this, other );
                         return *this;
                     }
 
+                    /**
+                     * @brief Return `interpolator_type_t::LANL_NATURAL_2D`.
+                     * @return `interpolator_type_t::LANL_NATURAL_2D`.
+                     */
                     interpolator_type_t interptype() const override {
                         return interpolator_type_t::LANL_NATURAL_2D;
                     }
 
+                    /**
+                     * @brief Allocate 2-D grid storage and internal tridiagonal
+                     *        workspace buffers.
+                     * @param dims Two-element vector `{nx, ny}`.
+                     * @throws DimensionsDoNotMatch if `dims.size() != 2`.
+                     */
                     void init( std::vector<size_t> dims ) override {
                         this->_check_dimensions( dims );
                         size_t nx = dims.at( 0 );
@@ -132,6 +193,7 @@ namespace NCPA {
                         }
                     }
 
+                    /** @brief Clear grid storage, precomputed slopes, and workspace buffers. */
                     void clear() override {
                         clone_t::clear();
                         _f_slopes.clear();
@@ -144,6 +206,12 @@ namespace NCPA {
                         _ready      = false;
                     }
 
+                    /**
+                     * @brief Precompute natural cubic spline slopes along axis
+                     *        1 (`y`) for each axis 0 (`x`) grid line.
+                     * @throws InterpolatorNotReady if either axis contains
+                     *         fewer than 2 points.
+                     */
                     void ready() override {
                         size_t _length_x = this->axes( 0 ).size();
                         size_t _length_y = this->axes( 1 ).size();

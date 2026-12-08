@@ -1,5 +1,8 @@
 /**
- * @file NCPAPropReader2D.hpp
+ * @file NCPA/atmosphere/readers/NCPAPropReader2D.hpp
+ * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
+ * @date December 4, 2026
+ * @version 1.0.0
  * @brief `Configurable` reader for 2-D `ncpaprop` range-dependent atmosphere
  *        summary files.
  *
@@ -50,8 +53,20 @@
 namespace NCPA {
     namespace atmos {
 
+        /**
+         * @brief `Configurable` reader for 2-D range-dependent `ncpaprop`
+         *        summary files.
+         *
+         * Registers `"filename"`, `"header_filename"`, `"range_units"`, and
+         * `"mode"` (`GRID`, `PIECEWISE_STRATIFIED`, or `STRATIFIED`) and
+         * assembles a 2-D `Atmosphere` with axes `("R", <vertical_label>)`.
+         */
         class NCPAPropReader2D : public abstract_atmosphere_reader {
             public:
+                /**
+                 * @brief Default constructor registering `"filename"`,
+                 *        `"header_filename"`, `"range_units"`, and `"mode"`.
+                 */
                 NCPAPropReader2D() {
                     this->add_parameter(
                         NCPA::config::Parameter( "filename", std::string {} )
@@ -74,6 +89,15 @@ namespace NCPA {
                                               "stratified)" ) );
                 }
 
+                /**
+                 * @brief Constructs a 2-D reader pre-configured with summary
+                 *        file path and representation options.
+                 * @param filename Path to the 2-D `ncpaprop` summary file.
+                 * @param mode Representation mode (`GRID`, `PIECEWISE_STRATIFIED`,
+                 *        or `STRATIFIED`).
+                 * @param r_units Unit string for the range column (defaults to `"km"`).
+                 * @param header_filename Optional shared `#%` header file path.
+                 */
                 explicit NCPAPropReader2D(
                     const std::string& filename,
                     reader_mode_t mode         = reader_mode_t::GRID,
@@ -89,12 +113,25 @@ namespace NCPA {
                     }
                 }
 
+                /**
+                 * @brief Creates a deep polymorphic copy of this reader.
+                 * @return Owning pointer to the cloned `NCPAPropReader2D`.
+                 */
                 reader_ptr_t clone() const override {
                     return std::make_unique<NCPAPropReader2D>( *this );
                 }
 
                 using abstract_atmosphere_reader::read;
 
+                /**
+                 * @brief Reads a 2-D `Atmosphere` from the configured summary
+                 *        file and its referenced 1-D profiles.
+                 * @return Populated 2-D `Atmosphere` with axes `("R", <z_label>)`.
+                 * @throws std::invalid_argument If `"filename"` is empty,
+                 *         `"range_units"` is invalid, or summary lines are malformed.
+                 * @throws std::runtime_error If the summary file or any
+                 *         referenced profile cannot be opened or contains no profiles.
+                 */
                 Atmosphere read() const override {
                     const std::string filename
                         = this->get_parameter<std::string>( "filename" );

@@ -1,44 +1,58 @@
 /**
- * @file HelpFormatter.hpp
+ * @file NCPA/configuration/HelpFormatter.hpp
+ * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
+ * @date December 4, 2026
+ * @version 1.1.0
  * @brief Structured, word-wrapped help text generator for `Configuration`,
- *        `ArgumentSet`, and hierarchical `HelpSection` documents.
+ *        `ArgumentSet`, organizational groups, operation modes, and
+ *        hierarchical `HelpSection` documents.
  *
- * Defines `NCPA::config::HelpOptions`, `NCPA::config::HelpSection`,
+ * Defines `NCPA::config::HelpOptions`, `NCPA::config::HelpArgumentItem`,
+ * `NCPA::config::HelpArgumentGroup`, `NCPA::config::HelpSection`,
  * `NCPA::config::HelpFormatter`, and the `format_help_text()` convenience
  * functions. Automatically renders option names and short/long aliases,
  * metavars or value types, units, required/optional groupings, enum-aware
- * default values, word-wrapped descriptions, and attached `Validation`
- * constraint summaries.
+ * default values, word-wrapped descriptions, attached `Validation` constraint
+ * summaries, organizational `ArgumentGroup` headings, and indented sub-options
+ * for `ArgumentMode` hierarchies.
  *
  * @code{.cpp}
  * #include "NCPA/configuration.hpp"
+ * #include <iostream>
  *
  * using namespace NCPA::config;
  *
- * // 1. Quick help text directly from a Configuration or Configurable:
- * HelpOptions quick_opts;
- * quick_opts.title    = "Solver Options";
- * quick_opts.preamble = "Configure iterative solver parameters.";
- * std::cout << format_help_text( solver.config(), quick_opts );
+ * // 1. Build an ArgumentSet with organizational groups and an operation mode:
+ * ArgumentSet args;
+ * args.add_help_flag();
  *
- * // 2. Composable multi-section help document from an ArgumentSet:
- * HelpSection doc( "NCPA Propagation Tool" );
- * doc.add_paragraph( "Runs atmospheric acoustic propagation simulations." );
+ * auto io = args.group( "I/O Options", "Input and output file locations." );
+ * io.add_required<std::string>( "input", "Input atmosphere profile" )
+ *     .add_alias( "i" )
+ *     .set_metavar( "FILE" );
+ * io.add_optional<std::string>( "output", "Output path", "results.dat" );
  *
- * HelpSection io_sec( "I/O Options" );
- * io_sec.add_arguments( args, { "input", "help" } );
+ * auto modes = args.group( "Run Modes", "Select an execution mode." );
+ * auto sweep = modes.add_mode( "sweep", "Run a multi-frequency sweep." );
+ * sweep.add_required<double>( "min_freq", "Minimum frequency (Hz)" );
+ * sweep.add_required<double>( "max_freq", "Maximum frequency (Hz)" );
  *
- * HelpSection solver_sec( "Solver Options" );
- * solver_sec.add_arguments( args, { "altitude", "iterations", "mode" } );
- *
- * doc.add_subsection( io_sec ).add_subsection( solver_sec );
- *
+ * // 2. Format directly from ArgumentSet (groups & indented mode sub-options):
  * HelpOptions opts;
- * opts.box_style         = help_box_t::HEADER;
- * opts.title_align       = help_align_t::CENTER;
- * opts.separate_required = true;
- * opts.line_width        = 76;
+ * opts.title                  = "NCPA Propagation Tool";
+ * opts.preamble               = "Runs atmospheric acoustic propagation simulations.";
+ * opts.box_style              = help_box_t::HEADER;
+ * opts.title_align            = help_align_t::CENTER;
+ * opts.underline_group_titles = true;
+ * opts.mode_indent            = 4;
+ * opts.line_width             = 76;
  *
+ * std::cout << format_help_text( args, opts );
+ *
+ * // 3. Or assemble a custom multi-section HelpSection document:
+ * HelpSection doc( "Custom Help" );
+ * doc.add_group( args, "I/O Options" )
+ *    .add_group( args, "Run Modes" );
  * std::cout << HelpFormatter( opts ).format( doc );
  * @endcode
  */
@@ -65,82 +79,218 @@
 namespace NCPA {
     namespace config {
 
-        enum class help_align_t { LEFT, CENTER, RIGHT };
-        enum class help_box_t { NONE, HEADER };
-        enum class help_layout_t { TWO_COLUMN, STACKED };
+        /**
+         * @brief Horizontal alignment for document and section titles.
+         */
+        enum class help_align_t {
+            LEFT,   ///< Align text to the left margin.
+            CENTER, ///< Center text within the available line width.
+            RIGHT   ///< Align text to the right margin.
+        };
 
+        /**
+         * @brief Decorative border style for the root document header.
+         */
+        enum class help_box_t {
+            NONE,  ///< Plain underlined title without a box border.
+            HEADER ///< Draw an ASCII box around the top-level title.
+        };
+
+        /**
+         * @brief Layout mode for option specifications and descriptions.
+         */
+        enum class help_layout_t {
+            TWO_COLUMN, ///< Option specification in the left column, description aligned in the right column.
+            STACKED     ///< Option specification on its own line with indented description below.
+        };
+
+        /**
+         * @brief Configuration options controlling `HelpFormatter` output styling.
+         */
         struct HelpOptions {
-            std::string title               = "";
-            std::string preamble            = "";
-            std::string tag_prefix          = "--";
-            std::string short_prefix        = "-";
-            size_t line_width               = 78;
-            size_t indent                   = 2;
-            size_t mode_indent              = 4;
-            size_t description_indent       = 6;
-            size_t subsection_indent        = 2;
-            size_t column_gap               = 2;
-            double flag_column_max_fraction = 0.40;
-            bool indent_subsections         = false;
-            bool underline_group_titles     = false;
-            bool separate_required          = false;
-            bool show_type                  = true;
-            bool show_default               = true;
-            bool show_units                 = true;
-            bool show_constraints           = true;
-            bool show_aliases               = true;
-            bool show_required              = true;
-            bool blank_line_between_entries = false;
-            help_layout_t layout            = help_layout_t::TWO_COLUMN;
-            help_align_t title_align         = help_align_t::LEFT;
-            help_align_t section_title_align = help_align_t::LEFT;
-            help_box_t box_style             = help_box_t::NONE;
-            char box_horizontal             = '-';
-            char box_vertical               = '|';
-            char box_corner                 = '+';
+            std::string title               = "";                         ///< Optional top-level title used when formatting `ArgumentSet` or `Configuration`.
+            std::string preamble            = "";                         ///< Optional introductory paragraph shown below the top-level title.
+            std::string tag_prefix          = "--";                       ///< Prefix prepended to long option names.
+            std::string short_prefix        = "-";                        ///< Prefix prepended to single-character aliases.
+            size_t line_width               = 78;                         ///< Target maximum line width in columns for word wrapping.
+            size_t indent                   = 2;                          ///< Base indentation (spaces) for option entries.
+            size_t mode_indent              = 4;                          ///< Additional indentation per nested `ArgumentMode` level.
+            size_t description_indent       = 6;                          ///< Description indentation (spaces) in `STACKED` layout.
+            size_t subsection_indent        = 2;                          ///< Additional indentation per subsection depth when `indent_subsections` is `true`.
+            size_t command_indent           = 2;                          ///< First-line indentation (spaces) for command blocks added via `HelpSection::add_command()`.
+            size_t command_continuation_indent = 4;                       ///< Additional hanging indentation (spaces) for wrapped command continuation lines.
+            std::string command_continuation   = " \\";                   ///< Line-continuation suffix appended before newlines on wrapped command lines.
+            size_t column_gap               = 2;                          ///< Minimum whitespace gap between flag and description columns in `TWO_COLUMN` layout.
+            double flag_column_max_fraction = 0.40;                       ///< Maximum fraction of `line_width` allocated to the left flag column.
+            bool indent_subsections         = false;                      ///< Whether nested `HelpSection` subsections are progressively indented.
+            bool underline_group_titles     = false;                      ///< Whether organizational `ArgumentGroup` titles are underlined with dashes.
+            bool separate_required          = false;                      ///< Whether to split option lists into `"Required:"` and `"Optional:"` sublists.
+            bool show_type                  = true;                       ///< Whether to show `<type>` when no custom metavar is set.
+            bool show_default               = true;                       ///< Whether to display default values for arguments that have defaults.
+            bool show_units                 = true;                       ///< Whether to display `[units: ...]` for unit-bearing parameters.
+            bool show_constraints           = true;                       ///< Whether to render attached `Validation` constraint descriptions.
+            bool show_aliases               = true;                       ///< Whether to include short and long aliases alongside the canonical tag.
+            bool show_required              = true;                       ///< Whether to append `[required]` to required arguments.
+            bool blank_line_between_entries = false;                      ///< Whether to insert a blank line between consecutive argument entries.
+            help_layout_t layout            = help_layout_t::TWO_COLUMN;  ///< Column layout style (`TWO_COLUMN` or `STACKED`).
+            help_align_t title_align         = help_align_t::LEFT;        ///< Alignment of the root document title.
+            help_align_t section_title_align = help_align_t::LEFT;        ///< Alignment of subsection and group titles.
+            help_box_t box_style             = help_box_t::NONE;          ///< Header border style (`NONE` or `HEADER`).
+            char box_horizontal             = '-';                        ///< Horizontal border character for `help_box_t::HEADER`.
+            char box_vertical               = '|';                        ///< Vertical border character for `help_box_t::HEADER`.
+            char box_corner                 = '+';                        ///< Corner character for `help_box_t::HEADER`.
         };
 
+        /**
+         * @brief Tree node representing an `Argument` and any nested mode sub-arguments for help output.
+         */
         struct HelpArgumentItem {
-            Argument argument;
-            std::optional<bool> required_override;
-            std::vector<HelpArgumentItem> children;
+            Argument argument;                      ///< Copy of the argument to display.
+            std::optional<bool> required_override;  ///< Optional per-mode requiredness override.
+            std::vector<HelpArgumentItem> children; ///< Nested sub-arguments if `argument` is a mode trigger flag.
         };
 
+        /**
+         * @brief Named group of `HelpArgumentItem` entries rendered under a group heading.
+         */
         struct HelpArgumentGroup {
-            std::string title;
-            std::string description;
-            std::vector<HelpArgumentItem> items;
+            std::string title;                   ///< Group heading title.
+            std::string description;             ///< Optional group description paragraph.
+            std::vector<HelpArgumentItem> items; ///< Ordered argument items (including mode trees) in this group.
         };
 
+        /**
+         * @brief Kind of text or command block stored in a `HelpSection`.
+         */
+        enum class help_block_t {
+            PARAGRAPH, ///< Word-wrapped descriptive prose paragraph.
+            COMMAND    ///< Shell-copyable command wrapped with line-continuation escapes.
+        };
+
+        /**
+         * @brief Ordered prose or command block within a `HelpSection`.
+         */
+        struct HelpTextBlock {
+            help_block_t kind = help_block_t::PARAGRAPH; ///< Whether this block is prose or a command.
+            std::string text;                             ///< Raw paragraph or command text.
+        };
+
+        /**
+         * @brief Composable help document node containing a title, paragraphs, commands, arguments, groups, and subsections.
+         */
         class HelpSection {
             public:
+                /** @brief Default-constructs an empty untitled help section. */
                 HelpSection() = default;
 
+                /**
+                 * @brief Constructs a help section with a title.
+                 * @param title Section heading text.
+                 */
                 explicit HelpSection( std::string_view title ) :
                     _title { title } {}
 
+                /**
+                 * @brief Constructs a help section with a title and initial paragraph.
+                 * @param title Section heading text.
+                 * @param paragraph Initial body paragraph.
+                 */
                 HelpSection( std::string_view title,
                              std::string_view paragraph ) :
                     _title { title } {
                     add_paragraph( paragraph );
                 }
 
+                /**
+                 * @brief Sets or replaces the section title.
+                 * @param title New heading text.
+                 * @return Reference to `*this` for method chaining.
+                 */
                 HelpSection& set_title( std::string_view title ) {
                     _title = std::string( title );
                     return *this;
                 }
 
+                /**
+                 * @brief Returns the section title.
+                 * @return Const reference to the title string.
+                 */
                 const std::string& title() const noexcept { return _title; }
 
+                /**
+                 * @brief Appends a word-wrapped descriptive paragraph to this section.
+                 * @param text Paragraph text (embedded newlines are preserved).
+                 * @return Reference to `*this` for method chaining.
+                 */
                 HelpSection& add_paragraph( std::string_view text ) {
                     _paragraphs.emplace_back( text );
+                    _blocks.push_back(
+                        HelpTextBlock { help_block_t::PARAGRAPH,
+                                        std::string( text ) } );
                     return *this;
                 }
 
+                /**
+                 * @brief Appends a shell-copyable command wrapped with line-continuation escapes.
+                 * @param command Command string to wrap for display and copy/paste execution.
+                 * @return Reference to `*this` for method chaining.
+                 */
+                HelpSection& add_command( std::string_view command ) {
+                    _blocks.push_back(
+                        HelpTextBlock { help_block_t::COMMAND,
+                                        std::string( command ) } );
+                    return *this;
+                }
+
+                /**
+                 * @brief Appends an explanatory paragraph immediately followed by a shell-copyable command.
+                 * @param command Command string to wrap for display and copy/paste execution.
+                 * @param description Optional prose description shown directly above the command.
+                 * @return Reference to `*this` for method chaining.
+                 */
+                HelpSection& add_command( std::string_view command,
+                                          std::string_view description ) {
+                    if (!description.empty()) {
+                        add_paragraph( description );
+                    }
+                    return add_command( command );
+                }
+
+                /**
+                 * @brief Returns all paragraphs added to this section.
+                 * @return Const reference to the paragraph vector.
+                 */
                 const std::vector<std::string>& paragraphs() const noexcept {
                     return _paragraphs;
                 }
 
+                /**
+                 * @brief Returns all prose and command blocks in insertion order.
+                 * @return Const reference to the ordered block vector.
+                 */
+                const std::vector<HelpTextBlock>& blocks() const noexcept {
+                    return _blocks;
+                }
+
+                /**
+                 * @brief Returns all command strings added to this section in insertion order.
+                 * @return Vector of raw command strings.
+                 */
+                std::vector<std::string> commands() const {
+                    std::vector<std::string> out;
+                    for (const auto& blk : _blocks) {
+                        if (blk.kind == help_block_t::COMMAND) {
+                            out.push_back( blk.text );
+                        }
+                    }
+                    return out;
+                }
+
+                /**
+                 * @brief Appends a standalone `Argument` entry to this section.
+                 * @param arg Argument to display.
+                 * @return Reference to `*this` for method chaining.
+                 */
                 HelpSection& add_argument( Argument arg ) {
                     _arguments.push_back( arg );
                     _items.push_back( HelpArgumentItem {
@@ -148,6 +298,11 @@ namespace NCPA {
                     return *this;
                 }
 
+                /**
+                 * @brief Imports all ungrouped arguments, organizational groups, and nested mode hierarchies from `argset`.
+                 * @param argset Source `ArgumentSet`.
+                 * @return Reference to `*this` for method chaining.
+                 */
                 HelpSection& add_arguments( const ArgumentSet& argset ) {
                     std::set<std::string> active_path;
                     for (const auto& key : argset.ungrouped_keys()) {
@@ -169,6 +324,13 @@ namespace NCPA {
                     return *this;
                 }
 
+                /**
+                 * @brief Imports a specific subset of arguments (and any mode sub-arguments under them) from `argset`.
+                 * @param argset Source `ArgumentSet`.
+                 * @param tags Ordered list of argument tags or aliases to include.
+                 * @return Reference to `*this` for method chaining.
+                 * @throws ArgumentNotDefined If any tag in `tags` is not defined in `argset`.
+                 */
                 HelpSection& add_arguments(
                     const ArgumentSet& argset,
                     const std::vector<std::string>& tags ) {
@@ -183,6 +345,13 @@ namespace NCPA {
                     return *this;
                 }
 
+                /**
+                 * @brief Imports a single named `ArgumentGroup` (with any nested modes) from `argset`.
+                 * @param argset Source `ArgumentSet`.
+                 * @param group_title Exact title of the group to import.
+                 * @return Reference to `*this` for method chaining.
+                 * @throws std::out_of_range If `group_title` is not defined in `argset`.
+                 */
                 HelpSection& add_group( const ArgumentSet& argset,
                                         std::string_view group_title ) {
                     const ArgumentGroup& grp = argset.find_group( group_title );
@@ -198,6 +367,11 @@ namespace NCPA {
                     return *this;
                 }
 
+                /**
+                 * @brief Adds all parameters from a `Configuration` as argument entries.
+                 * @param cfg Source configuration.
+                 * @return Reference to `*this` for method chaining.
+                 */
                 HelpSection& add_configuration( const Configuration& cfg ) {
                     for (const auto& kv : cfg) {
                         add_argument( Argument::from_parameter( kv.second ) );
@@ -205,6 +379,13 @@ namespace NCPA {
                     return *this;
                 }
 
+                /**
+                 * @brief Adds selected parameters from a `Configuration` as argument entries.
+                 * @param cfg Source configuration.
+                 * @param tags Ordered list of parameter names to include.
+                 * @return Reference to `*this` for method chaining.
+                 * @throws std::out_of_range If any tag in `tags` is not present in `cfg`.
+                 */
                 HelpSection& add_configuration(
                     const Configuration& cfg,
                     const std::vector<std::string>& tags ) {
@@ -215,23 +396,46 @@ namespace NCPA {
                     return *this;
                 }
 
+                /**
+                 * @brief Returns the flat list of top-level arguments added directly to this section.
+                 * @return Const reference to the argument vector.
+                 */
                 const std::vector<Argument>& arguments() const noexcept {
                     return _arguments;
                 }
 
+                /**
+                 * @brief Returns the top-level `HelpArgumentItem` entries (with any nested mode children).
+                 * @return Const reference to the item vector.
+                 */
                 const std::vector<HelpArgumentItem>& items() const noexcept {
                     return _items;
                 }
 
+                /**
+                 * @brief Returns all `HelpArgumentGroup` entries attached to this section.
+                 * @return Const reference to the group vector.
+                 */
                 const std::vector<HelpArgumentGroup>& groups() const noexcept {
                     return _groups;
                 }
 
+                /**
+                 * @brief Appends a nested child `HelpSection`.
+                 * @param sub Child section to move in.
+                 * @return Reference to `*this` for method chaining.
+                 */
                 HelpSection& add_subsection( HelpSection sub ) {
                     _subsections.push_back( std::move( sub ) );
                     return *this;
                 }
 
+                /**
+                 * @brief Looks up a mutable child subsection by exact title.
+                 * @param title Subsection title.
+                 * @return Mutable reference to the matching `HelpSection`.
+                 * @throws std::out_of_range If no child subsection has the given title.
+                 */
                 HelpSection& subsection( std::string_view title ) {
                     for (auto& sub : _subsections) {
                         if (sub.title() == title) {
@@ -242,6 +446,12 @@ namespace NCPA {
                                              + std::string( title ) + "\"" );
                 }
 
+                /**
+                 * @brief Looks up a const child subsection by exact title.
+                 * @param title Subsection title.
+                 * @return Const reference to the matching `HelpSection`.
+                 * @throws std::out_of_range If no child subsection has the given title.
+                 */
                 const HelpSection& subsection( std::string_view title ) const {
                     for (const auto& sub : _subsections) {
                         if (sub.title() == title) {
@@ -252,10 +462,18 @@ namespace NCPA {
                                              + std::string( title ) + "\"" );
                 }
 
+                /**
+                 * @brief Returns mutable access to all child subsections.
+                 * @return Reference to the subsection vector.
+                 */
                 std::vector<HelpSection>& subsections() noexcept {
                     return _subsections;
                 }
 
+                /**
+                 * @brief Returns const access to all child subsections.
+                 * @return Const reference to the subsection vector.
+                 */
                 const std::vector<HelpSection>& subsections() const noexcept {
                     return _subsections;
                 }
@@ -263,6 +481,7 @@ namespace NCPA {
             private:
                 std::string _title;
                 std::vector<std::string> _paragraphs;
+                std::vector<HelpTextBlock> _blocks;
                 std::vector<Argument> _arguments;
                 std::vector<HelpArgumentItem> _items;
                 std::vector<HelpArgumentGroup> _groups;
@@ -376,6 +595,204 @@ namespace NCPA {
                     } else {
                         os << pad << ln << '\n';
                     }
+                }
+            }
+
+            inline std::vector<std::string> tokenize_command(
+                std::string_view cmd ) {
+                std::vector<std::string> tokens;
+                auto is_ws = []( char c ) {
+                    return c == ' ' || c == '\t' || c == '\n' || c == '\r';
+                };
+
+                size_t i = 0;
+                const size_t n = cmd.size();
+                while (i < n) {
+                    while (i < n && is_ws( cmd[ i ] )) {
+                        ++i;
+                    }
+                    if (i >= n) {
+                        break;
+                    }
+                    // Skip existing unquoted line-continuation backslashes
+                    if (cmd[ i ] == '\\' && i + 1 < n
+                        && ( cmd[ i + 1 ] == '\n'
+                             || ( cmd[ i + 1 ] == '\r' && i + 2 < n
+                                  && cmd[ i + 2 ] == '\n' ) )) {
+                        i += ( cmd[ i + 1 ] == '\r' ) ? 3 : 2;
+                        continue;
+                    }
+
+                    std::string tok;
+                    while (i < n && !is_ws( cmd[ i ] )) {
+                        char c = cmd[ i ];
+                        if (c == '\\' && i + 1 < n) {
+                            if (cmd[ i + 1 ] == '\n') {
+                                i += 2;
+                                break;
+                            }
+                            if (cmd[ i + 1 ] == '\r' && i + 2 < n
+                                && cmd[ i + 2 ] == '\n') {
+                                i += 3;
+                                break;
+                            }
+                            tok.push_back( c );
+                            tok.push_back( cmd[ i + 1 ] );
+                            i += 2;
+                        } else if (c == '\'') {
+                            tok.push_back( c );
+                            ++i;
+                            while (i < n) {
+                                tok.push_back( cmd[ i ] );
+                                if (cmd[ i++ ] == '\'') {
+                                    break;
+                                }
+                            }
+                        } else if (c == '"') {
+                            tok.push_back( c );
+                            ++i;
+                            while (i < n) {
+                                if (cmd[ i ] == '\\' && i + 1 < n) {
+                                    tok.push_back( cmd[ i ] );
+                                    tok.push_back( cmd[ i + 1 ] );
+                                    i += 2;
+                                    continue;
+                                }
+                                tok.push_back( cmd[ i ] );
+                                if (cmd[ i++ ] == '"') {
+                                    break;
+                                }
+                            }
+                        } else {
+                            tok.push_back( c );
+                            ++i;
+                        }
+                    }
+                    if (!tok.empty()) {
+                        tokens.push_back( std::move( tok ) );
+                    }
+                }
+                return tokens;
+            }
+
+            inline bool is_command_option_token( std::string_view tok ) {
+                return tok.size() >= 2 && tok[ 0 ] == '-' && tok != "--"
+                    && tok.find( '=' ) == std::string_view::npos;
+            }
+
+            inline bool looks_like_command_value_token( std::string_view tok ) {
+                if (tok.empty()) {
+                    return false;
+                }
+                if (tok[ 0 ] != '-') {
+                    return true;
+                }
+                // Negative numeric literal like -5 or -.25
+                return tok.size() >= 2
+                    && ( ( tok[ 1 ] >= '0' && tok[ 1 ] <= '9' )
+                         || tok[ 1 ] == '.' );
+            }
+
+            inline std::vector<std::string> wrap_command_lines(
+                std::string_view cmd, size_t first_avail, size_t cont_avail,
+                size_t cont_suffix_len ) {
+                const auto raw_tokens = tokenize_command( cmd );
+                if (raw_tokens.empty()) {
+                    return {};
+                }
+
+                // Group --flag value pairs together when the pair fits within a
+                // continuation line budget so breaks prefer falling before flags
+                const size_t pair_budget
+                    = ( cont_avail > cont_suffix_len )
+                        ? ( cont_avail - cont_suffix_len )
+                        : 1;
+                std::vector<std::string> units;
+                units.reserve( raw_tokens.size() );
+                for (size_t i = 0; i < raw_tokens.size(); ++i) {
+                    if (i + 1 < raw_tokens.size()
+                        && is_command_option_token( raw_tokens[ i ] )
+                        && looks_like_command_value_token(
+                            raw_tokens[ i + 1 ] )
+                        && raw_tokens[ i ].size() + 1
+                                   + raw_tokens[ i + 1 ].size()
+                               <= pair_budget) {
+                        units.push_back( raw_tokens[ i ] + " "
+                                         + raw_tokens[ i + 1 ] );
+                        ++i;
+                    } else {
+                        units.push_back( raw_tokens[ i ] );
+                    }
+                }
+
+                std::vector<std::string> lines;
+                size_t idx = 0;
+                while (idx < units.size()) {
+                    const size_t avail
+                        = lines.empty() ? first_avail : cont_avail;
+                    size_t remaining = 0;
+                    for (size_t k = idx; k < units.size(); ++k) {
+                        if (k > idx) {
+                            ++remaining;
+                        }
+                        remaining += units[ k ].size();
+                    }
+
+                    if (remaining <= avail) {
+                        std::string line;
+                        line.reserve( remaining );
+                        for (size_t k = idx; k < units.size(); ++k) {
+                            if (k > idx) {
+                                line.push_back( ' ' );
+                            }
+                            line.append( units[ k ] );
+                        }
+                        lines.push_back( std::move( line ) );
+                        break;
+                    }
+
+                    const size_t budget
+                        = ( avail > cont_suffix_len )
+                            ? ( avail - cont_suffix_len )
+                            : 1;
+                    std::string line = units[ idx++ ];
+                    while (idx < units.size()
+                           && line.size() + 1 + units[ idx ].size() <= budget) {
+                        line.push_back( ' ' );
+                        line.append( units[ idx++ ] );
+                    }
+                    lines.push_back( std::move( line ) );
+                }
+                return lines;
+            }
+
+            inline void write_command( std::ostream& os, std::string_view cmd,
+                                       size_t base_indent,
+                                       const HelpOptions& opts ) {
+                const size_t first_ind = base_indent + opts.command_indent;
+                const size_t cont_ind
+                    = first_ind + opts.command_continuation_indent;
+                const size_t first_avail
+                    = ( opts.line_width > first_ind + 10 )
+                        ? ( opts.line_width - first_ind )
+                        : 10;
+                const size_t cont_avail
+                    = ( opts.line_width > cont_ind + 10 )
+                        ? ( opts.line_width - cont_ind )
+                        : 10;
+
+                const auto lines = wrap_command_lines(
+                    cmd, first_avail, cont_avail,
+                    opts.command_continuation.size() );
+                const std::string first_pad( first_ind, ' ' );
+                const std::string cont_pad( cont_ind, ' ' );
+
+                for (size_t i = 0; i < lines.size(); ++i) {
+                    os << ( i == 0 ? first_pad : cont_pad ) << lines[ i ];
+                    if (i + 1 < lines.size()) {
+                        os << opts.command_continuation;
+                    }
+                    os << '\n';
                 }
             }
 
@@ -817,12 +1234,25 @@ namespace NCPA {
                 }
 
                 bool wrote_body = false;
-                for (const auto& para : section.paragraphs()) {
+                std::optional<help_block_t> prev_block_kind;
+                for (const auto& blk : section.blocks()) {
                     if (wrote_body) {
-                        os << '\n';
+                        const bool para_to_cmd
+                            = prev_block_kind.has_value()
+                           && *prev_block_kind == help_block_t::PARAGRAPH
+                           && blk.kind == help_block_t::COMMAND;
+                        if (!para_to_cmd) {
+                            os << '\n';
+                        }
                     }
-                    write_wrapped( os, para, base_indent, opts.line_width );
-                    wrote_body = true;
+                    if (blk.kind == help_block_t::COMMAND) {
+                        write_command( os, blk.text, base_indent, opts );
+                    } else {
+                        write_wrapped( os, blk.text, base_indent,
+                                       opts.line_width );
+                    }
+                    wrote_body      = true;
+                    prev_block_kind = blk.kind;
                 }
 
                 const bool two_col
@@ -880,29 +1310,62 @@ namespace NCPA {
             }
         }  // namespace details
 
+        /**
+         * @brief Renders `HelpSection`, `ArgumentSet`, or `Configuration` objects as word-wrapped help text.
+         */
         class HelpFormatter {
             public:
+                /** @brief Default-constructs a formatter with default `HelpOptions`. */
                 HelpFormatter() = default;
 
+                /**
+                 * @brief Constructs a formatter with custom display options.
+                 * @param options Formatting options controlling layout, width, alignment, and visible fields.
+                 */
                 explicit HelpFormatter( HelpOptions options ) :
                     _options { std::move( options ) } {}
 
+                /**
+                 * @brief Returns mutable access to the formatter's `HelpOptions`.
+                 * @return Reference to the active `HelpOptions`.
+                 */
                 HelpOptions& options() noexcept { return _options; }
 
+                /**
+                 * @brief Returns const access to the formatter's `HelpOptions`.
+                 * @return Const reference to the active `HelpOptions`.
+                 */
                 const HelpOptions& options() const noexcept { return _options; }
 
+                /**
+                 * @brief Renders a `HelpSection` document hierarchy to an output stream.
+                 * @param root Root help section.
+                 * @param os Destination output stream.
+                 * @return Reference to `os`.
+                 */
                 std::ostream& format( const HelpSection& root,
                                       std::ostream& os ) const {
                     details::write_section( os, root, 0, _options );
                     return os;
                 }
 
+                /**
+                 * @brief Renders a `HelpSection` document hierarchy to a string.
+                 * @param root Root help section.
+                 * @return Formatted help text string.
+                 */
                 std::string format( const HelpSection& root ) const {
                     std::ostringstream oss;
                     format( root, oss );
                     return oss.str();
                 }
 
+                /**
+                 * @brief Renders an `ArgumentSet` (including groups and mode trees) to an output stream.
+                 * @param argset Argument set to format.
+                 * @param os Destination output stream.
+                 * @return Reference to `os`.
+                 */
                 std::ostream& format( const ArgumentSet& argset,
                                       std::ostream& os ) const {
                     HelpSection root( _options.title );
@@ -913,12 +1376,23 @@ namespace NCPA {
                     return format( root, os );
                 }
 
+                /**
+                 * @brief Renders an `ArgumentSet` (including groups and mode trees) to a string.
+                 * @param argset Argument set to format.
+                 * @return Formatted help text string.
+                 */
                 std::string format( const ArgumentSet& argset ) const {
                     std::ostringstream oss;
                     format( argset, oss );
                     return oss.str();
                 }
 
+                /**
+                 * @brief Renders all parameters of a `Configuration` to an output stream.
+                 * @param cfg Configuration to format.
+                 * @param os Destination output stream.
+                 * @return Reference to `os`.
+                 */
                 std::ostream& format( const Configuration& cfg,
                                       std::ostream& os ) const {
                     HelpSection root( _options.title );
@@ -929,9 +1403,37 @@ namespace NCPA {
                     return format( root, os );
                 }
 
+                /**
+                 * @brief Renders all parameters of a `Configuration` to a string.
+                 * @param cfg Configuration to format.
+                 * @return Formatted help text string.
+                 */
                 std::string format( const Configuration& cfg ) const {
                     std::ostringstream oss;
                     format( cfg, oss );
+                    return oss.str();
+                }
+
+                /**
+                 * @brief Renders a single command wrapped with line-continuation escapes to an output stream.
+                 * @param command Command string to format.
+                 * @param os Destination output stream.
+                 * @return Reference to `os`.
+                 */
+                std::ostream& format_command( std::string_view command,
+                                              std::ostream& os ) const {
+                    details::write_command( os, command, 0, _options );
+                    return os;
+                }
+
+                /**
+                 * @brief Renders a single command wrapped with line-continuation escapes to a string.
+                 * @param command Command string to format.
+                 * @return Formatted copy-pasteable command string.
+                 */
+                std::string format_command( std::string_view command ) const {
+                    std::ostringstream oss;
+                    format_command( command, oss );
                     return oss.str();
                 }
 
@@ -939,23 +1441,49 @@ namespace NCPA {
                 HelpOptions _options;
         };
 
+        /**
+         * @brief Convenience wrapper formatting a `Configuration` into an output stream.
+         * @param cfg Configuration to format.
+         * @param os Destination output stream.
+         * @param opts Optional formatting options.
+         * @return Reference to `os`.
+         */
         inline std::ostream& format_help_text( const Configuration& cfg,
                                                std::ostream& os,
                                                const HelpOptions& opts = {} ) {
             return HelpFormatter( opts ).format( cfg, os );
         }
 
+        /**
+         * @brief Convenience wrapper formatting a `Configuration` as a string.
+         * @param cfg Configuration to format.
+         * @param opts Optional formatting options.
+         * @return Formatted help text string.
+         */
         inline std::string format_help_text( const Configuration& cfg,
                                              const HelpOptions& opts = {} ) {
             return HelpFormatter( opts ).format( cfg );
         }
 
+        /**
+         * @brief Convenience wrapper formatting an `ArgumentSet` into an output stream.
+         * @param argset Argument set to format.
+         * @param os Destination output stream.
+         * @param opts Optional formatting options.
+         * @return Reference to `os`.
+         */
         inline std::ostream& format_help_text( const ArgumentSet& argset,
                                                std::ostream& os,
                                                const HelpOptions& opts = {} ) {
             return HelpFormatter( opts ).format( argset, os );
         }
 
+        /**
+         * @brief Convenience wrapper formatting an `ArgumentSet` as a string.
+         * @param argset Argument set to format.
+         * @param opts Optional formatting options.
+         * @return Formatted help text string.
+         */
         inline std::string format_help_text( const ArgumentSet& argset,
                                              const HelpOptions& opts = {} ) {
             return HelpFormatter( opts ).format( argset );

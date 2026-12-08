@@ -1,3 +1,27 @@
+/**
+ * @file NCPA/arrays/functions.hpp
+ * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
+ * @date December 4, 2026
+ * @version 1.0.0
+ * @brief Utility functions for raw C-style arrays and STL iterable containers.
+ *
+ * Provides dynamic 1-D/2-D/3-D raw array allocation and deallocation, circular
+ * shifting, reversal, sort permutation generation and application, formatted
+ * stream writing, element-wise vector/array arithmetic, type casting, and
+ * indexed extraction helpers.
+ *
+ * @code{.cpp}
+ * #include "NCPA/arrays/functions.hpp"
+ * #include <vector>
+ *
+ * using namespace NCPA::arrays;
+ *
+ * std::vector<double> values = { 30.0, 10.0, 20.0 };
+ * auto perm   = sort_permutation_increasing( values );
+ * auto sorted = apply_permutation( values, perm ); // { 10.0, 20.0, 30.0 }
+ * auto scaled = scale_vector( sorted, 2.0 );       // { 20.0, 40.0, 60.0 }
+ * @endcode
+ */
 #pragma once
 
 #include "NCPA/arrays/declarations.hpp"
@@ -19,6 +43,10 @@
 
 namespace NCPA {
     namespace arrays {
+        /**
+         * @brief Type trait variable evaluating to `true` when `T` is a pointer type.
+         * @tparam T Element type to inspect.
+         */
         template<typename T>
         inline constexpr bool is_pointer_element_v = std::is_pointer_v<T>;
 
@@ -45,15 +73,20 @@ namespace NCPA {
             return in.data();
         }
 
+        /**
+         * @brief Wraps a single value in a one-element `std::vector<T>`.
+         * @tparam T Element type.
+         * @param val Scalar value to wrap.
+         * @return A `std::vector<T>` containing a single copy of `val`.
+         */
         template<typename T>
         std::vector<T> vectorify( const T& val ) {
             return std::vector<T>( 1, val );
         }
 
         /**
-         * Dynamically allocates a new array and sets all elements to zero
-         * before returning it.
-         * @brief Returns a new array of all zeros.
+         * @brief Dynamically allocates and returns a zero-initialized 1-D array.
+         * @tparam T Element type.
          * @param n The size of the array.
          * @return A pointer to the newly-allocated array.
          */
@@ -65,6 +98,7 @@ namespace NCPA {
         /**
          * @brief Dynamically allocates and returns a zero-initialized
          * two-dimensional array.
+         * @tparam T Element type.
          * @param nr The first dimension of the array.
          * @param nc The second dimension of the array.
          * @return A pointer to the newly-allocated array.
@@ -81,6 +115,7 @@ namespace NCPA {
         /**
          * @brief Dynamically allocates and returns a zero-initialized
          * three-dimensional array.
+         * @tparam T Element type.
          * @param nr The first dimension of the array.
          * @param nc The second dimension of the array.
          * @param nd The third dimension of the array.
@@ -99,8 +134,13 @@ namespace NCPA {
         }
 
         /**
-         * @brief Frees a dynamically allocated 1-D array.
-         * @param v The array to free.
+         * @brief Frees a dynamically allocated 1-D array and sets its pointer to `nullptr`.
+         *
+         * If `T` is a pointer type, each element pointer is also deleted before
+         * deleting the array buffer.
+         *
+         * @tparam T Element type.
+         * @param v Reference to the array pointer to free.
          * @param nr The dimension of the array.
          */
         template<typename T>
@@ -121,8 +161,13 @@ namespace NCPA {
         }
 
         /**
-         * @brief Frees a dynamically allocated 2-D array.
-         * @param v The array to free.
+         * @brief Frees a dynamically allocated 2-D array and sets its pointer to `nullptr`.
+         *
+         * If `T` is a pointer type, each leaf pointer is deleted before
+         * freeing the rows and outer pointer array.
+         *
+         * @tparam T Element type.
+         * @param v Reference to the 2-D array pointer to free.
          * @param nr The first dimension of the array.
          * @param nc The second dimension of the array.
          */
@@ -151,10 +196,13 @@ namespace NCPA {
         }
 
         /**
-         * Frees a dynamically-allocated three-dimensional array.
-         * @brief Frees a dynamically-allocated three-dimensional array and its
-         * contents.
-         * @param data The array to free.
+         * @brief Frees a dynamically-allocated three-dimensional array and its contents.
+         *
+         * Sets `data` to `nullptr` upon completion. If `T` is a pointer type,
+         * each leaf pointer is deleted as well.
+         *
+         * @tparam T Element type.
+         * @param data Reference to the 3-D array pointer to free.
          * @param nd1 The first dimension of the array.
          * @param nd2 The second dimension of the array.
          * @param nd3 The third dimension of the array.
@@ -192,16 +240,18 @@ namespace NCPA {
         }
 
         /**
-         * Circularly shifts the elements in an array X by K positions. If K is
-         * positive, then the values of X are circularly shifted from the
-         * beginning to the end. If K is negative, they are shifted from the
-         * end to the beginning.
-         * @brief Circularly shifts array elements.
+         * @brief Circularly shifts array elements by `K` positions.
+         *
+         * If `K` is positive, values of `X` are shifted cyclically from the
+         * beginning toward the end (left rotation). If `K` is negative, they
+         * are shifted from the end toward the beginning (right rotation). If
+         * `out` is `nullptr`, a new array of length `N` is allocated.
+         *
+         * @tparam T Element type.
          * @param X The array whose elements are to be shifted.
          * @param N The size of the array.
          * @param K The number of positions to shift.
-         * @param out The shifted array output. Can be the same as input to
-         * perform in-place.
+         * @param out The shifted array output; may alias `X` for in-place shifting.
          */
         template<typename T>
         void circshift( T *X, size_t N, int K, T *& out ) {
@@ -224,7 +274,8 @@ namespace NCPA {
         }
 
         /**
-         * @brief Sets each element of an array to a constant value.
+         * @brief Sets each element of a 1-D array to a constant value.
+         * @tparam T Element type.
          * @param v The array to fill.
          * @param nr The dimension of the array.
          * @param val The value to set each element to.
@@ -236,6 +287,7 @@ namespace NCPA {
 
         /**
          * @brief Sets each element of a 2-D array to a constant value.
+         * @tparam T Element type.
          * @param v The array to fill.
          * @param nr The first dimension of the array.
          * @param nc The second dimension of the array.
@@ -251,6 +303,7 @@ namespace NCPA {
         /**
          * @brief Sets each element of a three-dimensional array to a constant
          * value.
+         * @tparam T Element type.
          * @param v The array to fill.
          * @param nr The first dimension of the array.
          * @param nc The second dimension of the array.
@@ -265,7 +318,8 @@ namespace NCPA {
         }
 
         /**
-         * @brief Copies one array to another.
+         * @brief Copies one 1-D array to another, or frees `to` if `from` is `nullptr`.
+         * @tparam T Element type.
          * @param from The array to copy.
          * @param n The number of values to copy.
          * @param to The array to copy into.
@@ -280,7 +334,8 @@ namespace NCPA {
         }
 
         /**
-         * @brief Copies one 2-D array to another.
+         * @brief Copies one 2-D array to another, or frees `to` if `from` is `nullptr`.
+         * @tparam T Element type.
          * @param from The source array.
          * @param n1 The first dimension.
          * @param n2 The second dimension.
@@ -298,7 +353,8 @@ namespace NCPA {
         }
 
         /**
-         * @brief Copies one 3-D array to another.
+         * @brief Copies one 3-D array to another, or frees `to` if `from` is `nullptr`.
+         * @tparam T Element type.
          * @param from The source array.
          * @param n1 The first dimension.
          * @param n2 The second dimension.
@@ -334,10 +390,14 @@ namespace NCPA {
         }
 
         /**
-         * @brief Reverses the order of the first N elements of an array.
+         * @brief Reverses the order of the first `N` elements of an array.
+         *
+         * Allocates a new array if `out` is `nullptr`.
+         *
+         * @tparam T Element type.
          * @param in The input array.
          * @param N The number of elements of the array to reverse.
-         * @param out Holds the output array. Can be the same as the input.
+         * @param out Holds the output array; may alias `in` for in-place reversal.
          */
         template<typename T>
         void reverse( T *in, size_t N, T *& out ) {
@@ -359,7 +419,7 @@ namespace NCPA {
          * @tparam T Element type.
          * @tparam Compare Comparison functor type.
          * @param vec The vector to analyze.
-         * @param compare Comparison functor.
+         * @param compare Strict weak ordering comparator.
          * @return Vector of indices representing the sorted order.
          */
         template<typename T, typename Compare>
@@ -381,8 +441,9 @@ namespace NCPA {
          * @tparam Compare Comparison functor type.
          * @param vec1 Primary key vector.
          * @param vec2 Secondary key vector.
-         * @param compare Comparison functor.
+         * @param compare Strict weak ordering comparator.
          * @return Vector of indices representing the sorted order.
+         * @throws std::invalid_argument If `vec1.size() != vec2.size()`.
          */
         template<typename T, typename Compare>
         std::vector<std::size_t> sort_permutation( const std::vector<T>& vec1,
@@ -404,9 +465,10 @@ namespace NCPA {
         }
 
         /**
-         * @brief Returns permutation indices for increasing sort.
+         * @brief Returns permutation indices for ascending (increasing) sort.
+         * @tparam T Element type supporting `operator<`.
          * @param vec Input vector.
-         * @return Permutation vector.
+         * @return Permutation index vector.
          */
         template<typename T>
         std::vector<std::size_t> sort_permutation_increasing(
@@ -416,10 +478,12 @@ namespace NCPA {
         }
 
         /**
-         * @brief Returns permutation indices for increasing sort on two keys.
-         * @param vec1 Primary vector.
-         * @param vec2 Secondary vector.
-         * @return Permutation vector.
+         * @brief Returns permutation indices for ascending sort on primary and secondary key vectors.
+         * @tparam T Element type supporting `operator<` and `operator==`.
+         * @param vec1 Primary key vector.
+         * @param vec2 Secondary key vector.
+         * @return Permutation index vector.
+         * @throws std::invalid_argument If `vec1.size() != vec2.size()`.
          */
         template<typename T>
         std::vector<std::size_t> sort_permutation_increasing(
@@ -429,9 +493,10 @@ namespace NCPA {
         }
 
         /**
-         * @brief Returns permutation indices for decreasing sort.
+         * @brief Returns permutation indices for descending (decreasing) sort.
+         * @tparam T Element type supporting `operator>`.
          * @param vec Input vector.
-         * @return Permutation vector.
+         * @return Permutation index vector.
          */
         template<typename T>
         std::vector<std::size_t> sort_permutation_decreasing(
@@ -441,10 +506,12 @@ namespace NCPA {
         }
 
         /**
-         * @brief Returns permutation indices for decreasing sort on two keys.
-         * @param vec1 Primary vector.
-         * @param vec2 Secondary vector.
-         * @return Permutation vector.
+         * @brief Returns permutation indices for descending sort on primary and secondary key vectors.
+         * @tparam T Element type supporting `operator>` and `operator==`.
+         * @param vec1 Primary key vector.
+         * @param vec2 Secondary key vector.
+         * @return Permutation index vector.
+         * @throws std::invalid_argument If `vec1.size() != vec2.size()`.
          */
         template<typename T>
         std::vector<std::size_t> sort_permutation_decreasing(
@@ -454,10 +521,13 @@ namespace NCPA {
         }
 
         /**
-         * @brief Applies a permutation to a vector, returning a new vector.
+         * @brief Applies a permutation to a vector, returning a newly ordered vector.
+         * @tparam T Element type.
          * @param vec Source vector.
-         * @param p Permutation vector.
-         * @return The permuted vector.
+         * @param p Permutation index vector.
+         * @return The permuted vector where element `k` equals `vec[p[k]]`.
+         * @throws std::invalid_argument If `p.size() != vec.size()`.
+         * @throws std::out_of_range If any index in `p` is out of bounds for `vec`.
          */
         template<typename T>
         std::vector<T> apply_permutation( const std::vector<T>& vec,
@@ -474,8 +544,10 @@ namespace NCPA {
 
         /**
          * @brief Applies a permutation to a vector in-place.
-         * @param vec Vector to permute.
-         * @param p Permutation vector.
+         * @tparam T Element type.
+         * @param vec Vector to permute in-place.
+         * @param p Permutation index vector.
+         * @throws std::invalid_argument If `p.size() != vec.size()`.
          */
         template<typename T>
         void apply_permutation_in_place( std::vector<T>& vec,
@@ -502,10 +574,11 @@ namespace NCPA {
         }
 
         /**
-         * @brief Writes vector elements to an output stream.
+         * @brief Writes vector elements to an output stream separated by `separator`.
+         * @tparam T Element type supporting stream insertion.
          * @param os The output stream.
          * @param basevec The vector to write.
-         * @param separator String to place between elements.
+         * @param separator String placed between consecutive elements.
          */
         template<typename T>
         void write( std::ostream& os, const std::vector<T>& basevec,
@@ -519,11 +592,13 @@ namespace NCPA {
         }
 
         /**
-         * @brief Writes a base vector and associated item vectors in columns.
+         * @brief Writes a base vector and associated dependent vectors as delimited columns, one row per line.
+         * @tparam T Element type of `basevec`.
+         * @tparam U Element type of each vector in `items`.
          * @param os Output stream.
-         * @param basevec Primary vector.
-         * @param items Collection of dependent vectors.
-         * @param separator Delimiter.
+         * @param basevec Primary (first column) vector.
+         * @param items Collection of dependent column vectors (each at least `basevec.size()` elements).
+         * @param separator Column delimiter string.
          */
         template<typename T, typename U>
         void write( std::ostream& os, const std::vector<T>& basevec,
@@ -539,12 +614,13 @@ namespace NCPA {
         }
 
         /**
-         * @brief Writes two vectors as coordinate pairs (splits real/imag for
-         * complex types).
+         * @brief Writes two vectors as coordinate rows (splitting real and imaginary parts for complex `U`).
+         * @tparam T Element type of `basevec`.
+         * @tparam U Arithmetic or complex element type of `depvec`.
          * @param os Output stream.
-         * @param basevec X-axis vector.
-         * @param depvec Y-axis vector.
-         * @param separator Delimiter.
+         * @param basevec Independent (X-axis) vector.
+         * @param depvec Dependent (Y-axis) vector.
+         * @param separator Column delimiter string.
          */
         template<typename T, typename U,
                  typename = std::enable_if_t<std::is_arithmetic_v<U>
@@ -565,10 +641,15 @@ namespace NCPA {
         }
 
         /**
-         * @brief Performs element-wise vector addition.
-         * @param v1 The first vector to add.
-         * @param v2 The second vector to add.
-         * @return The vector holding the sum.
+         * @brief Performs element-wise addition of two iterable containers.
+         *
+         * If the containers have different lengths, trailing elements from the
+         * longer container are preserved unchanged.
+         *
+         * @tparam T Iterable container type.
+         * @param v1 The first container to add.
+         * @param v2 The second container to add.
+         * @return Container holding the element-wise sum.
          */
         template<typename T,
                  typename = std::enable_if_t<NCPA::types::is_iterable_v<T>>>
@@ -582,12 +663,15 @@ namespace NCPA {
         }
 
         /**
-         * @brief Performs element-wise array addition.
+         * @brief Performs element-wise raw array addition.
+         *
+         * Allocates `v12` if it is `nullptr`.
+         *
+         * @tparam T Element type.
          * @param N The number of points in the array.
          * @param v1 The first array to add.
          * @param v2 The second array to add.
-         * @param v12 The array to hold the sum. Can be the same as either
-         * input.
+         * @param v12 Output array holding the sum; may alias either input.
          */
         template<typename T>
         void add_arrays( size_t N, const T *v1, const T *v2, T *& v12 ) {
@@ -600,13 +684,15 @@ namespace NCPA {
         }
 
         /**
-         * Performs element-wise array division. If arrays are different
-         * lengths, all values beyond the length of the shorter vector will be
-         * zero.
-         * @brief Performs element-wise array division.
-         * @param v1 The array to divide.
-         * @param v2 The array to divide by.
-         * @return The array holding the quotient.
+         * @brief Performs element-wise division of two iterable containers.
+         *
+         * If the containers differ in length, elements beyond the length of
+         * the shorter container are default-initialized to zero.
+         *
+         * @tparam T Iterable container type.
+         * @param v1 Dividend container.
+         * @param v2 Divisor container.
+         * @return Container holding the element-wise quotient.
          */
         template<typename T,
                  typename = std::enable_if_t<NCPA::types::is_iterable_v<T>>>
@@ -620,13 +706,15 @@ namespace NCPA {
         }
 
         /**
-         * Divides one array by another element-wise, returning the
-         * quotient in a supplied array.
-         * @brief Performs element-wise array division.
+         * @brief Performs element-wise raw array division.
+         *
+         * Allocates `v12` if it is `nullptr`.
+         *
+         * @tparam T Element type.
          * @param N The number of points in the array.
-         * @param v1 The array to divide.
-         * @param v2 The array to divide by.
-         * @param v12 The array to hold the quotient. Can be the same as input.
+         * @param v1 The dividend array.
+         * @param v2 The divisor array.
+         * @param v12 Output array holding the quotient; may alias an input.
          */
         template<typename T>
         void divide_arrays( size_t N, const T *v1, const T *v2, T *& v12 ) {
@@ -639,11 +727,15 @@ namespace NCPA {
         }
 
         /**
-         * Performs element-wise array multiplication.
-         * @brief Performs element-wise array multiplication.
-         * @param v1 The first array to multiply.
-         * @param v2 The second array to multiply.
-         * @return The array holding the product.
+         * @brief Performs element-wise multiplication of two iterable containers.
+         *
+         * If the containers differ in length, elements beyond the shorter
+         * length are default-initialized to zero.
+         *
+         * @tparam T Iterable container type.
+         * @param v1 First factor container.
+         * @param v2 Second factor container.
+         * @return Container holding the element-wise product.
          */
         template<typename T,
                  typename = std::enable_if_t<NCPA::types::is_iterable_v<T>>>
@@ -658,12 +750,15 @@ namespace NCPA {
         }
 
         /**
-         * Multiplies two arrays together element-wise.
-         * @brief Performs element-wise array multiplication.
+         * @brief Performs element-wise raw array multiplication.
+         *
+         * Allocates `v12` if it is `nullptr`.
+         *
+         * @tparam T Element type.
          * @param N The number of points in the array.
          * @param v1 The first array to multiply.
          * @param v2 The second array to multiply.
-         * @param v12 The array to hold the product.
+         * @param v12 Output array holding the product.
          */
         template<typename T>
         void multiply_arrays( size_t N, const T *v1, const T *v2, T *& v12 ) {
@@ -676,8 +771,12 @@ namespace NCPA {
         }
 
         /**
-         * Scales an array of values by a constant value.
-         * @brief Scales an array by a constant value.
+         * @brief Scales a raw array by a constant factor into an output array.
+         *
+         * Allocates `out` if it is `nullptr`.
+         *
+         * @tparam T Scalar factor type (convertible to `U`).
+         * @tparam U Array element type.
          * @param N The number of points in the array.
          * @param in The array to scale.
          * @param factor The factor to scale by.
@@ -695,10 +794,11 @@ namespace NCPA {
         }
 
         /**
-         * Scales an iterable container.
-         * @brief Performs container scaling.
-         * @param v1 The array to multiply.
-         * @param scalar The scalar to multiply by.
+         * @brief Returns a copy of an iterable container scaled by a constant factor.
+         * @tparam T Iterable container type.
+         * @tparam U Scalar multiplier type convertible to `T::value_type`.
+         * @param v1 The container to scale.
+         * @param scalar The scalar multiplier.
          * @return The scaled container.
          */
         template<typename T, typename U,
@@ -722,9 +822,11 @@ namespace NCPA {
         }
 
         /**
-         * @brief Scales an array of values in-place by a constant value.
+         * @brief Scales a raw array of values in-place by a constant value.
+         * @tparam T Scalar factor type (convertible to `U`).
+         * @tparam U Array element type.
          * @param N The number of points in the array.
-         * @param in The array to scale.
+         * @param in The array to scale in-place.
          * @param factor The factor to scale by.
          */
         template<typename T, typename U>
@@ -738,10 +840,11 @@ namespace NCPA {
         }
 
         /**
-         * Offsets an iterable container by a constant.
-         * @brief Performs array offset.
-         * @param v1 The container.
-         * @param scalar The scalar to add.
+         * @brief Returns a copy of an iterable container with a constant scalar added to each element.
+         * @tparam T Iterable container type.
+         * @tparam U Scalar offset type convertible to `T::value_type`.
+         * @param v1 The input container.
+         * @param scalar The scalar value to add.
          * @return The offset container.
          */
         template<typename T, typename U,
@@ -764,10 +867,12 @@ namespace NCPA {
         }
 
         /**
-         * @brief Offsets an array of values in-place by a constant value.
+         * @brief Offsets a raw array of values in-place by adding a constant value.
+         * @tparam T Scalar offset type (convertible to `U`).
+         * @tparam U Array element type.
          * @param N The number of points in the array.
-         * @param in The array to offset.
-         * @param factor The amount to offset by.
+         * @param in The array to offset in-place.
+         * @param factor The amount to add to each element.
          */
         template<typename T, typename U>
         void offset_array( size_t N, U *in, T factor ) {
@@ -780,10 +885,15 @@ namespace NCPA {
         }
 
         /**
-         * @brief Performs element-wise container subtraction.
-         * @param v1 The first container.
-         * @param v2 The second container.
-         * @return Resulting container.
+         * @brief Performs element-wise subtraction (`v1 - v2`) of two iterable containers.
+         *
+         * Trailing elements beyond the shorter length are copied from `v1`
+         * (if `v1` is longer) or negated from `v2` (if `v2` is longer).
+         *
+         * @tparam T Iterable container type.
+         * @param v1 Minuend container.
+         * @param v2 Subtrahend container.
+         * @return Resulting difference container.
          */
         template<typename T,
                  typename = std::enable_if_t<NCPA::types::is_iterable_v<T>>>
@@ -805,12 +915,15 @@ namespace NCPA {
         }
 
         /**
-         * Subtracts one array from another element-wise.
-         * @brief Performs element-wise array subtraction.
+         * @brief Subtracts one raw array from another element-wise (`v1 - v2`).
+         *
+         * Allocates `v12` if it is `nullptr`.
+         *
+         * @tparam T Element type.
          * @param N The number of points in the array.
          * @param v1 The array to subtract from.
          * @param v2 The array to subtract.
-         * @param v12 The array to hold the difference.
+         * @param v12 Output array holding the difference.
          */
         template<typename T>
         void subtract_arrays( size_t N, const T *v1, const T *v2, T *& v12 ) {
@@ -823,11 +936,11 @@ namespace NCPA {
         }
 
         /**
-         * @brief Casts elements of a vector from one type to another.
-         * @tparam TOTYPE Target type.
-         * @tparam FROMTYPE Source type.
+         * @brief Casts elements of a vector from one type to another using `static_cast`.
+         * @tparam TOTYPE Target element type.
+         * @tparam FROMTYPE Source element type.
          * @param vec Input vector.
-         * @return New vector with casted elements.
+         * @return New vector with cast elements.
          */
         template<typename TOTYPE, typename FROMTYPE>
         std::vector<TOTYPE> cast_vector( const std::vector<FROMTYPE>& vec ) {
@@ -838,6 +951,15 @@ namespace NCPA {
             return newvec;
         }
 
+        /**
+         * @brief Extracts elements from `source` at the positions listed in `indices`.
+         * @tparam ELEMENTTYPE Element type of `source`.
+         * @tparam INDEXTYPE Index type in `indices` (defaults to `size_t`).
+         * @param source Source vector to index into.
+         * @param indices Vector of element positions to extract.
+         * @return New vector containing `source[indices[i]]` for each `i`.
+         * @throws std::out_of_range If any index in `indices` is out of bounds for `source`.
+         */
         template<typename ELEMENTTYPE, typename INDEXTYPE = size_t>
         std::vector<ELEMENTTYPE> extract_indices(
             const std::vector<ELEMENTTYPE>& source,
@@ -849,6 +971,13 @@ namespace NCPA {
             return result;
         }
 
+        /**
+         * @brief Creates a `std::vector` of length `n` filled with copies of `val`.
+         * @tparam ELEMENTTYPE Element value type.
+         * @param val Value to repeat.
+         * @param n Number of elements in the returned vector (defaults to `1`).
+         * @return `std::vector<ELEMENTTYPE>` containing `n` copies of `val`.
+         */
         template<typename ELEMENTTYPE>
         std::vector<ELEMENTTYPE> vectorize( const ELEMENTTYPE& val,
                                             size_t n = 1 ) {

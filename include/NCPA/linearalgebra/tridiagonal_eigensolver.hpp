@@ -1,18 +1,25 @@
-#pragma once
-
 /**
- * @file tridiagonal_eigensolver.hpp
- * @brief Sturm-sequence bisection and inverse-iteration eigensolver for real
- *        symmetric or complex Hermitian tridiagonal matrices.
+ * @file NCPA/linearalgebra/tridiagonal_eigensolver.hpp
+ * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
+ * @date December 4, 2026
+ * @version 1.0.0
+ * @brief Sturm-sequence bisection and inverse-iteration eigensolver for Hermitian tridiagonal matrices.
  *
- * Computes all real eigenvalues in a specified interval \f$[\lambda_{\min},
- * \lambda_{\max}]\f$ using an overflow-safe Sturm ratio recurrence, followed
- * optionally by inverse power iteration for the corresponding unit
- * eigenvectors.
+ * Provides `NCPA::linear::TridiagonalEigensolver`, which computes all real
+ * eigenvalues of a real symmetric or complex Hermitian tridiagonal matrix in a
+ * specified interval \f$[\lambda_{\min}, \lambda_{\max}]\f$ using an
+ * overflow-safe Sturm ratio recurrence, followed optionally by inverse power
+ * iteration for the corresponding unit eigenvectors.
  *
  * @code{.cpp}
  * #include "NCPA/linearalgebra.hpp"
  * using namespace NCPA::linear;
+ *
+ * Matrix<std::complex<double>> T
+ *     = MatrixFactory<std::complex<double>>::build( matrix_t::BAND_DIAGONAL, 4, 4 );
+ * T.set_diagonal( std::vector<std::complex<double>>( 4, { 2.0, 0.0 } ), 0 )
+ *  .set_diagonal( std::vector<std::complex<double>>( 3, { -1.0, 0.0 } ), 1 )
+ *  .set_diagonal( std::vector<std::complex<double>>( 3, { -1.0, 0.0 } ), -1 );
  *
  * TridiagonalEigensolver solver;
  * solver.set( T ).set_range( 0.0, 5.0 ).solve();
@@ -20,8 +27,13 @@
  * const auto& evecs = solver.eigenvectors();
  * @endcode
  */
+#pragma once
 
 #ifndef NCPA_LINEAR_TRIDIAGONAL_EIGENSOLVER_TOLERANCE
+/**
+ * @brief Default eigenvalue bisection convergence tolerance for
+ *        `TridiagonalEigensolver`.
+ */
 #  define NCPA_LINEAR_TRIDIAGONAL_EIGENSOLVER_TOLERANCE 1.0e-12
 #endif
 
@@ -44,18 +56,41 @@
 
 namespace NCPA {
     namespace linear {
+        /**
+         * @brief Eigensolver for square Hermitian (or real symmetric)
+         *        tridiagonal matrices over `std::complex<double>`.
+         *
+         * Isolates every eigenvalue in \f$[\lambda_{\min}, \lambda_{\max}]\f$
+         * via Sturm-sequence count bisection and optionally computes unit
+         * eigenvectors via shifted inverse iteration.
+         */
         class TridiagonalEigensolver {
             public:
+                /**
+                 * @brief Constructs an empty `TridiagonalEigensolver` with no
+                 *        matrix configured.
+                 */
                 TridiagonalEigensolver() :
                     _Q( std::make_unique<
                         band_diagonal_matrix<std::complex<double>>>() ) {}
 
+                /**
+                 * @brief Constructs a `TridiagonalEigensolver` initialized
+                 *        with a Hermitian tridiagonal matrix.
+                 * @param m Square, tridiagonal, Hermitian matrix.
+                 * @throws std::invalid_argument If `m` is not square,
+                 *                               tridiagonal, and Hermitian.
+                 */
                 explicit TridiagonalEigensolver(
                     const NCPA::linear::Matrix<std::complex<double>>& m ) :
                     TridiagonalEigensolver() {
                     this->set( m );
                 }
 
+                /**
+                 * @brief Copy constructor.
+                 * @param other Eigensolver instance to copy.
+                 */
                 TridiagonalEigensolver( const TridiagonalEigensolver& other ) :
                     _lmax { other._lmax },
                     _lmin { other._lmin },
@@ -63,14 +98,27 @@ namespace NCPA {
                     _eigvs { other._eigvs },
                     _Q { other._Q } {}
 
+                /**
+                 * @brief Move constructor.
+                 * @param source Eigensolver instance to move from.
+                 */
                 TridiagonalEigensolver(
                     TridiagonalEigensolver&& source ) noexcept :
                     TridiagonalEigensolver() {
                     swap( *this, source );
                 }
 
+                /**
+                 * @brief Virtual destructor.
+                 */
                 virtual ~TridiagonalEigensolver() = default;
 
+                /**
+                 * @brief Exchanges the state of two `TridiagonalEigensolver`
+                 *        instances.
+                 * @param a First eigensolver.
+                 * @param b Second eigensolver.
+                 */
                 friend void swap( TridiagonalEigensolver& a,
                                   TridiagonalEigensolver& b ) noexcept {
                     using std::swap;
@@ -81,12 +129,26 @@ namespace NCPA {
                     swap( a._Q, b._Q );
                 }
 
+                /**
+                 * @brief Copy-and-swap assignment operator.
+                 * @param other Eigensolver instance to assign from.
+                 * @return Reference to `*this`.
+                 */
                 TridiagonalEigensolver& operator=(
                     TridiagonalEigensolver other ) noexcept {
                     swap( *this, other );
                     return *this;
                 }
 
+                /**
+                 * @brief Counts the number of eigenvalues inside the currently
+                 *        configured search range.
+                 * @return Number of eigenvalues in the half-open interval
+                 *         \f$(\min(\lambda_{\min}, \lambda_{\max}),
+                 *         \max(\lambda_{\min}, \lambda_{\max})]\f$.
+                 * @throws std::invalid_argument If the stored matrix is not
+                 *                               square and tridiagonal.
+                 */
                 size_t count() const {
                     const double lo = std::min( _lmin, _lmax );
                     const double hi = std::max( _lmin, _lmax );
@@ -95,10 +157,29 @@ namespace NCPA {
                     return ( cmax >= cmin ) ? ( cmax - cmin ) : 0;
                 }
 
+                /**
+                 * @brief Counts the number of eigenvalues strictly less than
+                 *        `lambda` using the Sturm sequence.
+                 * @param lambda Upper threshold value.
+                 * @return Number of eigenvalues less than `lambda`.
+                 * @throws std::invalid_argument If the stored matrix is not
+                 *                               square and tridiagonal.
+                 */
                 size_t count( double lambda ) const {
                     return _sturm_count( lambda );
                 }
 
+                /**
+                 * @brief Counts the number of eigenvalues in the interval
+                 *        bounded by `lmin` and `lmax`.
+                 * @param lmin First endpoint of the interval.
+                 * @param lmax Second endpoint of the interval.
+                 * @return Number of eigenvalues between `lmin` and `lmax`.
+                 * @throws std::invalid_argument If the stored matrix is not
+                 *                               square and tridiagonal.
+                 * @throws std::logic_error      If Sturm counts are
+                 *                               inconsistent.
+                 */
                 size_t count( double lmin, double lmax ) const {
                     const double lo = std::min( lmin, lmax );
                     const double hi = std::max( lmin, lmax );
@@ -111,15 +192,34 @@ namespace NCPA {
                     return maxcount - mincount;
                 }
 
+                /**
+                 * @brief Returns the real eigenvalues found by the most recent
+                 *        `solve()` call, sorted in ascending order.
+                 * @return Const reference to the computed eigenvalue vector.
+                 */
                 virtual const std::vector<double>& eigenvalues() const {
                     return _eigs;
                 }
 
+                /**
+                 * @brief Returns the unit eigenvectors corresponding to
+                 *        `eigenvalues()`.
+                 * @return Const reference to the vector of eigenvectors (empty
+                 *         if `solve()` was called with `find_eigenvecs = false`).
+                 */
                 virtual const std::vector<std::vector<std::complex<double>>>&
                     eigenvectors() const {
                     return _eigvs;
                 }
 
+                /**
+                 * @brief Sets the Hermitian tridiagonal matrix to analyze and
+                 *        clears any previously computed eigenpairs.
+                 * @param m Square, tridiagonal, Hermitian matrix.
+                 * @return Reference to `*this`.
+                 * @throws std::invalid_argument If `m` is not square,
+                 *                               tridiagonal, and Hermitian.
+                 */
                 virtual TridiagonalEigensolver& set(
                     const NCPA::linear::Matrix<std::complex<double>>& m ) {
                     if (!m.is_square() || !m.is_tridiagonal()
@@ -134,6 +234,13 @@ namespace NCPA {
                     return *this;
                 }
 
+                /**
+                 * @brief Sets the eigenvalue search interval
+                 *        \f$[\text{kkmin}, \text{kkmax}]\f$.
+                 * @param kkmin Lower (or first) interval bound.
+                 * @param kkmax Upper (or second) interval bound.
+                 * @return Reference to `*this`.
+                 */
                 virtual TridiagonalEigensolver& set_range( double kkmin,
                                                            double kkmax ) {
                     _lmin = kkmin;
@@ -141,6 +248,15 @@ namespace NCPA {
                     return *this;
                 }
 
+                /**
+                 * @brief Computes all eigenvalues (and optionally
+                 *        eigenvectors) within the configured search range.
+                 * @param find_eigenvecs If `true` (default), also compute unit
+                 *                       eigenvectors via inverse iteration.
+                 * @return Reference to `*this`.
+                 * @throws std::invalid_argument If the stored matrix is not
+                 *                               square and tridiagonal.
+                 */
                 virtual TridiagonalEigensolver& solve(
                     bool find_eigenvecs = true ) {
                     _eigs.clear();
@@ -152,12 +268,35 @@ namespace NCPA {
                     return *this;
                 }
 
+                /**
+                 * @brief Sets the search interval and computes eigenvalues
+                 *        (and optionally eigenvectors).
+                 * @param kmin           Lower (or first) interval bound.
+                 * @param kmax           Upper (or second) interval bound.
+                 * @param find_eigenvecs If `true` (default), also compute unit
+                 *                       eigenvectors.
+                 * @return Reference to `*this`.
+                 * @throws std::invalid_argument If the stored matrix is not
+                 *                               square and tridiagonal.
+                 */
                 virtual TridiagonalEigensolver& solve(
                     double kmin, double kmax, bool find_eigenvecs = true ) {
                     set_range( kmin, kmax );
                     return solve( find_eigenvecs );
                 }
 
+                /**
+                 * @brief Configures the matrix and search interval and
+                 *        computes eigenvalues (and optionally eigenvectors).
+                 * @param M              Square, tridiagonal, Hermitian matrix.
+                 * @param kmin           Lower (or first) interval bound.
+                 * @param kmax           Upper (or second) interval bound.
+                 * @param find_eigenvecs If `true` (default), also compute unit
+                 *                       eigenvectors.
+                 * @return Reference to `*this`.
+                 * @throws std::invalid_argument If `M` is not square,
+                 *                               tridiagonal, and Hermitian.
+                 */
                 virtual TridiagonalEigensolver& solve(
                     const Matrix<std::complex<double>>& M, double kmin,
                     double kmax, bool find_eigenvecs = true ) {
