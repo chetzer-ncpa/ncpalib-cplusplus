@@ -3,6 +3,7 @@
 #include "NCPA/arrays.hpp"
 #include "NCPA/defines.hpp"
 #include "NCPA/strings.hpp"
+#include "NCPA/units/declarations.hpp"
 #include "NCPA/units/scalar_with_units.hpp"
 #include "NCPA/units/unit.hpp"
 
@@ -13,26 +14,17 @@
 #include <unordered_map>
 #include <vector>
 
-// // forward declarations
-// namespace NCPA {
-//     namespace units {
-//         template<typename T, ENABLE_FUNCTION_IF_REAL( T )>
-//         class Vector2DWithUnits;
-//     }  // namespace units
-// }  // namespace NCPA
-
-// template<typename T>
-// void swap( NCPA::units::Vector2DWithUnits<T>&,
-//            NCPA::units::Vector2DWithUnits<T>& ) noexcept;
-
 namespace NCPA {
     namespace units {
 
         /**
          * Vector2DWithUnits class
          */
-        template<typename T = double>
-        class Vector2DWithUnits : public NCPA::arrays::vector2d_t<T> {
+        template<typename T,
+                 std::enable_if_t<std::is_floating_point_v<T>, int> ENABLER>
+        class [[deprecated(
+            "Use NCPA::units::WithUnits<NCPA::arrays::SmartArray<2, T>>" )]]
+        Vector2DWithUnits : public NCPA::arrays::vector2d_t<T> {
             public:
                 using NCPA::arrays::vector2d_t<T>::dim;
 
@@ -402,8 +394,8 @@ namespace NCPA {
                         }
                         return *this;
                     } else {
-                        throw invalid_conversion<>( this->_units,
-                                                    second._units );
+                        throw this->_units->invalid_conversion(
+                            *second._units );
                     }
                 }
 

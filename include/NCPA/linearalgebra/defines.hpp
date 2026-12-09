@@ -1,67 +1,74 @@
+/**
+ * @file NCPA/linearalgebra/defines.hpp
+ * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
+ * @date December 4, 2026
+ * @version 1.0.0
+ * @brief Type-trait and template declaration helper macros for `NCPA::linear`.
+ *
+ * Defines convenience SFINAE and class-template declaration macros used
+ * across the `NCPA::linear` linear algebra module and retained for
+ * backwards compatibility with external code.
+ *
+ * @code{.cpp}
+ * #include "NCPA/linearalgebra/defines.hpp"
+ *
+ * NCPA_LINEARALGEBRA_DECLARE_GENERIC_TEMPLATE_NO_SUPERCLASS( CustomContainer );
+ *
+ * NCPA_LINEARALGEBRA_DECLARE_SPECIALIZED_TEMPLATE
+ * class CustomContainer<ELEMENTTYPE, _ENABLE_IF_ELEMENTTYPE_IS_NUMERIC> {
+ *     // Numeric specialization
+ * };
+ * @endcode
+ */
 #pragma once
 
 #include "NCPA/defines.hpp"
 #include "NCPA/types.hpp"
 
-// #define RETURN_THIS_AS_ABSTRACT_MATRIX \
-//     return static_cast<abstract_matrix<ELEMENTTYPE>&>( *this )
+#include <type_traits>
 
+// Legacy macro aliases retained only for backwards compatibility with any
+// external code that includes defines.hpp directly.
+
+/**
+ * @brief SFINAE constraint enabling a template only for floating-point `ELEMENTTYPE`.
+ */
 #define _ENABLE_IF_ELEMENTTYPE_IS_REAL \
-    typename std::enable_if<std::is_floating_point<ELEMENTTYPE>::value>::type
+    std::enable_if_t<std::is_floating_point_v<ELEMENTTYPE>>
 
-#define _ENABLE_IF_ELEMENTTYPE_IS_COMPLEX ENABLE_IF_COMPLEX( ELEMENTTYPE )
+/**
+ * @brief SFINAE constraint enabling a template only for `std::complex` `ELEMENTTYPE`.
+ */
+#define _ENABLE_IF_ELEMENTTYPE_IS_COMPLEX \
+    std::enable_if_t<NCPA::types::is_complex_v<ELEMENTTYPE>>
 
+/**
+ * @brief SFINAE constraint enabling a template for any numeric (real or complex) `ELEMENTTYPE`.
+ */
 #define _ENABLE_IF_ELEMENTTYPE_IS_NUMERIC \
-    typename std::enable_if<NCPA::types::is_numeric<ELEMENTTYPE>::value>::type
+    std::enable_if_t<NCPA::types::is_numeric_v<ELEMENTTYPE>>
 
+/**
+ * @brief Declares a primary SFINAE-enabled linear algebra class template with no base class.
+ * @param \_CLASSNAME\_ Name of the class template to declare.
+ */
 #define NCPA_LINEARALGEBRA_DECLARE_GENERIC_TEMPLATE_NO_SUPERCLASS( \
     _CLASSNAME_ )                                                  \
     template<typename ELEMENTTYPE, typename = void>                \
     class _CLASSNAME_ {}
 
+/**
+ * @brief Declares a primary SFINAE-enabled linear algebra class template inheriting from a base template.
+ * @param \_CLASSNAME\_ Name of the derived class template to declare.
+ * @param \_SUPERCLASSNAME\_ Name of the base class template parameterized on `ELEMENTTYPE`.
+ */
 #define NCPA_LINEARALGEBRA_DECLARE_GENERIC_TEMPLATE( _CLASSNAME_,       \
                                                      _SUPERCLASSNAME_ ) \
     template<typename ELEMENTTYPE, typename = void>                     \
     class _CLASSNAME_ : public _SUPERCLASSNAME_<ELEMENTTYPE> {}
 
+/**
+ * @brief Expands to `template<typename ELEMENTTYPE>` for specializing linear algebra templates.
+ */
 #define NCPA_LINEARALGEBRA_DECLARE_SPECIALIZED_TEMPLATE \
     template<typename ELEMENTTYPE>
-
-#define NCPA_LINEARALGEBRA_DECLARE_FRIEND_FUNCTIONS( _CLASSNAME_, \
-                                                     _TYPENAME_ ) \
-    template<typename _TYPENAME_>                                 \
-    static void swap( _CLASSNAME_<_TYPENAME_>& a,                 \
-                      _CLASSNAME_<_TYPENAME_>& b ) noexcept;      \
-    template<typename _TYPENAME_>                                 \
-    bool operator==( const _CLASSNAME_<_TYPENAME_>& a,            \
-                     const _CLASSNAME_<_TYPENAME_>& b );          \
-    template<typename _TYPENAME_>                                 \
-    bool operator!=( const _CLASSNAME_<_TYPENAME_>& a,            \
-                     const _CLASSNAME_<_TYPENAME_>& b );
-
-#define NCPA_LINEARALGEBRA_DECLARE_FRIEND_BINARY_OPERATORS( _CLASSNAME_,    \
-                                                            _TYPENAME_ )    \
-    template<typename _TYPENAME_>                                           \
-    _CLASSNAME_<_TYPENAME_> operator+( const _CLASSNAME_<_TYPENAME_>& c1,   \
-                                       const _CLASSNAME_<_TYPENAME_>& c2 ); \
-    template<typename _TYPENAME_>                                           \
-    _CLASSNAME_<_TYPENAME_> operator+( const _CLASSNAME_<_TYPENAME_>& c1,   \
-                                       _TYPENAME_ c2 );                     \
-    template<typename _TYPENAME_>                                           \
-    _CLASSNAME_<_TYPENAME_> operator+( _TYPENAME_ c2,                       \
-                                       const _CLASSNAME_<_TYPENAME_>& c1 ); \
-    template<typename _TYPENAME_>                                           \
-    _CLASSNAME_<_TYPENAME_> operator-( const _CLASSNAME_<_TYPENAME_>& c1,   \
-                                       const _CLASSNAME_<_TYPENAME_>& c2 ); \
-    template<typename _TYPENAME_>                                           \
-    _CLASSNAME_<_TYPENAME_> operator-( const _CLASSNAME_<_TYPENAME_>& c1,   \
-                                       _TYPENAME_ c2 );                     \
-    template<typename ELEMENTTYPE>                                          \
-    _CLASSNAME_<_TYPENAME_> operator*( const _CLASSNAME_<_TYPENAME_>& c1,   \
-                                       const _CLASSNAME_<_TYPENAME_>& c2 ); \
-    template<typename _TYPENAME_>                                           \
-    _CLASSNAME_<_TYPENAME_> operator*( const _CLASSNAME_<_TYPENAME_>& c1,   \
-                                       _TYPENAME_ c2 );                     \
-    template<typename _TYPENAME_>                                           \
-    _CLASSNAME_<_TYPENAME_> operator*( _TYPENAME_ c2,                       \
-                                       const _CLASSNAME_<_TYPENAME_>& c1 );

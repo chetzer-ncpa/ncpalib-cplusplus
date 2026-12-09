@@ -47,9 +47,9 @@ claus@olemiss.edu
 #include "NCPA/exceptions.hpp"
 #include "NCPA/interpolation/abstract_spline_3d.hpp"
 #include "NCPA/interpolation/defines.hpp"
-#include "NCPA/interpolation/lanl/lanl_common.hpp"
+#include "NCPA/interpolation/lanl/Common.hpp"
 #include "NCPA/interpolation/lanl/lanl_declarations.hpp"
-#include "NCPA/interpolation/types.hpp"
+#include "NCPA/interpolation/declarations.hpp"
 #include "NCPA/math.hpp"
 #include "NCPA/types.hpp"
 
@@ -1060,9 +1060,12 @@ namespace NCPA {
                         dz = _z_vals[ kz + 1 ] - _z_vals[ kz ];
                         X  = ( z - _z_vals[ kz ] ) / dz;
 
+                        // MODIFIED FROM UPSTREAM LANL InfraGA:
+                        // Use _dfdy_slopes (the vertical cubic slopes of
+                        // df/dy computed in ready()) instead of _dfdx_slopes.
                         df = dfdy_kzp1 - dfdy_kz;
-                        A  = _dfdx_slopes[ kx ][ ky ][ kz ] * dz - df;
-                        B  = -_dfdx_slopes[ kx ][ ky ][ kz + 1 ] * dz + df;
+                        A  = _dfdy_slopes[ kx ][ ky ][ kz ] * dz - df;
+                        B  = -_dfdy_slopes[ kx ][ ky ][ kz + 1 ] * dz + df;
 
                         return dfdy_kz
                              + X
@@ -1140,9 +1143,12 @@ namespace NCPA {
                         dz = _z_vals[ kz + 1 ] - _z_vals[ kz ];
                         X  = ( z - _z_vals[ kz ] ) / dz;
 
+                        // MODIFIED FROM UPSTREAM LANL InfraGA:
+                        // Use _dfdy_slopes (the vertical cubic slopes of
+                        // df/dy computed in ready()) instead of _dfdx_slopes.
                         df = dfdy_kzp1 - dfdy_kz;
-                        A  = _dfdx_slopes[ kx ][ ky ][ kz ] * dz - df;
-                        B  = -_dfdx_slopes[ kx ][ ky ][ kz + 1 ] * dz + df;
+                        A  = _dfdy_slopes[ kx ][ ky ][ kz ] * dz - df;
+                        B  = -_dfdy_slopes[ kx ][ ky ][ kz + 1 ] * dz + df;
 
                         return df / dz
                              + ( 1.0 - 2.0 * X ) * ( A * ( 1.0 - X ) + B * X )

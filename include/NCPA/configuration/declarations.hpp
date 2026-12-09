@@ -1,104 +1,77 @@
+/**
+ * @file NCPA/configuration/declarations.hpp
+ * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
+ * @date December 4, 2026
+ * @version 1.0.0
+ * @brief Forward declarations and shared enumerations for `NCPA::config`.
+ *
+ * Declares core configuration, validation, argument-handling, and parsing
+ * types along with `NCPA::config::value_count_t` (argument value arity) and
+ * `NCPA::config::parse_result_t` (command-line parsing status codes).
+ *
+ * @code{.cpp}
+ * #include "NCPA/configuration/declarations.hpp"
+ *
+ * using namespace NCPA::config;
+ *
+ * bool is_required_arity( value_count_t vc ) {
+ *     return vc == value_count_t::ONE || vc == value_count_t::AT_LEAST_ONE;
+ * }
+ *
+ * bool is_parse_ok( parse_result_t status ) {
+ *     return status == parse_result_t::SUCCESS;
+ * }
+ * @endcode
+ */
 #pragma once
-
-// #include "NCPA/defines.hpp"
-#include "NCPA/configuration/arguments/declarations.hpp"
-#include "NCPA/configuration/exceptions.hpp"
-#include "NCPA/configuration/help/declarations.hpp"
-#include "NCPA/configuration/parameters/declarations.hpp"
-#include "NCPA/configuration/types/declarations.hpp"
-#include "NCPA/configuration/validation/declarations.hpp"
-#include "NCPA/exceptions.hpp"
-#include "NCPA/types.hpp"
-
-#include <complex>
-#include <functional>
-#include <map>
-#include <memory>
-#include <string>
-#include <unordered_map>
-#include <utility>
 
 namespace NCPA {
     namespace config {
-        
-        class Parser;
+        struct ValidationResult;
+        class Validation;
 
-        template<typename KEYTYPE = std::string>
-        class ConfigurationMap;
+        template<typename E, typename = void>
+        struct EnumMapping;
 
-        template<typename KEYTYPE = std::string>
+        class Parameter;
+        class Configuration;
+        template<typename Derived>
         class Configurable;
 
-        template<typename INTYPE, typename KEYTYPE = std::string>
-        class Mapping;
-
-        template<typename INTYPE, typename KEYTYPE = std::string>
-        using mapping_ptr_t = std::unique_ptr<Mapping<INTYPE, KEYTYPE>>;
-
-        template<typename T>
-        class can_use_from_string {
-                template<typename U>
-                static auto test( int )
-                    -> decltype( from_string(
-                                     std::declval<const std::string&>(),
-                                     std::declval<U&>() ),
-                                 std::true_type() );
-                template<typename>
-                static std::false_type test( ... );
-
-            public:
-                static constexpr bool value = decltype( test<T>( 0 ) )::value;
+        /**
+         * @brief Value arity specification for an `Argument`.
+         */
+        enum class value_count_t {
+            ZERO,        ///< Boolean flag taking no required value tokens.
+            ZERO_OR_ONE, ///< Optional single-value argument.
+            ONE,         ///< Required single-value argument.
+            ANY,         ///< Optional multi-value argument (zero or more values).
+            AT_LEAST_ONE ///< Required multi-value argument (one or more values).
         };
 
-        template<typename T>
-        typename std::enable_if<( std::is_integral<T>::value
-                                  && !( std::is_enum<T>::value
-                                        || std::is_same<T, bool>::value ) ),
-                                void>::type
-            parse_string( const std::string& str, T& val ) {
-            val = static_cast<T>( std::stoi( str ) );
-        }
+        /**
+         * @brief Status code returned by `CommandLineParser::parse()` and
+         *        `CommandLineParser::parse_and_apply()`.
+         */
+        enum class parse_result_t {
+            SUCCESS,                   ///< Parsing (and optional validation) succeeded.
+            NO_ARGUMENTS,              ///< No CLI tokens were supplied and no required arguments are missing.
+            HELP_REQUESTED,            ///< A help flag (`-h`, `--help`, or `--usage`) was encountered.
+            UNKNOWN_ARGUMENT,          ///< An unrecognized option name was encountered.
+            REQUIRED_ARGUMENT_MISSING, ///< One or more required (or active-mode-required) arguments were not supplied.
+            INVALID_MODE_ARGUMENT,     ///< A mode-scoped argument was supplied without an active parent mode flag.
+            PARSE_ERROR,               ///< Value conversion or custom apply callback threw an error.
+            VALIDATION_FAILED          ///< Parsed configuration failed one or more parameter validations.
+        };
 
-        template<typename T>
-        typename std::enable_if<std::is_floating_point<T>::value, void>::type
-            parse_string( const std::string& str, T& val ) {
-            val = static_cast<T>( std::stod( str ) );
-        }
-
-        template<typename T>
-        typename std::enable_if<( std::is_same<T, bool>::value ), void>::type
-            parse_string( const std::string& str, T& val ) {
-            val = ( str.size() > 0 && ( str[ 0 ] == 't' || str[ 0 ] == 'T' ) );
-        }
-
-        template<typename T>
-        typename std::enable_if<
-            ( !( std::is_arithmetic<T>::value )
-              && std::is_convertible<std::string, T>::value ),
-            void>::type
-            parse_string( const std::string& str, T& val ) {
-            val = str;
-        }
-
-        template<typename T>
-        typename std::enable_if<
-            ( !( std::is_arithmetic<T>::value
-                 || std::is_convertible<std::string, T>::value )
-              && can_use_from_string<T>::value ),
-            void>::type
-            parse_string( const std::string& str, T& val ) {
-            from_string( str, val );
-        }
-
-        template<typename T>
-        typename std::enable_if<
-            ( !( std::is_arithmetic<T>::value
-                 || std::is_convertible<std::string, T>::value
-                 || can_use_from_string<T>::value ) ),
-            void>::type
-            parse_string( const std::string& str, T& val ) {
-            throw NCPA::NotImplementedError(
-                "parse_string() not implemented for this type!" );
-        }
+        class Argument;
+        struct ArgumentGroup;
+        struct ModeMember;
+        struct ArgumentMode;
+        class ArgumentGroupBuilder;
+        class ArgumentModeBuilder;
+        class ArgumentSet;
+        struct ArgumentParseResult;
+        class CommandLineParser;
     }  // namespace config
 }  // namespace NCPA

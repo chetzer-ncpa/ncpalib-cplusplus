@@ -1,4 +1,4 @@
-#define NCPA_DEBUG_ON
+#define NCPA_DEFAULT_LOG_LEVEL NCPA::logging::log_level_t::DEBUG
 #include "NCPA/arrays.hpp"
 #include "NCPA/gtest.hpp"
 #include "NCPA/linearalgebra.hpp"

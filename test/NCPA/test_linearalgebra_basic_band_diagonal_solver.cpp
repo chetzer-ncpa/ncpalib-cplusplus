@@ -1,4 +1,4 @@
-#define NCPA_DEBUG_ON
+#define NCPA_DEFAULT_LOG_LEVEL NCPA::logging::log_level_t::DEBUG
 
 #include "NCPA/gtest.hpp"
 #include "NCPA/linearalgebra.hpp"
@@ -196,7 +196,7 @@ TEST_F( _TEST_TITLE_, SolverIsCorrectForRandomCase ) {
     solver.set_system_matrix( dmat );
     Vector<test_t> solution = solver.solve( invec );
     // cout << "solution = " << solution << endl;
-    for ( size_t i = 0; i < 4; i++ ) {
+    for ( size_t i = 0; i < n; i++ ) {
         EXPECT_NEAR( solution.get( i ), expected[ i ], 1.0e-10 );
     }
 }
@@ -217,7 +217,7 @@ TEST_F( _TEST_TITLE_, AlternateSolverIsCorrectForRandomCase ) {
     Vector<test_t> solution = solver.solve( rhs );
     Matrix<test_t> inverse  = dmat.invert();
     Vector<test_t> prod     = inverse * rhs;
-    for ( size_t i = 0; i < 4; i++ ) {
+    for ( size_t i = 0; i < n; i++ ) {
         EXPECT_NEAR( prod.get( i ), solution[ i ], 1.0e-10 );
     }
 }
@@ -238,7 +238,7 @@ TEST_F( _TEST_TITLE_, AlternateSolverIsCorrectForComplexRandomCase ) {
     Vector<ctest_t> solution = csolver.solve( rhs );
     Matrix<ctest_t> inverse  = cmat.invert();
     Vector<ctest_t> prod     = inverse * rhs;
-    for ( size_t i = 0; i < 4; i++ ) {
+    for ( size_t i = 0; i < n; i++ ) {
         EXPECT_NEAR( prod.get( i ).real(), solution[ i ].real(), 1.0e-10 );
         EXPECT_NEAR( prod.get( i ).imag(), solution[ i ].imag(), 1.0e-10 );
     }

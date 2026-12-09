@@ -3,13 +3,11 @@
 #include "NCPA/arrays/declarations.hpp"
 #include "NCPA/arrays/exceptions.hpp"
 
-// #include <array>
 #include <algorithm>
 #include <initializer_list>
-#include <iostream>
 #include <iterator>
-#include <sstream>
 #include <stdexcept>
+#include <utility>
 #include <vector>
 
 namespace NCPA {
@@ -18,11 +16,11 @@ namespace NCPA {
             template<typename T>
             class _as {
                 public:
-                    _as() : _val { 0 } {};
+                    _as() : _val {} {}
 
                     _as( const T& rhs ) : _val( rhs ) {}
 
-                    virtual ~_as() {}
+                    virtual ~_as() = default;
 
                     operator T() const { return _val; }
 
@@ -35,93 +33,34 @@ namespace NCPA {
                     T _val;
             };
 
-            // template<size_t N>
-            // using _dimarray = std::array<size_t, N>;
-            typedef std::vector<size_t> _dimarray;
+            using _dimarray = std::vector<size_t>;
 
-            // template<size_t N>
-            static inline _dimarray subdims( _dimarray dims ) {
+            inline _dimarray subdims( const _dimarray& dims ) {
                 _dimarray sub;
                 if (dims.size() > 1) {
                     sub.assign( dims.begin() + 1, dims.end() );
                 }
                 return sub;
             }
-
-            // template<size_t N>
-            // class _dimarray : public std::vector<size_t> {
-            //     public:
-            //         _dimarray() : std::vector<size_t>( N ) {}
-
-            //         _dimarray( const _dimarray& v ) :
-            //             std::vector<size_t>( v ) {}
-
-            //         _dimarray( const std::vector<size_t>& v ) :
-            //             std::vector<size_t>( v ) {
-            //             if (v.size() != N) {
-            //                 std::ostringstream oss;
-            //                 oss << "_dimarray(): For dimensionality " << N
-            //                     << ", expected dimension vector of size " <<
-            //                     N
-            //                     << ", got size " << v.size();
-            //                 throw std::invalid_argument( oss.str() );
-            //             }
-            //         }
-
-            //         _dimarray( _dimarray&& source ) noexcept :
-            //             _dimarray() {
-            //             swap( *this, source );
-            //         }
-
-            //         _dimarray& operator=( _dimarray other ) {
-            //             swap( *this, other );
-            //             return *this;
-            //         }
-
-            //         _dimarray& operator=( std::vector<size_t> other ) {
-            //             if (other.size() != this->size()) {
-            //                 throw std::invalid_argument(
-            //                     "_dimarray.operator=(): Dimension vectors "
-            //                     "must be "
-            //                     "the same size!" );
-            //             }
-            //             std::swap( static_cast<std::vector<size_t>&>( *this
-            //             ),
-            //                        other );
-            //             return *this;
-            //         }
-
-            //         virtual ~_dimarray() {}
-
-            //         friend void swap( _dimarray& a,
-            //                           _dimarray& b ) noexcept {
-            //             using std::swap;
-            //             swap( dynamic_cast<std::vector<size_t>&>( a ),
-            //                   dynamic_cast<std::vector<size_t>&>( b ) );
-            //         }
-
-            //         _dimarray subdims() const {
-            //             _dimarray sub;
-            //             for (size_t i = 1; i < this->size(); ++i) {
-            //                 sub[ i - 1 ] = this->at( i );
-            //             }
-            //             return sub;
-            //         }
-            // };
         }  // namespace details
 
         template<size_t N, typename T>
-        class ndvector : public std::vector<ndvector<N - 1, T>> {
-                typedef ndvector<N - 1, T> _subvector;
+        class [[deprecated( "Use SmartArray or SmartVector" )]] ndvector
+            : public std::vector<ndvector<N - 1, T>> {
+                using _subvector = ndvector<N - 1, T>;
 
             public:
                 using std::vector<ndvector<N - 1, T>>::operator[];
 
-                ndvector() {}
+                ndvector() = default;
 
                 ndvector( const details::_dimarray& dims ) {
+                    if (dims.size() != N) {
+                        throw InvalidRank(
+                            "ndvector: dimension vector size does not match "
+                            "rank" );
+                    }
                     _subvector sv( details::subdims( dims ) );
-                    // _subvector sv( dims.subdims() );
                     this->assign( dims[ 0 ], sv );
                 }
 
@@ -129,15 +68,18 @@ namespace NCPA {
                     ndvector<N, T>( details::_dimarray { dims } ) {}
 
                 ndvector( const std::vector<_subvector>& v ) {
-                    // _v = v;
                     this->assign( v.cbegin(), v.cend() );
                 }
 
                 ndvector( const std::initializer_list<_subvector>& ls ) :
                     ndvector( std::vector<_subvector>( ls ) ) {}
 
-                ndvector( const ndvector<N, T>& other ) :
-                    std::vector<_subvector>( other ) {}
+                ndvector( const ndvector<N, T>& other ) = default;
+                ndvector( ndvector<N, T>&& other ) noexcept = default;
+                ndvector<N, T>& operator=( const ndvector<N, T>& other )
+                    = default;
+                ndvector<N, T>& operator=( ndvector<N, T>&& other ) noexcept
+                    = default;
 
                 template<typename U>
                 ndvector( const ndvector<N, U>& other ) :
@@ -154,15 +96,14 @@ namespace NCPA {
                     return *this;
                 }
 
-                virtual ~ndvector() {}
+                virtual ~ndvector() = default;
 
                 friend void swap( ndvector<N, T>& a,
                                   ndvector<N, T>& b ) noexcept {
                     using std::swap;
                     swap(
-                        dynamic_cast<std::vector<ndvector<N - 1, T>>&>( a ),
-                        dynamic_cast<std::vector<ndvector<N - 1, T>>&>( b ) );
-                    // swap( a._v, b._v );
+                        static_cast<std::vector<ndvector<N - 1, T>>&>( a ),
+                        static_cast<std::vector<ndvector<N - 1, T>>&>( b ) );
                 }
 
                 T& operator[]( const std::initializer_list<size_t> inds ) {
@@ -175,16 +116,23 @@ namespace NCPA {
                 }
 
                 T& operator[]( const details::_dimarray& inds ) {
-                    if (inds[ 0 ] > this->size()) {
+                    if (inds.size() != N) {
+                        throw InvalidRank(
+                            "ndvector::operator[]: wrong number of indices" );
+                    }
+                    if (inds[ 0 ] >= this->size()) {
                         details::_dimarray dims = this->shape();
-                        dims[ 0 ]               = inds[ 0 ];
+                        dims[ 0 ]               = inds[ 0 ] + 1;
                         this->reshape( dims );
                     }
                     return this->at( inds[ 0 ] )[ details::subdims( inds ) ];
-                    // return this->at( inds[ 0 ] )[ inds.subdims() ];
                 }
 
                 const T& operator[]( const details::_dimarray& inds ) const {
+                    if (inds.size() != N) {
+                        throw InvalidRank(
+                            "ndvector::operator[]: wrong number of indices" );
+                    }
                     return this->at( inds[ 0 ] )[ details::subdims( inds ) ];
                 }
 
@@ -198,26 +146,32 @@ namespace NCPA {
                     for (auto it = this->begin(); it != this->end(); ++it) {
                         it->set( val );
                     }
-                    // this->assign( this->size(), val );
                 }
 
                 void reshape( const details::_dimarray& newshape ) {
+                    if (newshape.size() != N) {
+                        throw InvalidRank(
+                            "ndvector::reshape(): dimension vector size does "
+                            "not match rank" );
+                    }
                     this->resize( newshape[ 0 ] );
-                    // _v.resize( newshape[ 0 ] );
+                    const details::_dimarray sub = details::subdims( newshape );
                     for (size_t i = 0; i < newshape[ 0 ]; ++i) {
-                        this->at( i ).reshape( details::subdims( newshape ) );
-                        // _v[ i ].reshape( newshape.subdims() );
+                        this->at( i ).reshape( sub );
                     }
                 }
 
                 void reshape( const details::_dimarray& newshape,
                               const T& val ) {
+                    if (newshape.size() != N) {
+                        throw InvalidRank(
+                            "ndvector::reshape(): dimension vector size does "
+                            "not match rank" );
+                    }
                     this->resize( newshape[ 0 ] );
-                    // _v.resize( newshape[ 0 ] );
+                    const details::_dimarray sub = details::subdims( newshape );
                     for (size_t i = 0; i < newshape[ 0 ]; ++i) {
-                        // _v[ i ].reshape( newshape.subdims(), val );
-                        this->at( i ).reshape( details::subdims( newshape ),
-                                               val );
+                        this->at( i ).reshape( sub, val );
                     }
                 }
 
@@ -234,14 +188,11 @@ namespace NCPA {
                     details::_dimarray dims( N, 0 );
                     if (this->size() > 0) {
                         dims[ 0 ]                   = this->size();
-                        // dims[ 0 ]                 = _v.size();
                         details::_dimarray subshape = this->front().shape();
-                        // details::_dimarray subshape = _v[ 0
-                        // ].shape();
                         for (size_t i = 1; i < N; ++i) {
                             dims[ i ] = subshape[ i - 1 ];
                         }
-                    } 
+                    }
                     return dims;
                 }
 
@@ -259,7 +210,8 @@ namespace NCPA {
         };
 
         template<typename T>
-        class ndvector<1, T> : public std::vector<T> {
+        class [[deprecated( "Use SmartArray or SmartVector" )]] ndvector<1, T>
+            : public std::vector<T> {
             public:
                 using std::vector<T>::operator[];
                 using std::vector<T>::size;
@@ -285,10 +237,15 @@ namespace NCPA {
                 }
 
                 ndvector( const details::_dimarray& dims ) :
-                    ndvector<1, T>( dims[ 0 ] ) {}
+                    ndvector<1, T>( dims.empty() ? 0 : dims[ 0 ] ) {
+                    if (dims.size() != 1) {
+                        throw InvalidRank(
+                            "ndvector<1>: dimension vector must be size 1" );
+                    }
+                }
 
                 ndvector( const std::initializer_list<size_t>& dims ) :
-                    ndvector<1, T>( details::_dimarray { *dims.begin() } ) {}
+                    ndvector<1, T>( details::_dimarray { dims } ) {}
 
                 ndvector<1, T>& operator=( ndvector<1, T> other ) {
                     swap( *this, other );
@@ -300,24 +257,22 @@ namespace NCPA {
                     return *this;
                 }
 
-                virtual ~ndvector() {}
+                virtual ~ndvector() = default;
 
                 friend void swap( ndvector<1, T>& a,
                                   ndvector<1, T>& b ) noexcept {
                     using std::swap;
-                    swap( dynamic_cast<std::vector<T>&>( a ),
-                          dynamic_cast<std::vector<T>&>( b ) );
+                    swap( static_cast<std::vector<T>&>( a ),
+                          static_cast<std::vector<T>&>( b ) );
                 }
 
                 void set( const T& val ) { this->assign( this->size(), val ); }
 
                 details::_dimarray shape() const {
                     return details::_dimarray { this->size() };
-                    // dims[ 0 ] = this->size();
-                    // return dims;
                 }
 
-                void reshape( const std::vector<size_t> newsize ) {
+                void reshape( const std::vector<size_t>& newsize ) {
                     if (newsize.size() != 1) {
                         throw std::invalid_argument(
                             "ndvector<1>.reshape(): dimension vector must be "
@@ -326,7 +281,7 @@ namespace NCPA {
                     this->resize( newsize[ 0 ] );
                 }
 
-                void reshape( const std::vector<size_t> newsize,
+                void reshape( const std::vector<size_t>& newsize,
                               const T& val ) {
                     if (newsize.size() != 1) {
                         throw std::invalid_argument(
@@ -349,15 +304,19 @@ namespace NCPA {
                 }
 
                 T& operator[]( const std::vector<size_t>& inds ) {
+                    if (inds.size() != 1) {
+                        throw InvalidRank(
+                            "ndvector<1>::operator[]: expected 1 index" );
+                    }
                     return ( *this )[ inds[ 0 ] ];
-                    // return ( static_cast<std::vector<T>&>( *this )[ inds[0]
-                    // ] );
                 }
 
                 const T& operator[]( const std::vector<size_t>& inds ) const {
+                    if (inds.size() != 1) {
+                        throw InvalidRank(
+                            "ndvector<1>::operator[]: expected 1 index" );
+                    }
                     return ( *this )[ inds[ 0 ] ];
-                    // return ( static_cast<const std::vector<T>&>( *this )[
-                    // inds[0] ] );
                 }
 
                 void copy( const ndvector<1, T>& other ) {
@@ -374,7 +333,8 @@ namespace NCPA {
         };
 
         template<typename T>
-        class ndvector<0, T> : public details::_as<T> {
+        class [[deprecated( "Use SmartArray or SmartVector" )]] ndvector<0, T>
+            : public details::_as<T> {
             public:
                 ndvector() : details::_as<T>() {}
 
@@ -387,7 +347,7 @@ namespace NCPA {
                 ndvector( const ndvector<0, U>& other ) :
                     details::_as<T>( static_cast<T>( other._val ) ) {}
 
-                ndvector( ndvector<1, T>&& source ) noexcept :
+                ndvector( ndvector<0, T>&& source ) noexcept :
                     ndvector<0, T>() {
                     swap( *this, source );
                 }
@@ -402,13 +362,13 @@ namespace NCPA {
                     return *this;
                 }
 
-                virtual ~ndvector() {}
+                virtual ~ndvector() = default;
 
                 friend void swap( NCPA::arrays::ndvector<0, T>& a,
                                   NCPA::arrays::ndvector<0, T>& b ) noexcept {
                     using std::swap;
-                    swap( dynamic_cast<NCPA::arrays::details::_as<T>&>( a ),
-                          dynamic_cast<NCPA::arrays::details::_as<T>&>( b ) );
+                    swap( static_cast<NCPA::arrays::details::_as<T>&>( a ),
+                          static_cast<NCPA::arrays::details::_as<T>&>( b ) );
                 }
 
                 void copy( const ndvector<0, T>& other ) {
@@ -427,7 +387,8 @@ namespace NCPA {
          * @tparam T The type of data stored in the vector.
          */
         template<typename T>
-        class vector2d_t : public ndvector<2, T> {
+        class [[deprecated( "Use SmartArray<2, T> or SmartVector<T>" )]]
+        vector2d_t : public ndvector<2, T> {
             public:
                 using ndvector<2, T>::set;
 
@@ -443,7 +404,7 @@ namespace NCPA {
                  * @param nx2 Size of the second dimension.
                  * @param val Initial value for all elements.
                  */
-                vector2d_t( size_t nx1, size_t nx2, const T& val = (T)0 ) :
+                vector2d_t( size_t nx1, size_t nx2, const T& val = T {} ) :
                     ndvector<2, T>() {
                     this->resize2d( nx1, nx2, val );
                 }
@@ -468,7 +429,7 @@ namespace NCPA {
                  * @param val Value to fill in new elements.
                  */
                 virtual void resize2d( size_t nx1, size_t nx2,
-                                       const T& val = (T)0 ) {
+                                       const T& val = T {} ) {
                     this->reshape( { nx1, nx2 }, val );
                 }
 
@@ -496,7 +457,7 @@ namespace NCPA {
                  * @brief Fills the entire vector with a constant value.
                  * @param val The value to fill.
                  */
-                virtual void fill( T val ) { this->set( val ); }
+                virtual void fill( const T& val ) { this->set( val ); }
         };
 
         /**
@@ -505,7 +466,8 @@ namespace NCPA {
          * @tparam T The type of data stored in the vector.
          */
         template<typename T>
-        class vector3d_t : public ndvector<3, T> {
+        class [[deprecated( "Use SmartArray<3, T> or SmartVector<T>" )]]
+        vector3d_t : public ndvector<3, T> {
             public:
                 /**
                  * @brief Default constructor.
@@ -521,7 +483,7 @@ namespace NCPA {
                  * @param val Initial value for all elements.
                  */
                 vector3d_t( size_t nx1, size_t nx2, size_t nx3,
-                            const T& val = (T)0.0 ) :
+                            const T& val = T {} ) :
                     ndvector<3, T>() {
                     this->resize3d( nx1, nx2, nx3, val );
                 }
@@ -566,7 +528,7 @@ namespace NCPA {
                  * @param val Value to fill in new elements.
                  */
                 virtual void resize3d( size_t nx1, size_t nx2, size_t nx3,
-                                       const T& val = (T)0.0 ) {
+                                       const T& val = T {} ) {
                     this->reshape( { nx1, nx2, nx3 }, val );
                 }
 
@@ -590,7 +552,7 @@ namespace NCPA {
                  * @return The size of the requested dimension.
                  */
                 virtual size_t dim( size_t dimnum ) const {
-                    return this->shape()[ dimnum ];
+                    return this->shape().at( dimnum );
                 }
         };
 

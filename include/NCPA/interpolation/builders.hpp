@@ -1,16 +1,53 @@
+/**
+ * @file NCPA/interpolation/builders.hpp
+ * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
+ * @date December 4, 2026
+ * @version 1.0.0
+ * @brief Factory classes for constructing concrete interpolation engines.
+ *
+ * Defines `NCPA::interpolation::NewInterpolatorFactory` for the unified
+ * dimension-agnostic API (`interpolator_type_t` -> `spline_ptr_t<FloatType>`),
+ * alongside the deprecated legacy `InterpolatorFactory` for backwards
+ * compatibility.
+ *
+ * @code{.cpp}
+ * #include "NCPA/interpolation.hpp"
+ *
+ * using namespace NCPA::interpolation;
+ *
+ * if (NewInterpolatorFactory::can_build( interpolator_type_t::NEAREST_NEIGHBOR )) {
+ *     auto engine = NewInterpolatorFactory::build<double>(
+ *         interpolator_type_t::NEAREST_NEIGHBOR );
+ *     Interpolator<double> interp( std::move( engine ) );
+ * }
+ * @endcode
+ */
 #pragma once
 
 #include "NCPA/arrays.hpp"
 #include "NCPA/defines.hpp"
+
+
+
+// new API
+#include "NCPA/interpolation/abstract_spline.hpp"
+#include "NCPA/interpolation/declarations.hpp"
+#include "NCPA/interpolation/exceptions.hpp"
+#include "NCPA/interpolation/NearestNeighborSpline.hpp"
+#include "NCPA/interpolation/NearestNeighborSpline2D.hpp"
+
+// old API
 #include "NCPA/interpolation/abstract_spline_1d.hpp"
 #include "NCPA/interpolation/defines.hpp"
 #include "NCPA/interpolation/Extrapolator1D.hpp"
-#include "NCPA/interpolation/gsl.hpp"
 #include "NCPA/interpolation/Interpolator1D.hpp"
-#include "NCPA/interpolation/lanl.hpp"
 #include "NCPA/interpolation/nearest_neighbor_spline_1d.hpp"
 #include "NCPA/interpolation/stratified_spline_2d.hpp"
-#include "NCPA/interpolation/types.hpp"
+
+// both APIs
+#include "NCPA/interpolation/gsl.hpp"
+#include "NCPA/interpolation/lanl.hpp"
+
 #include "NCPA/math.hpp"
 #include "NCPA/types.hpp"
 
@@ -19,27 +56,134 @@
 
 namespace NCPA {
     namespace interpolation {
+
+        /**
+         * @brief Factory for instantiating concrete `abstract_spline` engines
+         *        from `interpolator_type_t`.
+         */
+        class NewInterpolatorFactory {
+            public:
+                /**
+                 * @brief Check whether the requested interpolator type is
+                 *        supported in the current build configuration.
+                 * @param interptype Interpolator type to query.
+                 * @return `true` if `build()` can construct an engine for
+                 *         @p interptype, `false` otherwise.
+                 */
+                static bool can_build( interpolator_type_t interptype ) {
+                    switch (interptype) {
+                        case interpolator_type_t::NEAREST_NEIGHBOR:
+                        case interpolator_type_t::NEAREST_NEIGHBOR_2D:
+#if NCPA_ENABLE_LANL
+                        case interpolator_type_t::LANL_LINEAR:
+                        case interpolator_type_t::LANL_CUBIC:
+                        case interpolator_type_t::LANL_NATURAL_2D:
+                        case interpolator_type_t::LANL_BICUBIC_2D:
+                        case interpolator_type_t::LANL_HYBRID_3D:
+#endif
+#if NCPA_ENABLE_GSL
+                        case interpolator_type_t::GSL_LINEAR:
+                        case interpolator_type_t::GSL_POLYNOMIAL:
+                        case interpolator_type_t::GSL_CUBIC:
+                        case interpolator_type_t::GSL_CUBIC_PERIODIC:
+                        case interpolator_type_t::GSL_AKIMA:
+                        case interpolator_type_t::GSL_AKIMA_PERIODIC:
+#  if NCPA_ENABLE_GSL_STEFFEN
+                        case interpolator_type_t::GSL_STEFFEN:
+#  endif
+#endif
+                            return true;
+                        default:
+                            return false;
+                    }
+                }
+
+                /**
+                 * @brief Construct a concrete spline engine for the specified
+                 *        interpolator type.
+                 * @tparam FloatType Floating-point scalar type (defaults to
+                 *         `double`).
+                 * @param interptype Interpolator type to construct.
+                 * @return Owning pointer to a newly allocated
+                 *         `abstract_spline<FloatType>`.
+                 * @throws UnsupportedInterpolator if @p interptype is
+                 *         unrecognized or its backend library is disabled.
+                 */
+                template<typename FloatType = double>
+                static spline_ptr_t<FloatType> build(
+                    interpolator_type_t interptype ) {
+                    switch (interptype) {
+                        case interpolator_type_t::NEAREST_NEIGHBOR:
+                            return std::make_unique<
+                                NearestNeighborSpline<FloatType>>();
+                        case interpolator_type_t::NEAREST_NEIGHBOR_2D:
+                            return std::make_unique<
+                                NearestNeighborSpline2D<FloatType>>();
+#if NCPA_ENABLE_LANL
+                        case interpolator_type_t::LANL_LINEAR:
+                            return std::make_unique<
+                                LANL::LinearSpline1D<FloatType>>();
+                        case interpolator_type_t::LANL_CUBIC:
+                            return std::make_unique<
+                                LANL::NaturalCubicSpline1D<FloatType>>();
+                        case interpolator_type_t::LANL_NATURAL_2D:
+                            return std::make_unique<
+                                LANL::NaturalSpline2D<FloatType>>();
+                        case interpolator_type_t::LANL_BICUBIC_2D:
+                            return std::make_unique<
+                                LANL::BicubicSpline2D<FloatType>>();
+                        case interpolator_type_t::LANL_HYBRID_3D:
+                            return std::make_unique<
+                                LANL::HybridSpline3D<FloatType>>();
+#endif
+#if NCPA_ENABLE_GSL
+                        case interpolator_type_t::GSL_LINEAR:
+                        case interpolator_type_t::GSL_AKIMA:
+                        case interpolator_type_t::GSL_AKIMA_PERIODIC:
+                        case interpolator_type_t::GSL_CUBIC_PERIODIC:
+                        case interpolator_type_t::GSL_CUBIC:
+                        case interpolator_type_t::GSL_POLYNOMIAL:
+#  if NCPA_ENABLE_GSL_STEFFEN
+                        case interpolator_type_t::GSL_STEFFEN:
+#  endif
+                            return std::make_unique<GSL::GSLSpline<FloatType>>(
+                                GSL::gsl_interpolator_type( interptype ) );
+#endif
+                        default:
+                            throw UnsupportedInterpolator(
+                                "Requested interpolator type "
+                                "unrecognized; either it is undefined, not "
+                                "applicable, or you don't have the libraries "
+                                "available." );
+                    }
+                }
+        };
+
+        // old API
         template<typename INDEPTYPE, typename DEPTYPE>
-        class InterpolatorFactory {
+        class [[deprecated(
+            "Use NCPA::interpolation::NewInterpolatorFactory or "
+            "Interpolator<T>(interpolator_type_t)" )]] InterpolatorFactory {
             public:
                 static bool can_build( interpolator_1d_type_t interptype ) {
                     switch (interptype) {
                         case interpolator_1d_type_t::NEAREST_NEIGHBOR:
+#if NCPA_ENABLE_LANL
                         case interpolator_1d_type_t::LANL_LINEAR:
                         case interpolator_1d_type_t::LANL_CUBIC:
-#ifdef NCPA_INTERPOLATION_GSL_INTERPOLATION_AVAILABLE
+#endif
+#if NCPA_ENABLE_GSL
                         case interpolator_1d_type_t::GSL_LINEAR:
                         case interpolator_1d_type_t::GSL_POLYNOMIAL:
                         case interpolator_1d_type_t::GSL_CUBIC:
                         case interpolator_1d_type_t::GSL_CUBIC_PERIODIC:
                         case interpolator_1d_type_t::GSL_AKIMA:
                         case interpolator_1d_type_t::GSL_AKIMA_PERIODIC:
-#  if GSL_MAJOR_VERSION >= 2
+#  if NCPA_ENABLE_GSL_STEFFEN
                         case interpolator_1d_type_t::GSL_STEFFEN:
 #  endif
 #endif
                             return true;
-                            break;
                         default:
                             return false;
                     }
@@ -48,10 +192,11 @@ namespace NCPA {
                 static bool can_build( interpolator_2d_type_t interptype ) {
                     switch (interptype) {
                         case interpolator_2d_type_t::NEAREST_NEIGHBOR:
+#if NCPA_ENABLE_LANL
                         case interpolator_2d_type_t::LANL_NATURAL:
                         case interpolator_2d_type_t::LANL_BICUBIC:
+#endif
                             return true;
-                            break;
                         default:
                             return false;
                     }
@@ -59,9 +204,10 @@ namespace NCPA {
 
                 static bool can_build( interpolator_3d_type_t interptype ) {
                     switch (interptype) {
+#if NCPA_ENABLE_LANL
                         case interpolator_3d_type_t::LANL_HYBRID:
                             return true;
-                            break;
+#endif
                         default:
                             return false;
                     }
@@ -79,6 +225,7 @@ namespace NCPA {
                                     new nearest_neighbor_spline_1d<
                                         INDEPTYPE, DEPTYPE>() ) );
                             break;
+#if NCPA_ENABLE_LANL
                         case interpolator_1d_type_t::LANL_LINEAR:
                             interp.set_engine(
                                 spline_engine_1d_t<INDEPTYPE, DEPTYPE>(
@@ -91,7 +238,8 @@ namespace NCPA {
                                     new LANL::natural_cubic_spline_1d<
                                         INDEPTYPE, DEPTYPE>() ) );
                             break;
-#ifdef NCPA_INTERPOLATION_GSL_INTERPOLATION_AVAILABLE
+#endif
+#if NCPA_ENABLE_GSL
                         case interpolator_1d_type_t::GSL_LINEAR:
                             interp.set_engine(
                                 spline_engine_1d_t<INDEPTYPE, DEPTYPE>(
@@ -128,7 +276,7 @@ namespace NCPA {
                                     new GSL::gsl_spline_1d<INDEPTYPE, DEPTYPE>(
                                         gsl_interp_akima_periodic ) ) );
                             break;
-#  if GSL_MAJOR_VERSION >= 2
+#  if NCPA_ENABLE_GSL_STEFFEN
                         case interpolator_1d_type_t::GSL_STEFFEN:
                             interp.set_engine(
                                 spline_engine_1d_t<INDEPTYPE, DEPTYPE>(
@@ -159,6 +307,7 @@ namespace NCPA {
                                     new nearest_neighbor_spline_2d<
                                         INDEPTYPE, DEPTYPE>() ) );
                             break;
+#if NCPA_ENABLE_LANL
                         case interpolator_2d_type_t::LANL_NATURAL:
                             interp.set_engine(
                                 spline_engine_2d_t<INDEPTYPE, DEPTYPE>(
@@ -171,6 +320,7 @@ namespace NCPA {
                                     new LANL::bicubic_spline_2d<INDEPTYPE,
                                                                 DEPTYPE>() ) );
                             break;
+#endif
                         default:
                             throw std::range_error(
                                 "Requested 2-D interpolator type "
@@ -204,7 +354,7 @@ namespace NCPA {
                                 "unrecognized; either it is undefined, not "
                                 "applicable, you don't have the libraries "
                                 "available, or you need to use a different "
-                                "build() method."  );
+                                "build() method." );
                     }
                     return interp;
                 }
@@ -215,12 +365,14 @@ namespace NCPA {
                     Interpolator3D<INDEPTYPE, DEPTYPE> interp;
 
                     switch (interptype) {
+#if NCPA_ENABLE_LANL
                         case interpolator_3d_type_t::LANL_HYBRID:
                             interp.set_engine(
                                 spline_engine_3d_t<INDEPTYPE, DEPTYPE>(
                                     new LANL::hybrid_spline_3d<INDEPTYPE,
                                                                DEPTYPE>() ) );
                             break;
+#endif
                         default:
                             std::ostringstream oss;
                             oss << "Requested 3-D interpolator type "

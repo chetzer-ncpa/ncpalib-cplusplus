@@ -1,4 +1,4 @@
-#define NCPA_DEBUG_ON
+#define NCPA_DEFAULT_LOG_LEVEL NCPA::logging::log_level_t::DEBUG
 #include "NCPA/arrays.hpp"
 #include "NCPA/gtest.hpp"
 #include "NCPA/linearalgebra.hpp"
@@ -600,6 +600,77 @@ TEST_F( _TEST_TITLE_, TimesOperatorWorksCorrectlyWithBlockMatrix ) {
     EXPECT_TRUE( C == ( Amat * Bmat ) );
     C = B * A;
     EXPECT_TRUE( C == ( Bmat * Amat ) );
+}
+
+TEST_F( _TEST_TITLE_, MatricesAndBlockMatricesUseCloneableFramework ) {
+    static_assert(
+        std::is_base_of_v<NCPA::CloneBase<abstract_matrix<double>>,
+                          abstract_matrix<double>> );
+    static_assert( NCPA::can_clone_to_v<dense_matrix<double>,
+                                        abstract_matrix<double>> );
+    static_assert( NCPA::can_clone_to_v<band_diagonal_matrix<double>,
+                                        abstract_matrix<double>> );
+    static_assert( NCPA::can_clone_to_v<symmetric_matrix<double>,
+                                        abstract_matrix<double>> );
+    static_assert( NCPA::can_clone_to_v<block_matrix<double>,
+                                        abstract_matrix<double>> );
+    static_assert( std::is_base_of_v<NCPA::ConcreteCloneBase<Matrix<double>>,
+                                     Matrix<double>> );
+    static_assert(
+        NCPA::can_clone_to_v<BlockMatrix<double>, Matrix<double>> );
+
+    // block_matrix: clone() deep-copies, default_clone() resets block_type to INVALID,
+    // fresh_clone() preserves block_type
+    block_matrix<double> bm( 2, 2, 2, 2, matrix_t::DENSE );
+    bm.identity();
+    auto bm_copy = bm.clone();
+    ASSERT_NE( bm_copy, nullptr );
+    EXPECT_EQ( bm_copy->rows(), 4u );
+    EXPECT_DOUBLE_EQ( bm_copy->get( 0, 0 ), 1.0 );
+
+    auto bm_fresh = bm.fresh_clone();
+    ASSERT_NE( bm_fresh, nullptr );
+    auto *bm_fresh_ptr = dynamic_cast<block_matrix<double> *>( bm_fresh.get() );
+    ASSERT_NE( bm_fresh_ptr, nullptr );
+    EXPECT_EQ( bm_fresh_ptr->block_type(), matrix_t::DENSE );
+
+    auto bm_def = bm.default_clone();
+    ASSERT_NE( bm_def, nullptr );
+    auto *bm_def_ptr = dynamic_cast<block_matrix<double> *>( bm_def.get() );
+    ASSERT_NE( bm_def_ptr, nullptr );
+    EXPECT_EQ( bm_def_ptr->block_type(), matrix_t::INVALID );
+
+    // symmetric_matrix chained Cloneable over band_diagonal_matrix
+    symmetric_matrix<double> sm( 3, 3, 1, false );
+    sm.set_diagonal( { 2.0, 2.0, 2.0 }, 0 ).set_diagonal( { 1.0, 1.0 }, 1 );
+    auto sm_copy = sm.clone();
+    ASSERT_NE( dynamic_cast<symmetric_matrix<double> *>( sm_copy.get() ),
+               nullptr );
+    EXPECT_DOUBLE_EQ( sm_copy->get( 1, 0 ), 1.0 );
+    auto sm_def = sm.default_clone();
+    ASSERT_NE( dynamic_cast<symmetric_matrix<double> *>( sm_def.get() ),
+               nullptr );
+    EXPECT_EQ( sm_def->rows(), 0u );
+
+    // Polymorphic Matrix / BlockMatrix cloning via ConcreteCloneBase + Cloneable
+    Matrix<test_t>& base_ref = blockmat;
+    std::unique_ptr<Matrix<test_t>> poly_copy = base_ref.clone();
+    ASSERT_NE( poly_copy, nullptr );
+    auto *bm_poly = dynamic_cast<BlockMatrix<test_t> *>( poly_copy.get() );
+    ASSERT_NE( bm_poly, nullptr );
+    EXPECT_EQ( bm_poly->block_rows(), blockmat.block_rows() );
+
+    std::unique_ptr<Matrix<test_t>> poly_def = base_ref.default_clone();
+    ASSERT_NE( poly_def, nullptr );
+    ASSERT_NE( dynamic_cast<BlockMatrix<test_t> *>( poly_def.get() ), nullptr );
+    EXPECT_FALSE( static_cast<bool>( *poly_def ) );
+
+    std::unique_ptr<Matrix<test_t>> m_copy = Imat.clone();
+    ASSERT_NE( m_copy, nullptr );
+    EXPECT_TRUE( *m_copy == Imat );
+    std::unique_ptr<Matrix<test_t>> m_def = Imat.default_clone();
+    ASSERT_NE( m_def, nullptr );
+    EXPECT_FALSE( static_cast<bool>( *m_def ) );
 }
 
 // TEST_F( _TEST_TITLE_, TimesOperatorWorksCorrectlyWithStandardMatrix ) {

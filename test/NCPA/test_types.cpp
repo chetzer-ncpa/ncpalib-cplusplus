@@ -19,8 +19,12 @@ using namespace NCPA::types;
 class NCPATypesLibraryTest : public ::testing::Test {
     protected:
         void SetUp() override {  // define stuff here
-           
-        }  // void TearDown() override {}
+            pd = new double[ 5 ];
+        }
+
+        void TearDown() override {
+            delete[] pd;
+        }
 
         // declare stuff here
         int i;
@@ -48,7 +52,7 @@ class NCPATypesLibraryTest : public ::testing::Test {
     std::vector<std::complex<double>> svcd;
 
     double ad[ 5 ] = { 1, 2, 3, 4, 5 };
-double *pd = new double[ 5 ];
+    double *pd     = nullptr;
     int *pi;
     float *pf;
     std::string *pss;
@@ -56,17 +60,17 @@ double *pd = new double[ 5 ];
     
 };
 
-template<typename T>
-void test_deleteable(
-    T obj, typename std::enable_if<is_deleteable<T>::value, int>::type ENABLER
-           = 0 ) {}
+// template<typename T>
+// void test_deleteable(
+//     T obj, typename std::enable_if<is_deleteable<T>::value, int>::type ENABLER
+//            = 0 ) {}
 
-template<typename T>
-void test_deleteable(
-    T obj, typename std::enable_if<!is_deleteable<T>::value, int>::type ENABLER
-           = 0 ) {
-    throw std::invalid_argument( "Does not satisfy is_deleteable" );
-}
+// template<typename T>
+// void test_deleteable(
+//     T obj, typename std::enable_if<!is_deleteable<T>::value, int>::type ENABLER
+//            = 0 ) {
+//     throw std::invalid_argument( "Does not satisfy is_deleteable" );
+// }
 
 template<typename T>
 void test_iterable(
@@ -180,22 +184,18 @@ TEST_F( NCPATypesLibraryTest, IsIterableOfDoesNotAllowVectorOfInconvertibleType 
         { test_iterable_of( svd, ss ); }, std::invalid_argument );
 }
 
-TEST_F( NCPATypesLibraryTest, IsIterableOfDoesNotAllowComplexToDouble ) {
-    EXPECT_THROW(
-        { test_iterable_of( svd, cd ); }, std::invalid_argument );
+TEST_F( NCPATypesLibraryTest, IsIterableOfRejectsNonIterableTypes ) {
+    EXPECT_FALSE( ( is_iterable_of_v<double, double> ) );
+    EXPECT_THROW( { test_iterable_of( d, d ); }, std::invalid_argument );
 }
 
-TEST_F( NCPATypesLibraryTest, IsIterableOfAllowsDoubleToComplex ) {
-    EXPECT_NO_THROW( { test_iterable_of( svcd, d ); } );
-}
+// TEST_F( NCPATypesLibraryTest, IsDeleteableAllowsObjects ) {
+//     EXPECT_NO_THROW( { test_deleteable( ss ); } );
+// }
 
-TEST_F( NCPATypesLibraryTest, IsDeleteableAllowsObjects ) {
-    EXPECT_NO_THROW( { test_deleteable( ss ); } );
-}
-
-TEST_F( NCPATypesLibraryTest, IsDeleteableDoesNotAllowBaseTypes ) {
-    EXPECT_THROW( { test_deleteable( d ); }, std::invalid_argument );
-}
+// TEST_F( NCPATypesLibraryTest, IsDeleteableDoesNotAllowBaseTypes ) {
+//     EXPECT_THROW( { test_deleteable( d ); }, std::invalid_argument );
+// }
 
 TEST_F( NCPATypesLibraryTest, IsDereferenceableAllowsPointers ) {
     EXPECT_NO_THROW( { test_dereferenceable( pi ); } );

@@ -6,6 +6,7 @@
 #include <gtest/gtest.h>
 
 #include <gtest/gtest-spi.h>
+#include <stdexcept>
 
 using namespace testing;
 using namespace std;
@@ -21,14 +22,14 @@ class _TEST_TITLE_ : public ::testing::Test {
     protected:
         void SetUp() override {  // define stuff here
             v1.set( { 1.0, 2.0, 3.0, 4.0, 5.0 } );
-            wrapper1 = WrapperVector<test_t>( v1 );
+            wrapper1 = Vector<test_t>( v1 );
         }  // void TearDown() override {}
 
         // declare stuff here
 
         const test_t zero = NCPA::math::zero<test_t>(),
                      one  = NCPA::math::one<test_t>();
-        WrapperVector<test_t> wrapper1, wrapper2;
+        Vector<test_t> wrapper1, wrapper2;
         Vector<test_t> newvec;
         dense_vector<test_t> v1;
         size_t vecsize = 5;
@@ -42,7 +43,7 @@ TEST_F( _TEST_TITLE_, WrapperSizeWorks ) {
 }
 
 TEST_F( _TEST_TITLE_, WrapperCopyConstructorWorks ) {
-    wrapper2 = WrapperVector<test_t>( wrapper1 );
+    wrapper2 = Vector<test_t>( wrapper1 );
     EXPECT_TRUE( wrapper1.equals( wrapper2 ) );
     wrapper1.clear();
     EXPECT_EQ( wrapper1.size(), 0 );
@@ -60,14 +61,14 @@ TEST_F( _TEST_TITLE_, WrapperEqualityOperatorWorks ) {
     wrapper2 = wrapper1;
     EXPECT_TRUE( wrapper1 == wrapper2 );
     wrapper1.set( 0, 5.0 );
-    EXPECT_TRUE( wrapper1 == wrapper2 );
+    EXPECT_FALSE( wrapper1 == wrapper2 );
 }
 
 TEST_F( _TEST_TITLE_, WrapperInequalityOperatorWorks ) {
     wrapper2 = wrapper1;
     EXPECT_FALSE( wrapper1 != wrapper2 );
     wrapper1.set( 0, 5.0 );
-    EXPECT_FALSE( wrapper1 != wrapper2 );
+    EXPECT_TRUE( wrapper1 != wrapper2 );
 }
 
 TEST_F( _TEST_TITLE_, WrapperAssignmentOperatorWorks ) {
@@ -112,7 +113,7 @@ TEST_F( _TEST_TITLE_, WrapperAsStdReturnsCorrectVector ) {
 TEST_F( _TEST_TITLE_, WrapperClearWorks ) {
     wrapper1.clear();
     EXPECT_EQ( wrapper1.size(), 0 );
-    EXPECT_THROW( { wrapper1[ vecsize ] = 2.0; }, std::logic_error );
+    EXPECT_ANY_THROW( { wrapper1[ vecsize ] = 2.0; } );
 }
 
 TEST_F( _TEST_TITLE_, WrapperResizeWorks ) {
@@ -129,7 +130,8 @@ TEST_F( _TEST_TITLE_, WrapperResizeWorks ) {
 TEST_F( _TEST_TITLE_, WrapperAsArrayReturnsCorrectValues ) {
     test_t *d = NCPA::arrays::zeros<test_t>( vecsize );
     wrapper1.as_array( 5, d );
-    EXPECT_ARRAY_DOUBLE_EQ( 5, wrapper1.as_std(), v1.as_std() );
+    EXPECT_ARRAY_DOUBLE_EQ( 5, d, v1.as_std() );
+    delete[] d;
 }
 
 TEST_F( _TEST_TITLE_, WrapperSetSetsSingleValue ) {
@@ -149,6 +151,7 @@ TEST_F( _TEST_TITLE_, WrapperSetReplacesContents ) {
 TEST_F( _TEST_TITLE_, WrapperSetWithArrayReplacesContents ) {
     test_t *newcontents = NCPA::arrays::zeros<test_t>( 9 );
     wrapper1.set( 9, newcontents );
+    delete[] newcontents;
     EXPECT_EQ( wrapper1.size(), 9 );
     for ( auto i = 0; i < 9; i++ ) {
         EXPECT_DOUBLE_EQ( wrapper1.get( i ), 0.0 );

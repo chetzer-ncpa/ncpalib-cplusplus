@@ -1,7 +1,10 @@
 #pragma once
 
-#include "NCPA/interpolation/defines.hpp"
-#include "NCPA/interpolation/types.hpp"
+#include "NCPA/extern.hpp"
+
+#if NCPA_ENABLE_LANL
+#  include "NCPA/interpolation/defines.hpp"
+#include "NCPA/interpolation/declarations.hpp"
 
 namespace NCPA {
     namespace interpolation {
@@ -23,3 +26,4 @@ namespace NCPA {
         }  // namespace LANL
     }  // namespace interpolation
 }  // namespace NCPA
+#endif

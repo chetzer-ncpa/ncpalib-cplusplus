@@ -544,3 +544,260 @@ TEST_F( _TEST_TITLE_, StratifiedAtmosphere3DReadsProperly ) {
     EXPECT_DOUBLE_EQ( test_3datmos.get( "U", 100.0, 0.0, 2.1 ),
                       test_atmos.get( "U", 2.1 ) );
 }
+
+// =============================================================================
+// Modern unified Atmosphere, AtmosphericProperty, and Configurable Reader tests
+// =============================================================================
+
+TEST_F( _TEST_TITLE_, ModernCalculationsFixesWork ) {
+    using NCPA::units::WithUnits;
+    auto rho = tp2d( WithUnits<double>( 288.15, "K" ),
+                     WithUnits<double>( 101325.0, "Pa" ) );
+    ASSERT_TRUE( rho.has_units() );
+    EXPECT_TRUE( rho.get_units()->equals(
+        NCPA::units::Units::from_string( "kg/m3" ) ) );
+    EXPECT_NEAR( rho.get(), 101325.0 / ( 287.0 * 288.15 ), 1e-12 );
+
+    auto c_t  = t2c( WithUnits<double>( 288.15, "K" ) );
+    auto c_pd = pd2c( WithUnits<double>( 101325.0, "Pa" ), rho );
+    EXPECT_NEAR( c_t.get(), c_pd.get(), 1e-10 );
+    EXPECT_NEAR( c2t( c_t ).get(), 288.15, 1e-10 );
+
+    WithUnits<std::vector<double>> u( std::vector<double> { 3.0, 6.0 }, "m/s" );
+    WithUnits<std::vector<double>> v( std::vector<double> { 4.0, 8.0 }, "m/s" );
+    auto ws_km = uv2ws( u, v, NCPA::units::Units::from_string( "km/s" ) );
+    EXPECT_TRUE( ws_km.get_units()->equals(
+        NCPA::units::Units::from_string( "km/s" ) ) );
+    EXPECT_NEAR( ws_km.get()[ 0 ], 0.005, 1e-12 );
+    EXPECT_NEAR( ws_km.get()[ 1 ], 0.010, 1e-12 );
+
+    auto wd    = uv2wd( u, v );
+    auto wc_km = w2wc( ws_km, wd, 90.0,
+                       NCPA::units::Units::from_string( "km/s" ) );
+    EXPECT_TRUE( wc_km.get_units()->equals(
+        NCPA::units::Units::from_string( "km/s" ) ) );
+    EXPECT_NEAR( wc_km.get()[ 0 ], 0.003, 1e-12 );
+
+    for (double zkm : { 10.0, 50.0, 120.0 }) {
+        auto a = attenuation_sutherland_bass(
+            WithUnits<double>( zkm, "km" ), WithUnits<double>( 250.0, "K" ),
+            WithUnits<double>( 100.0, "Pa" ),
+            WithUnits<double>( 0.0014, "kg/m3" ), 0.5 );
+        EXPECT_TRUE( std::isfinite( a.get() ) && a.get() > 0.0 );
+    }
+}
+
+TEST_F( _TEST_TITLE_, UnifiedAtmosphereMixedDimPropertiesWork ) {
+    using NCPA::arrays::SmartArray;
+    using NCPA::units::WithUnits;
+
+    Atmosphere atm( { "x", "y", "z" } );
+    axis_units_t ax( std::vector<double> { 0.0, 1.0, 2.0, 3.0 }, "km" );
+    axis_units_t ay( std::vector<double> { 0.0, 1.0, 2.0, 3.0 }, "km" );
+    axis_units_t az( std::vector<double> { 0.0, 1.0, 2.0, 3.0 }, "km" );
+    atm.set_axis( "x", ax ).set_axis( "y", ay ).set_axis( "z", az );
+
+    atm.add_property( "GAMMA", 1.4 );
+    axis_units_t p_vals( std::vector<double> { 1000.0, 900.0, 800.0, 700.0 },
+                         "mbar" );
+    atm.add_property(
+        "P",
+        AtmosphericProperty( az, p_vals,
+                             NCPA::interpolation::interpolator_type_t::LANL_LINEAR ),
+        { "z" } );
+
+    SmartArray<2, double> z0_arr( 4, 4 );
+    for (size_t i = 0; i < 4; ++i) {
+        for (size_t j = 0; j < 4; ++j) {
+            z0_arr.at( i, j ) = 10.0 * i + 20.0 * j;
+        }
+    }
+    atm.add_property( "Z0",
+                      AtmosphericProperty( ax, ay, grid_units_t<2>( z0_arr, "m" ) ),
+                      { "x", "y" } );
+
+    SmartArray<3, double> u_arr( 4, 4, 4 );
+    for (size_t i = 0; i < 4; ++i) {
+        for (size_t j = 0; j < 4; ++j) {
+            for (size_t k = 0; k < 4; ++k) {
+                u_arr.at( i, j, k ) = 2.0 * i + 3.0 * j + 4.0 * k;
+            }
+        }
+    }
+    atm.add_property( "U", grid_units_t<3>( u_arr, "m/s" ) );
+
+    EXPECT_EQ( atm.get_keys().size(), 4u );
+    EXPECT_EQ( atm.get_scalar_keys().size(), 1u );
+    EXPECT_EQ( atm.get_vector_keys().size(), 3u );
+    EXPECT_FALSE( atm.is_stratified() );
+
+    EXPECT_DOUBLE_EQ( atm.eval_f( "GAMMA" ), 1.4 );
+    EXPECT_DOUBLE_EQ( atm.get( "GAMMA", 1.5, 1.5, 1.5 ), 1.4 );
+    EXPECT_NEAR( atm.eval_f( "P", 1.5, 2.5, 1.5 ), 850.0, 1e-12 );
+    EXPECT_DOUBLE_EQ( atm.eval_df( "P", 1.5, 2.5, 1.5, "x" ), 0.0 );
+    EXPECT_NEAR( atm.eval_df( "P", 1.5, 2.5, 1.5, "z" ), -100.0, 1e-12 );
+    EXPECT_NEAR( atm.get( "Z0", 1.5, 2.5 ), 65.0, 1e-10 );
+    EXPECT_DOUBLE_EQ( atm.eval_df( "Z0", 1.5, 2.5, 1.5, "z" ), 0.0 );
+    EXPECT_NEAR( atm.eval_f( "U", 1.5, 2.5, 1.5 ), 16.5, 1e-10 );
+    EXPECT_NEAR( atm.get_first_derivative( "U", 1.5, 2.5, 1.5, "z" ), 4.0,
+                 1e-10 );
+
+    atm.convert_axis_units( "z", "m" );
+    EXPECT_NEAR( atm.eval_f( "P", 1.5, 2.5, 1500.0 ), 850.0, 1e-12 );
+    atm.copy_property( "P", "P2" );
+    EXPECT_TRUE( atm.contains_key( "P2" ) );
+    atm.remove_property( "P2" );
+    EXPECT_FALSE( atm.contains_key( "P2" ) );
+}
+
+TEST_F( _TEST_TITLE_, ConfigurableReadersRead1DAnd2DFormats ) {
+    using NCPA::units::WithUnits;
+
+    auto r1 = AtmosphereReaderFactory::build( reader_type_t::NCPAPROP_1D );
+    r1.set_parameter( "filename", filename1d );
+    Atmosphere a1 = r1.read();
+    EXPECT_EQ( a1.dimensions(), 1u );
+    EXPECT_EQ( a1.axis_label( 0 ), "Z" );
+    EXPECT_EQ( a1.size( 0 ), 2001u );
+    EXPECT_NEAR( a1.eval_f( "T", WithUnits<double>( 1000.0, "m" ) ), 282.5091,
+                 1e-4 );
+    EXPECT_TRUE( a1.is_stratified() );
+
+    auto r2 = AtmosphereReaderFactory::build( reader_type_t::NCPAPROP_2D );
+    r2.set_parameter( "filename", filename2d )
+        .set_parameter( "range_units", std::string( "km" ) )
+        .set_parameter( "mode", std::string( "piecewise_stratified" ) );
+    Atmosphere a2_pw = r2.read();
+    EXPECT_EQ( a2_pw.dimensions(), 2u );
+    EXPECT_TRUE( a2_pw.same( 0.0, 100.0 ) );
+    EXPECT_FALSE( a2_pw.same( 100.0, 200.0 ) );
+    EXPECT_TRUE( a2_pw.same( 200.0, 400.0 ) );
+    EXPECT_DOUBLE_EQ( a2_pw.eval_df( "T", 200.0, 1.0, "R" ), 0.0 );
+
+    r2.set_parameter( "mode", reader_mode_t::GRID );
+    Atmosphere a2_grid = r2.read();
+    EXPECT_FALSE( a2_grid.is_stratified() );
+    EXPECT_NEAR( a2_grid.eval_f( "T", 0.0, 0.0 ), 288.2, 1e-3 );
+
+    r2.set_parameter( "mode", reader_mode_t::STRATIFIED );
+    Atmosphere a2_strat = r2.read();
+    EXPECT_TRUE( a2_strat.is_stratified() );
+    EXPECT_DOUBLE_EQ( a2_strat.eval_f( "T", 0.0, 1.0 ),
+                      a2_strat.eval_f( "T", 500.0, 1.0 ) );
+}
+
+TEST_F( _TEST_TITLE_, AtmosphereReadersUseCloneableFramework ) {
+    static_assert(
+        std::is_base_of_v<NCPA::CloneBase<abstract_atmosphere_reader>,
+                          abstract_atmosphere_reader> );
+    static_assert(
+        NCPA::can_clone_to_v<NCPAPropReader1D, abstract_atmosphere_reader> );
+    static_assert(
+        NCPA::can_clone_to_v<NCPAPropReader2D, abstract_atmosphere_reader> );
+
+    // 1-D reader: clone() preserves configured parameters; default_clone() resets them
+    NCPAPropReader1D r1( filename1d );
+    reader_ptr_t r1_copy = r1.clone();
+    ASSERT_NE( r1_copy, nullptr );
+    EXPECT_EQ( r1_copy->get_parameter<std::string>( "filename" ), filename1d );
+    r1_copy->set_parameter( "filename", std::string( "other.ncpaprop" ) );
+    EXPECT_EQ( r1.get_parameter<std::string>( "filename" ), filename1d );
+
+    reader_ptr_t r1_default = r1.default_clone();
+    ASSERT_NE( r1_default, nullptr );
+    EXPECT_TRUE( r1_default->get_parameter<std::string>( "filename" ).empty() );
+    EXPECT_TRUE( r1_default->has_parameter( "header_filename" ) );
+
+    // 2-D reader: clone() preserves mode/range_units/filename; default_clone() restores defaults
+    NCPAPropReader2D r2( filename2d, reader_mode_t::PIECEWISE_STRATIFIED, "m" );
+    reader_ptr_t r2_copy = r2.clone();
+    ASSERT_NE( r2_copy, nullptr );
+    EXPECT_EQ( r2_copy->get_parameter<std::string>( "filename" ), filename2d );
+    EXPECT_EQ( r2_copy->get_parameter<reader_mode_t>( "mode" ),
+               reader_mode_t::PIECEWISE_STRATIFIED );
+    EXPECT_EQ( r2_copy->get_parameter<std::string>( "range_units" ), "m" );
+
+    reader_ptr_t r2_default = r2.default_clone();
+    ASSERT_NE( r2_default, nullptr );
+    EXPECT_TRUE( r2_default->get_parameter<std::string>( "filename" ).empty() );
+    EXPECT_EQ( r2_default->get_parameter<reader_mode_t>( "mode" ),
+               reader_mode_t::GRID );
+    EXPECT_EQ( r2_default->get_parameter<std::string>( "range_units" ), "km" );
+
+    // Value-semantics AtmosphereReader wrapper deep copy via polymorphic clone()
+    AtmosphereReader wrapped( r1.clone() );
+    AtmosphereReader wrapped_copy( wrapped );
+    wrapped_copy.set_parameter( "filename", std::string( "changed.ncpaprop" ) );
+    EXPECT_EQ( wrapped.get_parameter<std::string>( "filename" ), filename1d );
+    Atmosphere atm = wrapped.read();
+    EXPECT_EQ( atm.dimensions(), 1u );
+}
+
+TEST_F( _TEST_TITLE_, AtmosphericPropertiesUseCloneableFramework ) {
+    static_assert(
+        std::is_base_of_v<NCPA::CloneBase<AtmosphericPropertyBase>,
+                          AtmosphericPropertyBase> );
+    static_assert(
+        NCPA::can_clone_to_v<ScalarProperty, AtmosphericPropertyBase> );
+    static_assert(
+        NCPA::can_clone_to_v<GridProperty<1>, AtmosphericPropertyBase> );
+    static_assert(
+        NCPA::can_clone_to_v<GridProperty<2>, AtmosphericPropertyBase> );
+    static_assert(
+        NCPA::can_clone_to_v<GridProperty<3>, AtmosphericPropertyBase> );
+    static_assert( NCPA::can_clone_to_v<PiecewiseStratifiedProperty,
+                                        AtmosphericPropertyBase> );
+
+    // ScalarProperty: clone() deep-copies value/units; default_clone() creates zero unitless scalar
+    ScalarProperty sp( 150.0, "m" );
+    property_ptr_t sp_copy = sp.clone();
+    ASSERT_NE( sp_copy, nullptr );
+    EXPECT_EQ( sp_copy->dimensions(), 0u );
+    EXPECT_DOUBLE_EQ( sp_copy->eval_f( nullptr, 0 ), 150.0 );
+    sp_copy->convert_units( NCPA::units::KILOMETERS );
+    EXPECT_DOUBLE_EQ( sp.eval_f( nullptr, 0 ), 150.0 );
+    EXPECT_DOUBLE_EQ( sp_copy->eval_f( nullptr, 0 ), 0.15 );
+
+    property_ptr_t sp_def = sp.default_clone();
+    ASSERT_NE( sp_def, nullptr );
+    EXPECT_EQ( sp_def->dimensions(), 0u );
+    EXPECT_EQ( sp_def->get_units(), nullptr );
+    EXPECT_DOUBLE_EQ( sp_def->eval_f( nullptr, 0 ), 0.0 );
+
+    // GridProperty<1>: clone() preserves grid/values; default_clone() creates empty 1-D grid
+    axis_units_t z( { 0.0, 1.0, 2.0 }, "km" );
+    axis_units_t t( { 300.0, 290.0, 280.0 }, "K" );
+    GridProperty<1> gp( z, t );
+    property_ptr_t gp_copy = gp.clone();
+    ASSERT_NE( gp_copy, nullptr );
+    double c1 = 1.5;
+    EXPECT_EQ( gp_copy->dimensions(), 1u );
+    EXPECT_NEAR( gp_copy->eval_f( &c1, 1 ), 285.0, 1e-9 );
+    gp_copy->convert_units( NCPA::units::CELSIUS );
+    EXPECT_NEAR( gp.eval_f( &c1, 1 ), 285.0, 1e-9 );
+    EXPECT_NEAR( gp_copy->eval_f( &c1, 1 ), 285.0 - 273.15, 1e-9 );
+
+    property_ptr_t gp_def = gp.default_clone();
+    ASSERT_NE( gp_def, nullptr );
+    EXPECT_EQ( gp_def->dimensions(), 1u );
+    EXPECT_EQ( gp_def->size( 0 ), 0u );
+
+    // PiecewiseStratifiedProperty: clone() deep-copies profiles; default_clone() creates empty 2-D property
+    axis_units_t r( { 0.0, 100.0 }, "km" );
+    std::vector<AtmosphericProperty> profs;
+    profs.emplace_back( std::make_unique<GridProperty<1>>( z, t ) );
+    axis_units_t t2( { 280.0, 270.0, 260.0 }, "K" );
+    profs.emplace_back( std::make_unique<GridProperty<1>>( z, t2 ) );
+    PiecewiseStratifiedProperty pw( r, std::move( profs ) );
+
+    property_ptr_t pw_copy = pw.clone();
+    ASSERT_NE( pw_copy, nullptr );
+    double c2[ 2 ] = { 80.0, 1.0 };
+    EXPECT_EQ( pw_copy->dimensions(), 2u );
+    EXPECT_NEAR( pw_copy->eval_f( c2, 2 ), 270.0, 1e-9 );
+
+    property_ptr_t pw_def = pw.default_clone();
+    ASSERT_NE( pw_def, nullptr );
+    EXPECT_EQ( pw_def->dimensions(), 2u );
+    EXPECT_THROW( { (void)pw_def->size( 0 ); }, std::logic_error );
+}

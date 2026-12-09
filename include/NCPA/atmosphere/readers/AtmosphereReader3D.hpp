@@ -23,7 +23,8 @@
 
 namespace NCPA {
     namespace atmos {
-        class AtmosphereReader3D {
+        class [[deprecated( "Use NCPA::atmos::AtmosphereReader" )]]
+        AtmosphereReader3D {
             public:
                 AtmosphereReader3D() {}
 

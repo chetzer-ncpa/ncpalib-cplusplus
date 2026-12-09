@@ -14,7 +14,7 @@
 
 #include <gtest/gtest-spi.h>
 
-#ifdef HAVE_GSL_INTERPOLATION_LIBRARY
+#if NCPA_ENABLE_GSL
 #  include "gsl/gsl_interp.h"
 #  include "gsl/gsl_spline.h"
 #  include "gsl/gsl_version.h"

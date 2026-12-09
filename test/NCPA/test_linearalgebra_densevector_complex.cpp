@@ -7,6 +7,7 @@
 
 #include <complex>
 #include <memory>
+#include <numeric>
 #include <vector>
 
 #include <gtest/gtest-spi.h>
@@ -122,7 +123,8 @@ TEST_F( NCPALinearAlgebraComplexDenseVectorTest, CountNonzeroIndicesIsCorrect ) 
 }
 
 TEST_F( NCPALinearAlgebraComplexDenseVectorTest, NonzeroIndicesReportedCorrectly ) {
-    vector<size_t> inds = NCPA::arrays::index_vector<size_t>( vecsize );
+    vector<size_t> inds( vecsize );
+    std::iota( inds.begin(), inds.end(), size_t { 0 } );
     EXPECT_ARRAY_EQ( 5, dvec_std.nonzero_indices(), inds );
 }
 

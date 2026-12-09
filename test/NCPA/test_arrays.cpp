@@ -927,3 +927,241 @@ TEST_F( _TEST_TITLE_, SmartVectorCanRerank ) {
         EXPECT_EQ( val, 0 );
     }
 }
+
+TEST_F( _TEST_TITLE_, SmartVectorCanSqueeze ) {
+    SmartVector<int> large( 3, 1, 3 );
+    int val = 1;
+    for (auto& lval : large) {
+        lval = val++;
+    }
+    ASSERT_EQ( large.size(), 9 );
+    ASSERT_EQ( large.rank(), 3 );
+    SmartVector<int> small = large.squeeze();
+    EXPECT_EQ( small.rank(), 2 );
+    EXPECT_EQ( small.size(), large.size() );
+
+    auto lit = large.begin();
+    auto sit = small.begin();
+    while (lit != large.end() && sit != small.end()) {
+        EXPECT_EQ( *(lit++), *(sit++) );
+    }
+}
+
+namespace {
+    template<typename View, typename = void>
+    struct has_fill : std::false_type {};
+
+    template<typename View>
+    struct has_fill<View, std::void_t<decltype( std::declval<View&>().fill( 0 ) )>>
+        : std::true_type {};
+
+    template<typename View, typename = void>
+    struct has_zero : std::false_type {};
+
+    template<typename View>
+    struct has_zero<View, std::void_t<decltype( std::declval<View&>().zero() )>>
+        : std::true_type {};
+
+    template<typename View, typename = void>
+    struct has_clear : std::false_type {};
+
+    template<typename View>
+    struct has_clear<View, std::void_t<decltype( std::declval<View&>().clear() )>>
+        : std::true_type {};
+}  // namespace
+
+TEST_F( _TEST_TITLE_, SmartVectorConstSliceIsReadOnlyAndWorks ) {
+    const SmartVector<int>& csv = sv;
+    auto cview                  = csv.slice( 0, 2 );
+    static_assert(
+        std::is_same_v<decltype( cview ), SmartVectorView<const int>>,
+        "const SmartVector::slice must return SmartVectorView<const T>" );
+    static_assert(
+        std::is_same_v<decltype( cview( 0, 0 ) ), const int&>,
+        "Const view element access must return const T&" );
+    static_assert( !has_fill<decltype( cview )>::value,
+                   "fill() must be disabled on SmartVectorView<const T>" );
+    static_assert( !has_zero<decltype( cview )>::value,
+                   "zero() must be disabled on SmartVectorView<const T>" );
+    static_assert( !has_clear<decltype( cview )>::value,
+                   "clear() must be disabled on SmartVectorView<const T>" );
+    static_assert( has_fill<SmartVectorView<int>>::value,
+                   "fill() must remain enabled on mutable SmartVectorView<T>" );
+
+    // Verify values via slice(), operator[], nested slice(), and iteration
+    for (size_t j = 0; j < dims[ 1 ]; ++j) {
+        auto sub = cview.slice( 0, j );
+        static_assert(
+            std::is_same_v<decltype( sub ), SmartVectorView<const int>> );
+        auto sub_idx = csv[ 2 ][ j ];
+        static_assert(
+            std::is_same_v<decltype( sub_idx ), SmartVectorView<const int>> );
+        for (size_t k = 0; k < dims[ 2 ]; ++k) {
+            int expected = 200 + static_cast<int>( j ) * 10
+                         + static_cast<int>( k );
+            EXPECT_EQ( cview( j, k ), expected );
+            EXPECT_EQ( cview.get( j, k ), expected );
+            EXPECT_EQ( sub( k ), expected );
+            EXPECT_EQ( sub_idx( k ), expected );
+        }
+    }
+
+    // Flatten, materialize into owning SmartVector / SmartArray, and convert
+    // mutable view -> const view
+    auto flat = cview.flatten();
+    EXPECT_EQ( flat.size(), dims[ 1 ] * dims[ 2 ] );
+    SmartVector<int> materialized_sv( cview );
+    EXPECT_EQ( materialized_sv.shape(), cview.shape() );
+    EXPECT_EQ( materialized_sv( 1, 2 ), cview( 1, 2 ) );
+    SmartArray<2, int> materialized_sa( cview );
+    EXPECT_EQ( materialized_sa( 1, 2 ), cview( 1, 2 ) );
+
+    SmartVectorView<int> mview = sv.slice( 0, 2 );
+    SmartVectorView<const int> converted( mview );
+    EXPECT_EQ( converted( 1, 2 ), mview( 1, 2 ) );
+    // Slicing a const-ref to a mutable view also yields a const view
+    const SmartVectorView<int>& cmview = mview;
+    auto from_const_mview              = cmview.slice( 0, 1 );
+    static_assert( std::is_same_v<decltype( from_const_mview ),
+                                  SmartVectorView<const int>> );
+    EXPECT_EQ( from_const_mview( 2 ), mview( 1, 2 ) );
+}
+
+TEST_F( _TEST_TITLE_, SmartArrayConstSliceIsReadOnlyAndWorks ) {
+    const SmartArray<3, int>& csa = sa;
+    auto cview                    = csa.slice( 0, 2 );
+    static_assert(
+        std::is_same_v<decltype( cview ), SmartArrayView<2, const int>>,
+        "const SmartArray::slice must return SmartArrayView<N-1, const T>" );
+    static_assert(
+        std::is_same_v<decltype( cview( 0, 0 ) ), const int&>,
+        "Const array view element access must return const T&" );
+    static_assert( !has_fill<decltype( cview )>::value,
+                   "fill() must be disabled on SmartArrayView<N, const T>" );
+    static_assert( !has_zero<decltype( cview )>::value,
+                   "zero() must be disabled on SmartArrayView<N, const T>" );
+    static_assert( !has_clear<decltype( cview )>::value,
+                   "clear() must be disabled on SmartArrayView<N, const T>" );
+    static_assert(
+        has_fill<SmartArrayView<2, int>>::value,
+        "fill() must remain enabled on mutable SmartArrayView<N, T>" );
+
+    // Verify values via slice(), operator[], nested slice(), and 1-D indexing
+    for (size_t j = 0; j < dims[ 1 ]; ++j) {
+        auto sub = cview.slice( 0, j );
+        static_assert(
+            std::is_same_v<decltype( sub ), SmartArrayView<1, const int>> );
+        auto sub_idx = csa[ 2 ][ j ];
+        static_assert(
+            std::is_same_v<decltype( sub_idx ), SmartArrayView<1, const int>> );
+        for (size_t k = 0; k < dims[ 2 ]; ++k) {
+            int expected = 200 + static_cast<int>( j ) * 10
+                         + static_cast<int>( k );
+            EXPECT_EQ( cview( j, k ), expected );
+            EXPECT_EQ( cview.get( j, k ), expected );
+            EXPECT_EQ( sub( k ), expected );
+            EXPECT_EQ( sub_idx[ k ], expected );
+        }
+    }
+
+    // Materialize into owning SmartArray / SmartVector and convert mutable ->
+    // const view
+    SmartArray<2, int> materialized_sa( cview );
+    EXPECT_EQ( materialized_sa( 1, 2 ), cview( 1, 2 ) );
+    SmartVector<int> materialized_sv( cview );
+    EXPECT_EQ( materialized_sv( 1, 2 ), cview( 1, 2 ) );
+
+    SmartArrayView<2, int> mview = sa.slice( 0, 2 );
+    SmartArrayView<2, const int> converted( mview );
+    EXPECT_EQ( converted( 1, 2 ), mview( 1, 2 ) );
+    // Slicing a const-ref to a mutable view also yields a const view
+    const SmartArrayView<2, int>& cmview = mview;
+    auto from_const_mview                = cmview.slice( 0, 1 );
+    static_assert( std::is_same_v<decltype( from_const_mview ),
+                                  SmartArrayView<1, const int>> );
+    EXPECT_EQ( from_const_mview[ 2 ], mview( 1, 2 ) );
+}
+
+TEST_F( _TEST_TITLE_, OdometerWorksWithStdVectorAndStdArray ) {
+    // 1. Default-constructed vector odometer is not ready and done
+    Odometer odo_def;
+    static_assert(
+        std::is_same_v<decltype( odo_def ), Odometer<std::vector<size_t>>> );
+    EXPECT_FALSE( odo_def.ready() );
+    EXPECT_TRUE( odo_def.done() );
+    EXPECT_FALSE( static_cast<bool>( odo_def ) );
+
+    // 2. Braced-init-list CTAD -> Odometer<std::vector<size_t>>
+    Odometer odo_init( { 2, 3 } );
+    static_assert(
+        std::is_same_v<decltype( odo_init ), Odometer<std::vector<size_t>>> );
+    ASSERT_TRUE( odo_init.ready() );
+    std::vector<std::vector<size_t>> visited_vec;
+    while (odo_init) {
+        visited_vec.push_back( odo_init.tap() );
+    }
+    EXPECT_TRUE( odo_init.done() );
+    EXPECT_EQ( visited_vec,
+               ( std::vector<std::vector<size_t>> { { 0, 0 },
+                                                    { 0, 1 },
+                                                    { 0, 2 },
+                                                    { 1, 0 },
+                                                    { 1, 1 },
+                                                    { 1, 2 } } ) );
+    EXPECT_EQ( odo_init.max_reading(), ( std::vector<size_t> { 1, 2 } ) );
+
+    // Re-setting limits with a different rank resizes _current cleanly
+    odo_init.set_limits( { 2, 1, 2 } );
+    ASSERT_TRUE( odo_init.ready() );
+    EXPECT_EQ( odo_init.current(), ( std::vector<size_t> { 0, 0, 0 } ) );
+    EXPECT_EQ( odo_init.tap(), ( std::vector<size_t> { 0, 0, 0 } ) );
+    EXPECT_EQ( odo_init.tap(), ( std::vector<size_t> { 0, 0, 1 } ) );
+
+    // 3. Default-constructed std::array odometer is zero-initialized & not ready
+    Odometer<std::array<size_t, 3>> odo_arr_def;
+    EXPECT_FALSE( odo_arr_def.ready() );
+    EXPECT_TRUE( odo_arr_def.done() );
+    EXPECT_EQ( odo_arr_def.current(), ( std::array<size_t, 3> { 0, 0, 0 } ) );
+
+    // 4. CTAD from std::array (e.g., SmartArray::shape())
+    std::array<size_t, 2> arr_limits { 2, 3 };
+    Odometer odo_arr( arr_limits );
+    static_assert(
+        std::is_same_v<decltype( odo_arr ),
+                       Odometer<std::array<size_t, 2>>> );
+    ASSERT_TRUE( odo_arr.ready() );
+    std::vector<std::array<size_t, 2>> visited_arr;
+    while (odo_arr) {
+        visited_arr.push_back( odo_arr.tap() );
+    }
+    EXPECT_TRUE( odo_arr.done() );
+    EXPECT_EQ( visited_arr,
+               ( std::vector<std::array<size_t, 2>> { { 0, 0 },
+                                                      { 0, 1 },
+                                                      { 0, 2 },
+                                                      { 1, 0 },
+                                                      { 1, 1 },
+                                                      { 1, 2 } } ) );
+    EXPECT_EQ( odo_arr.max_reading(), ( std::array<size_t, 2> { 1, 2 } ) );
+
+    // Resetting a std::array odometer restarts from all zeros
+    odo_arr.reset();
+    ASSERT_TRUE( static_cast<bool>( odo_arr ) );
+    EXPECT_EQ( odo_arr.current(), ( std::array<size_t, 2> { 0, 0 } ) );
+
+    // Zero extent makes odometer not ready
+    odo_arr.set_limits( { 2, 0 } );
+    EXPECT_FALSE( odo_arr.ready() );
+    EXPECT_TRUE( odo_arr.done() );
+    EXPECT_EQ( odo_arr.max_reading(), ( std::array<size_t, 2> { 0, 0 } ) );
+
+    // SmartArray::indices() and SmartVector::indices() both work via Odometer
+    SmartArray<2, int> sa2( 2, 2 );
+    auto sa_inds = sa2.indices();
+    EXPECT_EQ( sa_inds, ( std::vector<std::array<size_t, 2>> {
+                            { 0, 0 }, { 0, 1 }, { 1, 0 }, { 1, 1 } } ) );
+    SmartVector<int> sv2( 2, 2 );
+    auto sv_inds = sv2.indices();
+    EXPECT_EQ( sv_inds, ( std::vector<std::vector<size_t>> {
+                            { 0, 0 }, { 0, 1 }, { 1, 0 }, { 1, 1 } } ) );
+}

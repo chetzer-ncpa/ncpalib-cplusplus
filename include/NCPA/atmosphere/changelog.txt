@@ -1,0 +1,1 @@
+2026-12-08  v1.1.0  AtmosphericPropertyBase.hpp, ScalarProperty.hpp, GridProperty.hpp, PiecewiseStratifiedProperty.hpp: Migrate AtmosphericPropertyBase to NCPA::CloneBase and concrete property subclasses to NCPA::Cloneable instead of manual clone() overrides.

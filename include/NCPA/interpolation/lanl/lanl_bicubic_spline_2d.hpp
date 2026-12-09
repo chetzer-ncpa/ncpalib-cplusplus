@@ -47,9 +47,9 @@ claus@olemiss.edu
 #include "NCPA/exceptions.hpp"
 #include "NCPA/interpolation/abstract_spline_2d.hpp"
 #include "NCPA/interpolation/defines.hpp"
-#include "NCPA/interpolation/lanl/lanl_common.hpp"
+#include "NCPA/interpolation/lanl/Common.hpp"
 #include "NCPA/interpolation/lanl/lanl_declarations.hpp"
-#include "NCPA/interpolation/types.hpp"
+#include "NCPA/interpolation/declarations.hpp"
 #include "NCPA/math.hpp"
 #include "NCPA/types.hpp"
 #include <array>
@@ -425,37 +425,77 @@ namespace NCPA {
                         ny2_up = std::min( ny2 + 1, _length_y - 1 );
                         ny2_dn = ny2 - 1;
 
+                        // MODIFIED FROM UPSTREAM LANL InfraGA:
+                        // The unit-square bicubic Hermite conversion matrix
+                        // expects corner values of f, df/du = (df/dx)*dx,
+                        // df/dv = (df/dy)*dy, and d2f/dudv = (d2f/dxdy)*dx*dy
+                        // where u = (x - x[nx1])/dx and v = (y - y[ny1])/dy.
+                        // Upstream InfraGA omitted the finite-difference
+                        // denominators (overestimating interior slopes by ~2x)
+                        // and used a single diagonal difference
+                        // f(i+1,j+1) - f(i-1,j-1) for X[12..15] instead of the
+                        // four-point mixed-partial stencil. Scaling by actual
+                        // grid spacing fixes both issues, restores C1
+                        // continuity across cells, reproduces linear/bilinear
+                        // surfaces exactly, and supports non-uniform grids.
+                        const INDEPTYPE dx  = _x_vals[ nx2 ] - _x_vals[ nx1 ];
+                        const INDEPTYPE dy  = _y_vals[ ny2 ] - _y_vals[ ny1 ];
+                        const INDEPTYPE dx1 = _x_vals[ nx1_up ] - _x_vals[ nx1_dn ];
+                        const INDEPTYPE dx2 = _x_vals[ nx2_up ] - _x_vals[ nx2_dn ];
+                        const INDEPTYPE dy1 = _y_vals[ ny1_up ] - _y_vals[ ny1_dn ];
+                        const INDEPTYPE dy2 = _y_vals[ ny2_up ] - _y_vals[ ny2_dn ];
+
                         X[ 0 ] = _f_vals[ nx1 ][ ny1 ];
                         X[ 1 ] = _f_vals[ nx2 ][ ny1 ];
                         X[ 2 ] = _f_vals[ nx1 ][ ny2 ];
                         X[ 3 ] = _f_vals[ nx2 ][ ny2 ];
 
-                        X[ 4 ] = _f_vals[ nx1_up ][ ny1 ]
-                               - _f_vals[ nx1_dn ][ ny1 ];
-                        X[ 5 ] = _f_vals[ nx2_up ][ ny1 ]
-                               - _f_vals[ nx2_dn ][ ny1 ];
-                        X[ 6 ] = _f_vals[ nx1_up ][ ny2 ]
-                               - _f_vals[ nx1_dn ][ ny2 ];
-                        X[ 7 ] = _f_vals[ nx2_up ][ ny2 ]
-                               - _f_vals[ nx2_dn ][ ny2 ];
+                        X[ 4 ] = ( _f_vals[ nx1_up ][ ny1 ]
+                                   - _f_vals[ nx1_dn ][ ny1 ] )
+                               * ( dx / dx1 );
+                        X[ 5 ] = ( _f_vals[ nx2_up ][ ny1 ]
+                                   - _f_vals[ nx2_dn ][ ny1 ] )
+                               * ( dx / dx2 );
+                        X[ 6 ] = ( _f_vals[ nx1_up ][ ny2 ]
+                                   - _f_vals[ nx1_dn ][ ny2 ] )
+                               * ( dx / dx1 );
+                        X[ 7 ] = ( _f_vals[ nx2_up ][ ny2 ]
+                                   - _f_vals[ nx2_dn ][ ny2 ] )
+                               * ( dx / dx2 );
 
-                        X[ 8 ] = _f_vals[ nx1 ][ ny1_up ]
-                               - _f_vals[ nx1 ][ ny1_dn ];
-                        X[ 9 ] = _f_vals[ nx2 ][ ny1_up ]
-                               - _f_vals[ nx2 ][ ny1_dn ];
-                        X[ 10 ] = _f_vals[ nx1 ][ ny2_up ]
-                                - _f_vals[ nx1 ][ ny2_dn ];
-                        X[ 11 ] = _f_vals[ nx2 ][ ny2_up ]
-                                - _f_vals[ nx2 ][ ny2_dn ];
+                        X[ 8 ]  = ( _f_vals[ nx1 ][ ny1_up ]
+                                    - _f_vals[ nx1 ][ ny1_dn ] )
+                                * ( dy / dy1 );
+                        X[ 9 ]  = ( _f_vals[ nx2 ][ ny1_up ]
+                                    - _f_vals[ nx2 ][ ny1_dn ] )
+                                * ( dy / dy1 );
+                        X[ 10 ] = ( _f_vals[ nx1 ][ ny2_up ]
+                                    - _f_vals[ nx1 ][ ny2_dn ] )
+                                * ( dy / dy2 );
+                        X[ 11 ] = ( _f_vals[ nx2 ][ ny2_up ]
+                                    - _f_vals[ nx2 ][ ny2_dn ] )
+                                * ( dy / dy2 );
 
-                        X[ 12 ] = _f_vals[ nx1_up ][ ny1_up ]
-                                - _f_vals[ nx1_dn ][ ny1_dn ];
-                        X[ 13 ] = _f_vals[ nx2_up ][ ny1_up ]
-                                - _f_vals[ nx2_dn ][ ny1_dn ];
-                        X[ 14 ] = _f_vals[ nx1_up ][ ny2_up ]
-                                - _f_vals[ nx1_dn ][ ny2_dn ];
-                        X[ 15 ] = _f_vals[ nx2_up ][ ny2_up ]
-                                - _f_vals[ nx2_dn ][ ny2_dn ];
+                        X[ 12 ] = ( _f_vals[ nx1_up ][ ny1_up ]
+                                    - _f_vals[ nx1_up ][ ny1_dn ]
+                                    - _f_vals[ nx1_dn ][ ny1_up ]
+                                    + _f_vals[ nx1_dn ][ ny1_dn ] )
+                                * ( ( dx * dy ) / ( dx1 * dy1 ) );
+                        X[ 13 ] = ( _f_vals[ nx2_up ][ ny1_up ]
+                                    - _f_vals[ nx2_up ][ ny1_dn ]
+                                    - _f_vals[ nx2_dn ][ ny1_up ]
+                                    + _f_vals[ nx2_dn ][ ny1_dn ] )
+                                * ( ( dx * dy ) / ( dx2 * dy1 ) );
+                        X[ 14 ] = ( _f_vals[ nx1_up ][ ny2_up ]
+                                    - _f_vals[ nx1_up ][ ny2_dn ]
+                                    - _f_vals[ nx1_dn ][ ny2_up ]
+                                    + _f_vals[ nx1_dn ][ ny2_dn ] )
+                                * ( ( dx * dy ) / ( dx1 * dy2 ) );
+                        X[ 15 ] = ( _f_vals[ nx2_up ][ ny2_up ]
+                                    - _f_vals[ nx2_up ][ ny2_dn ]
+                                    - _f_vals[ nx2_dn ][ ny2_up ]
+                                    + _f_vals[ nx2_dn ][ ny2_dn ] )
+                                * ( ( dx * dy ) / ( dx2 * dy2 ) );
 
                         for ( int j = 0; j < 16; j++ ) {
                             A[ j ] = 0.0;

@@ -11,7 +11,8 @@
 
 namespace NCPA {
     namespace atmos {
-        class AtmosphericProperty1D {
+        class [[deprecated(
+            "Use NCPA::atmos::AtmosphericProperty" )]] AtmosphericProperty1D {
             public:
                 AtmosphericProperty1D() {}
 

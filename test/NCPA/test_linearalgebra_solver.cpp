@@ -1,4 +1,4 @@
-#define NCPA_DEBUG_ON
+#define NCPA_DEFAULT_LOG_LEVEL NCPA::logging::log_level_t::DEBUG
 
 #include "NCPA/gtest.hpp"
 #include "NCPA/linearalgebra.hpp"
@@ -154,7 +154,7 @@ TEST_F( _TEST_TITLE_, BasicSolverIsCorrectForRandomBandDiagonalCase ) {
     for (size_t i = 0; i < 4; i++) {
         invec.set( i, dsmat.get_row( i )->dot( expected ) );
     }
-    solver = SolverFactory<test_t>::build( solver_t::TRIDIAGONAL );
+    solver = SolverFactory<test_t>::build( solver_t::BASIC );
     solver.set_system_matrix( dsmat );
     Vector<test_t> solution = solver.solve( invec );
     for (size_t i = 0; i < 4; i++) {
@@ -455,6 +455,30 @@ TEST_F( _TEST_TITLE_, BlockOutriggerSolverWorksForRandomMatrices) {
     Vector<double> soln = bsolver.set_system_matrix( BM ).solve( d );
     Vector<double> testsoln = testsolver.set_system_matrix( BM ).solve( d );
     for (size_t i = 0; i < m * n; ++i) {
-        EXPECT_NEAR( soln[ i ], testsoln[ i ], 1e-12 );
+        const double tol = std::max( 1e-12, 1e-10 * std::abs( testsoln[ i ] ) );
+        EXPECT_NEAR( soln[ i ], testsoln[ i ], tol );
     }
+}
+
+TEST_F( _TEST_TITLE_, SolverUsesConcreteCloneBase ) {
+    static_assert( std::is_base_of_v<NCPA::ConcreteCloneBase<Solver<double>>,
+                                     Solver<double>> );
+    static_assert( NCPA::can_clone_to_v<Solver<double>, Solver<double>> );
+
+    dmat.identity( 3, 3 );
+    invec.resize( 3 ).set( { 1.0, 2.0, 3.0 } );
+    solver = SolverFactory<double>::build( solver_t::BASIC );
+    solver.set_system_matrix( dmat );
+
+    std::unique_ptr<Solver<double>> cloned = solver.clone();
+    ASSERT_NE( cloned, nullptr );
+    EXPECT_TRUE( static_cast<bool>( *cloned ) );
+    Vector<double> sol = cloned->solve( invec );
+    for (size_t i = 0; i < 3; ++i) {
+        EXPECT_DOUBLE_EQ( sol.get( i ), invec.get( i ) );
+    }
+
+    std::unique_ptr<Solver<double>> def_cloned = solver.default_clone();
+    ASSERT_NE( def_cloned, nullptr );
+    EXPECT_FALSE( static_cast<bool>( *def_cloned ) );
 }

@@ -6,8 +6,8 @@
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
 
-#include <cstring>
-#include <list>
+#include <cmath>
+#include <complex>
 #include <stdexcept>
 #include <vector>
 
@@ -21,95 +21,62 @@ using namespace NCPA::units;
 
 class _TEST_TITLE_ : public ::testing::Test {
     protected:
-        void SetUp() override {  // define stuff here
+        void SetUp() override {
             M  = Unit( "m", { "meters" } );
             MM = Unit( "mm", { "millimeters" }, &M, 1.0e-3 );
             KM = Unit( "km", { "kilometers" }, &M, 1.0e3 );
 
             K    = Unit( "K", { "Kelvin" } );
-            C    = Unit( "C", { "degrees C", "Celsius", "degC" }, &K, 1.0,
-                         273.15 );
-            F    = Unit( "F", { "degrees F", "Fahrenheit", "degF" }, &C,
-                         5.0 / 9.0, -32.0 );
-            FAKE = Unit( "FAKE", {}, &F, 1.0, 0.0, -5.0 );
+            C    = Unit(
+                "C", { "degrees C", "Celsius", "degC" }, &K,
+                []( double c ) { return c + 273.15; },
+                []( double k ) { return k - 273.15; } );
+            F    = Unit(
+                "F", { "degrees F", "Fahrenheit", "degF" }, &C,
+                []( double f ) { return ( f - 32.0 ) * 5.0 / 9.0; },
+                []( double c ) { return c * 9.0 / 5.0 + 32.0; } );
+            FAKE = Unit(
+                "FAKE", {}, &F,
+                []( double v ) { return v - 5.0; },
+                []( double v ) { return v + 5.0; } );
 
             testval1 = 4.35;
 
             Cvec = { 0.0, 100.0, 200.0 };
             Fvec = { 32.0, 212.0, 392.0 };
-            Carr = NCPA::arrays::zeros<double>( 3 );
-            std::memcpy( Carr, &Cvec[ 0 ], 3 * sizeof( double ) );
-            Farr = NCPA::arrays::zeros<double>( 3 );
-            std::memcpy( Farr, &Fvec[ 0 ], 3 * sizeof( double ) );
 
-            freezing  = ScalarWithUnits<>( 0.0, CELSIUS );
-            boiling   = ScalarWithUnits<>( 100.0, CELSIUS );
-            halfway   = ScalarWithUnits<>( 50.0, CELSIUS );
-            s1        = ScalarWithUnits<>( boiling );
-            s2        = ScalarWithUnits<>( freezing );
-            firstLeg  = ScalarWithUnits<>( 10.0, METERS );
-            secondLeg = ScalarWithUnits<>( 20.0, METERS );
-            thirdLeg  = ScalarWithUnits<>( 0.03, KILOMETERS );
+            freezing  = WithUnits<double>( 0.0, CELSIUS );
+            boiling   = WithUnits<double>( 100.0, CELSIUS );
+            halfway   = WithUnits<double>( 50.0, CELSIUS );
+            s1        = WithUnits<double>( boiling );
+            s2        = WithUnits<double>( freezing );
+            firstLeg  = WithUnits<double>( 10.0, METERS );
+            secondLeg = WithUnits<double>( 20.0, METERS );
+            thirdLeg  = WithUnits<double>( 0.03, KILOMETERS );
 
-            v2 = VectorWithUnits<>( 10, kms, KILOMETERS );
-            v3 = VectorWithUnits<>( 10, kms, "kilometers" );
-            ScalarWithUnits<> s( 10.0, CELSIUS );
-            v4 = VectorWithUnits<>( 10, s );
-            v5 = VectorWithUnits<>( 10, 10.0, CELSIUS );
-            v6 = VectorWithUnits<>( v4 );
-            // v7 = VectorWithUnits<>( 5, svec );
-            v8 = VectorWithUnits<>( hottemps, CELSIUS );
-            v9 = VectorWithUnits<>( hottemps, "F" );
-            v0 = VectorWithUnits<>();
+            v2 = WithUnits<std::vector<double>>( kms, KILOMETERS );
+            v3 = WithUnits<std::vector<double>>( kms, "kilometers" );
+            WithUnits<double> s( 10.0, CELSIUS );
+            v4 = WithUnits<std::vector<double>>( s );
+            v5 = WithUnits<std::vector<double>>( { 10.0 }, CELSIUS );
+            v6 = WithUnits<std::vector<double>>( v4 );
+            v8 = WithUnits<std::vector<double>>( hottemps, CELSIUS );
+            v9 = WithUnits<std::vector<double>>( hottemps, "F" );
+            v0 = WithUnits<std::vector<double>>();
+        }
 
-            size_t nd = 5;
-            // double **testnums = NCPA::arrays::zeros<double>( 5, 5 );
-            NCPA::arrays::vector2d_t<double> testnums( 5, 5 );
-            for ( auto i = 0; i < 5; ++i ) {
-                for ( auto j = 0; j < 5; ++j ) {
-                    testnums[ i ][ j ] = (double)i * 10.0;
-                }
-            }
-            v2d_2 = Vector2DWithUnits<double>( testnums, CELSIUS );
-            v2d_3 = Vector2DWithUnits<double>( 5, 5, 10.0, CELSIUS );
-
-            NCPA::arrays::vector3d_t<double> testnums3( 5, 5, 5 );
-            for ( auto i = 0; i < 5; ++i ) {
-                for ( auto j = 0; j < 5; ++j ) {
-                    for ( auto k = 0; k < 5; ++k ) {
-                        testnums3[ i ][ j ][ k ] = (double)i * 10.0;
-                    }
-                }
-            }
-            v3d_2 = Vector3DWithUnits<double>( testnums3, CELSIUS );
-            v3d_3 = Vector3DWithUnits<double>( 5, 5, 5, 10.0, CELSIUS );
-        }  // void TearDown() override {}
-
-        // declare stuff here
         Unit M, MM, KM, K, C, F, FAKE;
         double testval1;
         std::vector<double> Cvec, Fvec;
-        double *Carr, *Farr;
 
-        ScalarWithUnits<> freezing, boiling, halfway, s0, s1, s2;
-        ScalarWithUnits<> firstLeg, secondLeg, thirdLeg;
+        WithUnits<double> freezing, boiling, halfway, s0, s1, s2;
+        WithUnits<double> firstLeg, secondLeg, thirdLeg;
 
-        VectorWithUnits<> v1, v2, v3, v4, v5, v6, v8, v9, v0;
-        double kms[ 10 ]
-            = { 1.0, 2.0, 3.0, 4.0, 5.0, 4.0, 3.0, 2.0, 1.0, 0.0 };
-        vector<double> temps        = { 10, 20, 30, 40, 50 };
-        vector<double> hottemps     = { 50, 60, 70, 80, 90, 100 };
-        ScalarWithUnits<> svec[ 5 ] = {
-            ScalarWithUnits<>( 10.0, CELSIUS ),
-            ScalarWithUnits<>( 20.0, CELSIUS ),
-            ScalarWithUnits<>( 30.0, CELSIUS ),
-            ScalarWithUnits<>( 40.0, CELSIUS ),
-            ScalarWithUnits<>( 50.0, CELSIUS ),
-        };
-        double all10[ 10 ] = { 10, 10, 10, 10, 10, 10, 10, 10, 10, 10 };
-
-        Vector2DWithUnits<double> v2d_1, v2d_2, v2d_3;
-        Vector3DWithUnits<double> v3d_1, v3d_2, v3d_3;
+        WithUnits<std::vector<double>> v1, v2, v3, v4, v5, v6, v8, v9, v0;
+        std::vector<double> kms = { 1.0, 2.0, 3.0, 4.0, 5.0,
+                                    4.0, 3.0, 2.0, 1.0, 0.0 };
+        std::vector<double> temps    = { 10, 20, 30, 40, 50 };
+        std::vector<double> hottemps = { 50, 60, 70, 80, 90, 100 };
 };
 
 TEST_F( _TEST_TITLE_, ReferenceReturnedCorrectly ) {
@@ -135,13 +102,26 @@ TEST_F( _TEST_TITLE_, BaseReferencesSelfIdentify ) {
 
 TEST_F( _TEST_TITLE_, EqualsReturnsTrueForEquality ) {
     EXPECT_TRUE( C.equals( C ) );
-    Unit Cdup
-        = Unit( "Cdup", { "degrees C", "Celsius", "degC" }, &K, 1.0, 273.15 );
-    EXPECT_TRUE( Cdup.equals( C ) );
+    Unit Ccopy(
+        "C", { "degrees C", "Celsius", "degC" }, &K,
+        []( double c ) { return c + 273.15; },
+        []( double k ) { return k - 273.15; } );
+    EXPECT_TRUE( Ccopy.equals( C ) );
 }
 
 TEST_F( _TEST_TITLE_, EqualsReturnsFalseForInequality ) {
     EXPECT_FALSE( C.equals( F ) );
+    EXPECT_FALSE( C.equals( nullptr ) );
+    Unit Crenamed(
+        "Cdup", { "degrees C", "Celsius", "degC" }, &K,
+        []( double c ) { return c + 273.15; },
+        []( double k ) { return k - 273.15; } );
+    EXPECT_FALSE( Crenamed.equals( C ) );
+    Unit CwrongRef(
+        "C", {}, &M,
+        []( double c ) { return c + 273.15; },
+        []( double k ) { return k - 273.15; } );
+    EXPECT_FALSE( CwrongRef.equals( C ) );
 }
 
 TEST_F( _TEST_TITLE_, ToReferenceWorksCorrectly ) {
@@ -184,10 +164,10 @@ TEST_F( _TEST_TITLE_, ConvertingToSameUnitGivesSameValue ) {
 }
 
 TEST_F( _TEST_TITLE_, ConvertingToInvalidUnitThrowsInvalidArgument ) {
-    EXPECT_THROW( { M.convert_to( testval1, K ); }, invalid_conversion<> );
-    EXPECT_THROW( { M.convert_to( testval1, F ); }, invalid_conversion<> );
-    EXPECT_THROW( { K.convert_to( testval1, M ); }, invalid_conversion<> );
-    EXPECT_THROW( { F.convert_to( testval1, M ); }, invalid_conversion<> );
+    EXPECT_THROW( { M.convert_to( testval1, K ); }, InvalidConversion );
+    EXPECT_THROW( { M.convert_to( testval1, F ); }, InvalidConversion );
+    EXPECT_THROW( { K.convert_to( testval1, M ); }, InvalidConversion );
+    EXPECT_THROW( { F.convert_to( testval1, M ); }, InvalidConversion );
 }
 
 TEST_F( _TEST_TITLE_, TestConversionsGiveCorrectValues ) {
@@ -210,15 +190,6 @@ TEST_F( _TEST_TITLE_, ConvertingToWorksWithVectors ) {
     EXPECT_ARRAY_DOUBLE_EQ( 3, Ctest, Cvec );
 }
 
-TEST_F( _TEST_TITLE_, ConvertingToWorksWithArrays ) {
-    double *Ftest = NCPA::arrays::zeros<double>( 3 );
-    double *Ctest = NCPA::arrays::zeros<double>( 3 );
-    F.convert_to( 3, Farr, C, Ctest );
-    C.convert_to( 3, Carr, F, Ftest );
-    EXPECT_ARRAY_DOUBLE_EQ( 3, Ftest, Farr );
-    EXPECT_ARRAY_DOUBLE_EQ( 3, Ctest, Carr );
-}
-
 /////////////////////////////////////////////////
 // Tests for Units static framework
 
@@ -228,11 +199,6 @@ TEST_F( _TEST_TITLE_, UnitsStringConvertWorksForScalar ) {
 
 TEST_F( _TEST_TITLE_, UnitsStringConvertWorksForIterable ) {
     EXPECT_ARRAY_DOUBLE_EQ( 3, Units::convert( Cvec, "C", "F" ), Fvec );
-}
-
-TEST_F( _TEST_TITLE_, UnitsStringConvertWorksForArray ) {
-    Units::convert( 3, Carr, "C", "F", Carr );
-    EXPECT_ARRAY_DOUBLE_EQ( 3, Carr, Farr );
 }
 
 TEST_F( _TEST_TITLE_, UnitsLookupWithAliasReturnsCorrectUnit ) {
@@ -251,7 +217,8 @@ TEST_F( _TEST_TITLE_, CanConvertReturnsCorrectlyWithStrings ) {
 }
 
 ///////////////////////////////////////////////////
-// Tests for ScalarWithUnits class
+// Tests for WithUnits<double>
+
 TEST_F( _TEST_TITLE_, ConstructorTests ) {
     ASSERT_TRUE( s0.get_units() == nullptr );
     ASSERT_DOUBLE_EQ( s0.get(), 0.0 );
@@ -263,7 +230,7 @@ TEST_F( _TEST_TITLE_, ConstructorTests ) {
     ASSERT_DOUBLE_EQ( s1.get(), 100.0 );
 
     // copy constructor
-    ScalarWithUnits<> s4( s0 );
+    WithUnits<double> s4( s0 );
     ASSERT_TRUE( s4.get_units() == nullptr );
     ASSERT_DOUBLE_EQ( s4.get(), 0.0 );
     s0.set( 50.0, CELSIUS );
@@ -272,7 +239,7 @@ TEST_F( _TEST_TITLE_, ConstructorTests ) {
     ASSERT_TRUE( s4.get_units() == nullptr );
     ASSERT_DOUBLE_EQ( s4.get(), 0.0 );
 
-    // move constructor?
+    // move assignment
     s2 = std::move( boiling );
     ASSERT_TRUE( s2.get_units()->equals( CELSIUS ) );
     ASSERT_DOUBLE_EQ( s2.get(), 100.0 );
@@ -288,13 +255,12 @@ TEST_F( _TEST_TITLE_, GetAsReturnsCorrectValue ) {
     ASSERT_DOUBLE_EQ( freezing.as( "Kelvin" ).get(), 273.15 );
 }
 
-TEST_F( _TEST_TITLE_, GetAsThrowsOutOfRangeOnInvalidConversion ) {
-    EXPECT_THROW(
-        { double d = freezing.get_as( METERS ); }, invalid_conversion<> );
+TEST_F( _TEST_TITLE_, GetAsThrowsOnInvalidConversion ) {
+    EXPECT_THROW( { (void)freezing.get_as( METERS ); }, InvalidConversion );
 }
 
 TEST_F( _TEST_TITLE_, SetValueSetsCorrectValue ) {
-    freezing.set_value( 212.0 );
+    freezing.set( 212.0 );
     ASSERT_DOUBLE_EQ( freezing.get(), 212.0 );
 }
 
@@ -320,7 +286,6 @@ TEST_F( _TEST_TITLE_, SetUnitsWorksWithString ) {
 }
 
 TEST_F( _TEST_TITLE_, SetOverwritesBothValueAndUnits ) {
-    // Set units to 32 degrees fahrenheit
     firstLeg.set( 32.0, FAHRENHEIT );
     ASSERT_DOUBLE_EQ( firstLeg.get(), 32.0 );
     ASSERT_TRUE( firstLeg.get_units()->equals( FAHRENHEIT ) );
@@ -331,9 +296,8 @@ TEST_F( _TEST_TITLE_, ConvertUnitsConvertsCorrectly ) {
     ASSERT_DOUBLE_EQ( freezing.get(), 32.0 );
 }
 
-TEST_F( _TEST_TITLE_, ConvertUnitsThrowsOutOfRangeOnInvalidConversion ) {
-    EXPECT_THROW(
-        { freezing.convert_units( METERS ); }, invalid_conversion<> );
+TEST_F( _TEST_TITLE_, ConvertUnitsThrowsOnInvalidConversion ) {
+    EXPECT_THROW( { freezing.convert_units( METERS ); }, InvalidConversion );
 }
 
 TEST_F( _TEST_TITLE_, EqualityOperatorIsTrueForEqual ) {
@@ -344,10 +308,9 @@ TEST_F( _TEST_TITLE_, EqualityOperatorIsFalseForUnequal ) {
     ASSERT_FALSE( s1 == freezing );
 }
 
-TEST_F( _TEST_TITLE_,
-        EqualityOperatorThrowsInvalidConversionForEqualWithNullUnits ) {
-    boiling.set_units( (Unit *)nullptr );
-    EXPECT_THROW( { bool tf = s1 == boiling; }, invalid_conversion<> );
+TEST_F( _TEST_TITLE_, EqualityOperatorThrowsForNullUnits ) {
+    boiling.set_units( static_cast<const Unit *>( nullptr ) );
+    EXPECT_THROW( { (void)( s1 == boiling ); }, UnitsNotSet );
 }
 
 TEST_F( _TEST_TITLE_, InequalityOperatorIsTrueForUnequal ) {
@@ -358,11 +321,9 @@ TEST_F( _TEST_TITLE_, InequalityOperatorIsFalseForEqual ) {
     ASSERT_FALSE( boiling != boiling );
 }
 
-TEST_F( _TEST_TITLE_,
-        InequalityOperatorThrowsInvalidConversionForEqualWithNullUnits ) {
-    boiling.set_units( (Unit *)nullptr );
-    // ASSERT_FALSE( freezing == boiling );
-    EXPECT_THROW( { bool tf = freezing != boiling; }, invalid_conversion<> );
+TEST_F( _TEST_TITLE_, InequalityOperatorThrowsForNullUnits ) {
+    boiling.set_units( static_cast<const Unit *>( nullptr ) );
+    EXPECT_THROW( { (void)( freezing != boiling ); }, UnitsNotSet );
 }
 
 TEST_F( _TEST_TITLE_, GreaterThanOperatorTrueForGreater ) {
@@ -377,9 +338,13 @@ TEST_F( _TEST_TITLE_, GreaterThanOperatorFalseForEqual ) {
     ASSERT_FALSE( boiling > boiling );
 }
 
-TEST_F( _TEST_TITLE_,
-        GreaterThanOperatorThrowsOutOfRangeOnInvalidConversion ) {
-    EXPECT_THROW( { bool b = freezing > firstLeg; }, invalid_conversion<> );
+TEST_F( _TEST_TITLE_, GreaterThanOperatorThrowsOnInvalidConversion ) {
+    EXPECT_THROW( { (void)( freezing > firstLeg ); }, InvalidConversion );
+}
+
+TEST_F( _TEST_TITLE_, GreaterThanOperatorThrowsOnNullUnits ) {
+    boiling.set_units( static_cast<const Unit *>( nullptr ) );
+    EXPECT_THROW( { (void)( boiling > freezing ); }, UnitsNotSet );
 }
 
 TEST_F( _TEST_TITLE_, LessThanOperatorFalseForGreater ) {
@@ -394,8 +359,13 @@ TEST_F( _TEST_TITLE_, LessThanOperatorFalseForEqual ) {
     ASSERT_FALSE( boiling < boiling );
 }
 
-TEST_F( _TEST_TITLE_, LessThanOperatorThrowsOutOfRangeOnInvalidConversion ) {
-    EXPECT_THROW( { bool b = freezing < firstLeg; }, invalid_conversion<> );
+TEST_F( _TEST_TITLE_, LessThanOperatorThrowsOnInvalidConversion ) {
+    EXPECT_THROW( { (void)( freezing < firstLeg ); }, InvalidConversion );
+}
+
+TEST_F( _TEST_TITLE_, LessThanOperatorThrowsOnNullUnits ) {
+    boiling.set_units( static_cast<const Unit *>( nullptr ) );
+    EXPECT_THROW( { (void)( boiling < freezing ); }, UnitsNotSet );
 }
 
 TEST_F( _TEST_TITLE_, GreaterThanOrEqualOperatorTrueForGreater ) {
@@ -410,9 +380,8 @@ TEST_F( _TEST_TITLE_, GreaterThanOrEqualOperatorTrueForEqual ) {
     ASSERT_TRUE( boiling >= boiling );
 }
 
-TEST_F( _TEST_TITLE_,
-        GreaterThanOrEqualOperatorThrowsOutOfRangeOnInvalidConversion ) {
-    EXPECT_THROW( { bool b = freezing >= firstLeg; }, invalid_conversion<> );
+TEST_F( _TEST_TITLE_, GreaterThanOrEqualOperatorThrowsOnInvalidConversion ) {
+    EXPECT_THROW( { (void)( freezing >= firstLeg ); }, InvalidConversion );
 }
 
 TEST_F( _TEST_TITLE_, LessThanOrEqualOperatorFalseForGreater ) {
@@ -427,9 +396,8 @@ TEST_F( _TEST_TITLE_, LessThanOrEqualOperatorTrueForEqual ) {
     ASSERT_TRUE( boiling <= boiling );
 }
 
-TEST_F( _TEST_TITLE_,
-        LessThanOrEqualOperatorThrowsOutOfRangeOnInvalidConversion ) {
-    EXPECT_THROW( { bool b = freezing <= firstLeg; }, invalid_conversion<> );
+TEST_F( _TEST_TITLE_, LessThanOrEqualOperatorThrowsOnInvalidConversion ) {
+    EXPECT_THROW( { (void)( freezing <= firstLeg ); }, InvalidConversion );
 }
 
 TEST_F( _TEST_TITLE_, NegationOperatorMakesValueNegative ) {
@@ -442,75 +410,82 @@ TEST_F( _TEST_TITLE_, NegationOperatorDoesNotChangeUnits ) {
 }
 
 TEST_F( _TEST_TITLE_, PlusOperatorGivesCorrectSum ) {
-    ScalarWithUnits<> firstAndSecond = firstLeg + secondLeg;
+    WithUnits<double> firstAndSecond = firstLeg + secondLeg;
     ASSERT_DOUBLE_EQ( firstAndSecond.get(), 30.0 );
 }
 
 TEST_F( _TEST_TITLE_, PlusOperatorGivesCorrectSumWithUnitConversion ) {
-    ScalarWithUnits<> secondAndThird = secondLeg + thirdLeg;
+    WithUnits<double> secondAndThird = secondLeg + thirdLeg;
     ASSERT_DOUBLE_EQ( secondAndThird.get(), 50.0 );
 }
 
 TEST_F( _TEST_TITLE_, PlusOperatorKeepsCorrectUnitsWithUnitConversion ) {
-    ScalarWithUnits<> secondAndThird = secondLeg + thirdLeg;
+    WithUnits<double> secondAndThird = secondLeg + thirdLeg;
     ASSERT_TRUE( secondAndThird.get_units()->equals( METERS ) );
 }
 
 TEST_F( _TEST_TITLE_, PlusOperatorChainsCorrectly ) {
-    ScalarWithUnits<> fullTrip = firstLeg + secondLeg + thirdLeg;
+    WithUnits<double> fullTrip = firstLeg + secondLeg + thirdLeg;
     ASSERT_DOUBLE_EQ( fullTrip.get(), 60.0 );
 }
 
 TEST_F( _TEST_TITLE_, PlusOperatorChainKeepsCorrectUnits ) {
-    ScalarWithUnits<> fullTrip = firstLeg + secondLeg + thirdLeg;
+    WithUnits<double> fullTrip = firstLeg + secondLeg + thirdLeg;
     ASSERT_TRUE( fullTrip.get_units()->equals( METERS ) );
 }
 
 TEST_F( _TEST_TITLE_, PlusOperatorWorksWithDouble ) {
-    ScalarWithUnits<> superHeated = boiling + 50.0;
+    WithUnits<double> superHeated = boiling + 50.0;
     ASSERT_DOUBLE_EQ( superHeated.get(), 150.0 );
     ASSERT_TRUE( superHeated.get_units()->equals( CELSIUS ) );
 }
 
-TEST_F( _TEST_TITLE_, PlusOperatorThrowsOutOfRangeOnInvalidConversion ) {
+TEST_F( _TEST_TITLE_, PlusOperatorThrowsOnInvalidConversion ) {
     EXPECT_THROW(
-        { ScalarWithUnits<> b = freezing + firstLeg; }, invalid_conversion<> );
+        { WithUnits<double> b = freezing + firstLeg; }, InvalidConversion );
 }
 
 TEST_F( _TEST_TITLE_, MinusOperatorGivesCorrectDifference ) {
-    ScalarWithUnits<> firstAndSecond = firstLeg - secondLeg;
+    WithUnits<double> firstAndSecond = firstLeg - secondLeg;
     ASSERT_DOUBLE_EQ( firstAndSecond.get(), -10.0 );
 }
 
 TEST_F( _TEST_TITLE_, MinusOperatorGivesCorrectDifferenceWithUnitConversion ) {
-    ScalarWithUnits<> secondAndThird = secondLeg - thirdLeg;
+    WithUnits<double> secondAndThird = secondLeg - thirdLeg;
     ASSERT_DOUBLE_EQ( secondAndThird.get(), -10.0 );
 }
 
 TEST_F( _TEST_TITLE_, MinusOperatorKeepsCorrectUnitsWithUnitConversion ) {
-    ScalarWithUnits<> secondAndThird = secondLeg - thirdLeg;
+    WithUnits<double> secondAndThird = secondLeg - thirdLeg;
     ASSERT_TRUE( secondAndThird.get_units()->equals( METERS ) );
 }
 
 TEST_F( _TEST_TITLE_, MinusOperatorChainsCorrectly ) {
-    ScalarWithUnits<> fullTrip = firstLeg - secondLeg - thirdLeg;
+    WithUnits<double> fullTrip = firstLeg - secondLeg - thirdLeg;
     ASSERT_DOUBLE_EQ( fullTrip.get(), -40.0 );
 }
 
 TEST_F( _TEST_TITLE_, MinusOperatorChainKeepsCorrectUnits ) {
-    ScalarWithUnits<> fullTrip = firstLeg - secondLeg - thirdLeg;
+    WithUnits<double> fullTrip = firstLeg - secondLeg - thirdLeg;
     ASSERT_TRUE( fullTrip.get_units()->equals( METERS ) );
 }
 
 TEST_F( _TEST_TITLE_, MinusOperatorWorksWithDouble ) {
-    ScalarWithUnits<> superCooled = freezing - 50.0;
+    WithUnits<double> superCooled = freezing - 50.0;
     ASSERT_DOUBLE_EQ( superCooled.get(), -50.0 );
     ASSERT_TRUE( superCooled.get_units()->equals( CELSIUS ) );
 }
 
-TEST_F( _TEST_TITLE_, MinusOperatorThrowsOutOfRangeOnInvalidConversion ) {
+TEST_F( _TEST_TITLE_, MinusOperatorHandlesAffineUnitsCorrectly ) {
+    WithUnits<double> warmK( 300.0, KELVIN );
+    WithUnits<double> diff = warmK - freezing;
+    EXPECT_DOUBLE_EQ( diff.get(), 300.0 - 273.15 );
+    EXPECT_TRUE( diff.get_units()->equals( KELVIN ) );
+}
+
+TEST_F( _TEST_TITLE_, MinusOperatorThrowsOnInvalidConversion ) {
     EXPECT_THROW(
-        { ScalarWithUnits<> b = freezing - firstLeg; }, invalid_conversion<> );
+        { WithUnits<double> b = freezing - firstLeg; }, InvalidConversion );
 }
 
 TEST_F( _TEST_TITLE_, PlusEqualsOperatorGivesCorrectSum ) {
@@ -534,8 +509,8 @@ TEST_F( _TEST_TITLE_, PlusEqualsOperatorWorksWithDouble ) {
     ASSERT_TRUE( boiling.get_units()->equals( CELSIUS ) );
 }
 
-TEST_F( _TEST_TITLE_, PlusEqualsOperatorThrowsOutOfRangeOnInvalidConversion ) {
-    EXPECT_THROW( { freezing += firstLeg; }, invalid_conversion<> );
+TEST_F( _TEST_TITLE_, PlusEqualsOperatorThrowsOnInvalidConversion ) {
+    EXPECT_THROW( { freezing += firstLeg; }, InvalidConversion );
 }
 
 TEST_F( _TEST_TITLE_, MinusEqualsOperatorGivesCorrectDifference ) {
@@ -555,9 +530,8 @@ TEST_F( _TEST_TITLE_, MinusEqualsOperatorWorksWithDouble ) {
     ASSERT_TRUE( freezing.get_units()->equals( CELSIUS ) );
 }
 
-TEST_F( _TEST_TITLE_,
-        MinusEqualsOperatorThrowsOutOfRangeOnInvalidConversion ) {
-    EXPECT_THROW( { freezing -= firstLeg; }, invalid_conversion<> );
+TEST_F( _TEST_TITLE_, MinusEqualsOperatorThrowsOnInvalidConversion ) {
+    EXPECT_THROW( { freezing -= firstLeg; }, InvalidConversion );
 }
 
 TEST_F( _TEST_TITLE_, MultiplyEqualsOperatorScalesCorrectly ) {
@@ -573,752 +547,418 @@ TEST_F( _TEST_TITLE_, DivideEqualsOperatorScalesCorrectly ) {
 }
 
 TEST_F( _TEST_TITLE_, MultiplyOperatorScalesCorrectly ) {
-    ScalarWithUnits<> temp = boiling * 3.0;
+    const WithUnits<double> cboil = boiling;
+    WithUnits<double> temp        = cboil * 3.0;
     ASSERT_DOUBLE_EQ( temp.get(), 300.0 );
     ASSERT_TRUE( temp.get_units()->equals( CELSIUS ) );
 }
 
 TEST_F( _TEST_TITLE_, DivideOperatorScalesCorrectly ) {
-    ScalarWithUnits<> temp = boiling / 4.0;
+    const WithUnits<double> cboil = boiling;
+    WithUnits<double> temp        = cboil / 4.0;
     ASSERT_DOUBLE_EQ( temp.get(), 25.0 );
     ASSERT_TRUE( temp.get_units()->equals( CELSIUS ) );
 }
 
-TEST_F( _TEST_TITLE_, OverGivesCorrectRatio ) {
-    ASSERT_DOUBLE_EQ( boiling.over( halfway ), 2.0 );
+///////////////////////////////////////////////////
+// Tests for WithUnits::from_string() and Option A ergonomics
+
+TEST_F( _TEST_TITLE_, FromStringParsesScalarWithAdjacentUnits ) {
+    auto d = WithUnits<double>::from_string( "120km" );
+    EXPECT_DOUBLE_EQ( d.get(), 120.0 );
+    ASSERT_NE( d.get_units(), nullptr );
+    EXPECT_TRUE( d.get_units()->equals( KILOMETERS ) );
 }
 
-TEST_F( _TEST_TITLE_, OverThrowsOutOfRangeOnInvalidConversion ) {
+TEST_F( _TEST_TITLE_, FromStringParsesScalarWithSpacedUnits ) {
+    auto d = WithUnits<double>::from_string( "  120 km  " );
+    EXPECT_DOUBLE_EQ( d.get(), 120.0 );
+    ASSERT_NE( d.get_units(), nullptr );
+    EXPECT_TRUE( d.get_units()->equals( KILOMETERS ) );
+}
+
+TEST_F( _TEST_TITLE_, FromStringParsesScalarWithoutUnits ) {
+    auto d = WithUnits<double>::from_string( "42.5" );
+    EXPECT_DOUBLE_EQ( d.get(), 42.5 );
+    EXPECT_EQ( d.get_units(), nullptr );
+}
+
+TEST_F( _TEST_TITLE_, FromStringParsesComplexWithUnits ) {
+    auto z = WithUnits<std::complex<double>>::from_string( "3+4i km" );
+    EXPECT_DOUBLE_EQ( z.get().real(), 3.0 );
+    EXPECT_DOUBLE_EQ( z.get().imag(), 4.0 );
+    ASSERT_NE( z.get_units(), nullptr );
+    EXPECT_TRUE( z.get_units()->equals( KILOMETERS ) );
+    z.convert_units( METERS );
+    EXPECT_DOUBLE_EQ( z.get().real(), 3000.0 );
+    EXPECT_DOUBLE_EQ( z.get().imag(), 4000.0 );
+}
+
+TEST_F( _TEST_TITLE_, FromStringParsesVectorWithTrailingUnits ) {
+    auto v = WithUnits<std::vector<double>>::from_string( "1 2 3 km" );
+    ASSERT_EQ( v.size(), 3u );
+    EXPECT_DOUBLE_EQ( v[ 0 ], 1.0 );
+    EXPECT_DOUBLE_EQ( v[ 1 ], 2.0 );
+    EXPECT_DOUBLE_EQ( v[ 2 ], 3.0 );
+    ASSERT_NE( v.get_units(), nullptr );
+    EXPECT_TRUE( v.get_units()->equals( KILOMETERS ) );
+}
+
+TEST_F( _TEST_TITLE_, FromStringParsesVectorWithMixedCompatibleUnits ) {
+    auto v = WithUnits<std::vector<double>>::from_string( "1km 500m" );
+    ASSERT_EQ( v.size(), 2u );
+    EXPECT_DOUBLE_EQ( v[ 0 ], 1.0 );
+    EXPECT_DOUBLE_EQ( v[ 1 ], 0.5 );
+    ASSERT_NE( v.get_units(), nullptr );
+    EXPECT_TRUE( v.get_units()->equals( KILOMETERS ) );
+}
+
+TEST_F( _TEST_TITLE_, FromStringThrowsOnEmptyOrInvalidInput ) {
     EXPECT_THROW(
-        { double d = boiling.over( firstLeg ); }, invalid_conversion<> );
+        { (void)WithUnits<double>::from_string( "" ); },
+        std::invalid_argument );
+    EXPECT_THROW(
+        { (void)WithUnits<double>::from_string( "notanumber" ); },
+        std::invalid_argument );
+    EXPECT_THROW(
+        { (void)WithUnits<double>::from_string( "120 bogus_unit" ); },
+        std::out_of_range );
 }
 
-//////////////////////////////////////
-// Tests for VectorWithUnits class
+///////////////////////////////////////////////////
+// Tests for WithUnits<std::vector<double>>
+
 TEST_F( _TEST_TITLE_, DefaultConstructorIsEmpty ) {
-    ASSERT_EQ( v1.size(), 0 );
+    ASSERT_EQ( v1.size(), 0u );
+    ASSERT_TRUE( v1.empty() );
 }
 
-TEST_F( _TEST_TITLE_, ConstructorWithDoubleArrayAndUnitsObjectWorks ) {
-    EXPECT_EQ( v2.size(), 10 );
+TEST_F( _TEST_TITLE_, ConstructorWithVectorAndUnitsObjectWorks ) {
+    EXPECT_EQ( v2.size(), 10u );
     EXPECT_TRUE( v2.get_units()->equals( KILOMETERS ) );
-    double buffer[ 10 ];
-    v2.get_values( buffer );
-    EXPECT_ARRAY_DOUBLE_EQ( 10, buffer, kms );
+    EXPECT_ARRAY_DOUBLE_EQ( 10, v2, kms );
 }
 
-TEST_F( _TEST_TITLE_, ConstructorWithDoubleArrayAndUnitsStringWorks ) {
-    EXPECT_EQ( v3.size(), 10 );
-    EXPECT_TRUE( v3.get_units()->equals( KILOMETERS ) );
-    double buffer[ 10 ];
-    v3.get_values( buffer );
-    EXPECT_ARRAY_DOUBLE_EQ( 10, buffer, kms );
-}
-
-TEST_F( _TEST_TITLE_, ConstructorWithConstantScalarWithUnitsWorks ) {
-    // EXPECT_THAT( v4, SizeIs( 10 ) );
-    EXPECT_EQ( v4.size(), 10 );
-    EXPECT_TRUE( v4.get_units()->equals( CELSIUS ) );
-    for ( size_t i = 0; i < v4.size(); i++ ) {
-        EXPECT_DOUBLE_EQ( v4[ i ], 10.0 );
-    }
-}
-
-TEST_F( _TEST_TITLE_, ConstructorWithConstantDoubleWorks ) {
-    // EXPECT_THAT( v5, SizeIs( 10 ) );
-    EXPECT_EQ( v5.size(), 10 );
-    EXPECT_TRUE( v5.get_units()->equals( CELSIUS ) );
-    for ( size_t i = 0; i < v5.size(); i++ ) {
-        EXPECT_DOUBLE_EQ( v5[ i ], 10.0 );
-    }
-}
-
-TEST_F( _TEST_TITLE_, ConstructorWithVectorWorks ) {
-    EXPECT_EQ( v8.size(), 6 );
-    // EXPECT_THAT( v8, SizeIs( 6 ) );
-    EXPECT_TRUE( v8.get_units()->equals( CELSIUS ) );
-    for ( size_t i = 0; i < v8.size(); i++ ) {
-        EXPECT_DOUBLE_EQ( v8[ i ], hottemps[ i ] );
-    }
-}
-
-TEST_F( _TEST_TITLE_, ConstructorWithVectorAndStringWorks ) {
-    EXPECT_EQ( v9.size(), 6 );
-    // EXPECT_THAT( v9, SizeIs( 6 ) );
-    EXPECT_TRUE( v9.get_units()->equals( FAHRENHEIT ) );
-    for ( size_t i = 0; i < v9.size(); i++ ) {
-        EXPECT_DOUBLE_EQ( v9[ i ], hottemps[ i ] );
-    }
-}
-
-TEST_F( _TEST_TITLE_, CopyConstructorWorks ) {
-    EXPECT_EQ( v6.size(), 10 );
-    // EXPECT_THAT( v6, SizeIs( 10 ) );
-    EXPECT_TRUE( v6.get_units()->equals( CELSIUS ) );
-    for ( size_t i = 0; i < v6.size(); i++ ) {
-        EXPECT_DOUBLE_EQ( v6[ i ], 10.0 );
-    }
-}
-
-TEST_F( _TEST_TITLE_, AssignmentOperatorWorks ) {
-    v3 = v6;
-    EXPECT_EQ( v3.size(), v6.size() );
-    EXPECT_TRUE( v3.get_units()->equals( *v6.get_units() ) );
-    for ( auto v3it = v3.cbegin(), v6it = v6.cbegin();
-          v3it != v3.cend() && v6it != v6.cend(); ++v3it, ++v6it ) {
-        EXPECT_TRUE( *v3it == *v6it );
-    }
-}
-
-TEST_F( _TEST_TITLE_, SwapWorks ) {
-    size_t v6size = v6.size(), v3size = v3.size();
-    const Unit *v6u = v6.get_units();
-    const Unit *v3u = v3.get_units();
-    swap( v6, v3 );
-
-    EXPECT_EQ( v6.size(), v3size );
-    EXPECT_EQ( v6.get_units(), v3u );
-    double *buffer = new double[ v6.size() ];
-    v6.get_values( buffer );
-    EXPECT_ARRAY_DOUBLE_EQ( 5, buffer, kms );
-    delete[] buffer;
-    buffer = nullptr;
-
-    // EXPECT_THAT( v7, SizeIs( v6size ) );
-    EXPECT_EQ( v3.size(), v6size );
-    EXPECT_EQ( v3.get_units(), v6u );
-    buffer = new double[ v3.size() ];
-    v3.get_values( buffer );
-    EXPECT_ARRAY_DOUBLE_EQ( 10, buffer, all10 );
-    delete[] buffer;
-}
-
-TEST_F( _TEST_TITLE_, AsArrayReturnsCorrectArray ) {
-    ScalarWithUnits<double> *buffer = nullptr;
-    v4.as_array( buffer );
-    for ( auto i = 0; i < v4.size(); i++ ) {
-        EXPECT_DOUBLE_EQ( buffer[ i ].get(), 10.0 );
-        EXPECT_TRUE( buffer[ i ].get_units()->equals( CELSIUS ) );
-    }
-    delete[] buffer;
-}
-
-TEST_F( _TEST_TITLE_, AsArrayReturnsCorrectDoubleArray ) {
-    double *buffer = nullptr;
-    v4.as_array( buffer );
-    for ( auto i = 0; i < v4.size(); i++ ) {
-        EXPECT_DOUBLE_EQ( buffer[ i ], 10.0 );
-    }
-    delete[] buffer;
-}
-
-TEST_F( _TEST_TITLE_, AsArrayReturnsCorrectDoubleVector ) {
-    vector<double> v = v4;
-    for ( auto it = v.cbegin(); it != v.end(); ++it ) {
-        EXPECT_DOUBLE_EQ( *it, 10.0 );
-    }
-}
-
-TEST_F( _TEST_TITLE_, ConvertUnitsCreatesCorrectValues ) {
-    v2.convert_units( METERS );
-    for ( size_t i = 0; i < 10; i++ ) {
-        EXPECT_DOUBLE_EQ( v2[ i ], kms[ i ] * 1000.0 );
-    }
-}
-
-TEST_F( _TEST_TITLE_, ConvertUnitsStoresCorrectUnits ) {
-    v2.convert_units( METERS );
-    EXPECT_TRUE( v2.get_units()->equals( METERS ) );
-}
-
-TEST_F( _TEST_TITLE_, ConvertUnitsWithStringCreatesCorrectValues ) {
-    v2.convert_units( "m" );
-    for ( size_t i = 0; i < 10; i++ ) {
-        EXPECT_DOUBLE_EQ( v2[ i ], kms[ i ] * 1000.0 );
-    }
-}
-
-TEST_F( _TEST_TITLE_, ConvertUnitsWithStringStoresCorrectUnits ) {
-    v2.convert_units( "m" );
-
-    EXPECT_TRUE( v2.get_units()->equals( METERS ) );
-}
-
-TEST_F( _TEST_TITLE_, GetUnitsReturnsCorrectUnits ) {
+TEST_F( _TEST_TITLE_, ConstructorFromScalarWithUnitsCreatesSingleElement ) {
+    ASSERT_EQ( v4.size(), 1u );
+    EXPECT_DOUBLE_EQ( v4[ 0 ], 10.0 );
     EXPECT_TRUE( v4.get_units()->equals( CELSIUS ) );
 }
 
-TEST_F( _TEST_TITLE_, ConvertUnitsThrowsInvalidConversionCorrectly ) {
-    EXPECT_THROW( { v2.convert_units( CELSIUS ); }, invalid_conversion<> );
-}
-
-TEST_F( _TEST_TITLE_, FillSetsValuesCorrectly ) {
-    size_t n = v2.size();
-    v2.fill( 12.0, Units::from_string( "kg/m3" ) );
-    for ( size_t i = 0; i < n; i++ ) {
-        EXPECT_DOUBLE_EQ( v2[ i ], 12.0 );
+TEST_F( _TEST_TITLE_, VectorConvertsProperly ) {
+    WithUnits<std::vector<double>> testv = v2;
+    testv.convert_units( METERS );
+    for (size_t i = 0; i < v2.size(); ++i) {
+        EXPECT_DOUBLE_EQ( testv.at( i ), 1000.0 * v2.at( i ) );
     }
 }
 
-TEST_F( _TEST_TITLE_, FillSetsUnitsCorrectly ) {
-    size_t n      = v2.size();
-    const Unit *u = Units::from_string( "kg/m3" );
-    v2.fill( 12.0, u );
-
-    EXPECT_TRUE( v2.get_units()->equals( u ) );
-}
-
-TEST_F( _TEST_TITLE_, FillSetsUnitsCorrectlyFromString ) {
-    size_t n      = v2.size();
-    const Unit *u = Units::from_string( "kg/m3" );
-    v2.fill( 12.0, "kg/m3" );
-
-    EXPECT_TRUE( v2.get_units()->equals( u ) );
-}
-
-TEST_F( _TEST_TITLE_, FillSetsValuesCorrectlyFromScalarObject ) {
-    size_t n      = v2.size();
-    const Unit *u = Units::from_string( "kg/m3" );
-    ScalarWithUnits<double> s( 12.0, *u );
-    v2.fill( s );
-    for ( size_t i = 0; i < n; i++ ) {
-        EXPECT_DOUBLE_EQ( v2[ i ], s.get() );
+TEST_F( _TEST_TITLE_, VectorAtReads ) {
+    WithUnits<std::vector<double>> testv = v2;
+    for (size_t i = 0; i < v2.size(); ++i) {
+        EXPECT_DOUBLE_EQ( testv.at( i ), kms.at( i ) );
     }
 }
 
-TEST_F( _TEST_TITLE_, FillSetsUnitsCorrectlyFromScalarObject ) {
-    size_t n      = v2.size();
-    const Unit *u = Units::from_string( "kg/m3" );
-    ScalarWithUnits<double> s( 12.0, *u );
-    v2.fill( s );
-
-    EXPECT_TRUE( v2.get_units()->equals( *s.get_units() ) );
-}
-
-TEST_F( _TEST_TITLE_, GetValuesReturnsCorrectArray ) {
-    double buffer[ 10 ];
-    size_t n = 10;
-    v2.get_values( n, buffer );
-    EXPECT_ARRAY_DOUBLE_EQ( n, buffer, kms );
-}
-
-TEST_F( _TEST_TITLE_, GetValuesWithoutSizeReturnsCorrectArray ) {
-    double buffer[ 10 ];
-    v2.get_values( buffer );
-    EXPECT_ARRAY_DOUBLE_EQ( 10, buffer, kms );
-}
-
-TEST_F( _TEST_TITLE_, SetResizesCorrectly ) {
-    ASSERT_EQ( v2.size(), 10 );
-    v2.set( 5, &temps[ 0 ], &CELSIUS );
-    ASSERT_EQ( v2.size(), 5 );
-}
-
-TEST_F( _TEST_TITLE_, SetSetsNewVectorValuesCorrectly ) {
-    v2.set( 5, &temps[ 0 ], &CELSIUS );
-    for ( size_t i = 0; i < 5; i++ ) {
-        ASSERT_DOUBLE_EQ( v2[ i ], temps[ i ] );
+TEST_F( _TEST_TITLE_, VectorAtWrites ) {
+    WithUnits<std::vector<double>> testv = v2;
+    for (size_t i = 0; i < v2.size(); ++i) {
+        testv.at( i ) *= 10.0;
+    }
+    for (size_t i = 0; i < v2.size(); ++i) {
+        EXPECT_DOUBLE_EQ( testv.at( i ), kms.at( i ) * 10.0 );
     }
 }
 
-TEST_F( _TEST_TITLE_, SetSetsNewVectorUnitsCorrectly ) {
-    v2.set( 5, &temps[ 0 ], &CELSIUS );
-
-    ASSERT_TRUE( v2.get_units()->equals( CELSIUS ) );
-}
-
-TEST_F( _TEST_TITLE_, SetSetsNewVectorUnitsCorrectlyFromString ) {
-    v2.set( temps, "C" );
-
-    ASSERT_TRUE( v2.get_units()->equals( CELSIUS ) );
-}
-
-TEST_F( _TEST_TITLE_,
-        SetSetsNewVectorValuesCorrectlyFromArrayOfScalarObjects ) {
-    v2.set( 5, svec );
-    ASSERT_TRUE( v2.get_units()->equals( CELSIUS ) );
-    for ( size_t i = 0; i < 5; i++ ) {
-        ASSERT_DOUBLE_EQ( v2[ i ], temps[ i ] );
+TEST_F( _TEST_TITLE_, VectorIndexOperatorReads ) {
+    WithUnits<std::vector<double>> testv = v2;
+    for (size_t i = 0; i < v2.size(); ++i) {
+        EXPECT_DOUBLE_EQ( testv[ i ], kms.at( i ) );
     }
 }
 
-TEST_F( _TEST_TITLE_, SetWorksWithVector ) {
-    v2.set( hottemps, &CELSIUS );
-    ASSERT_EQ( v2.size(), 6 );
-    ASSERT_TRUE( v2.get_units()->equals( CELSIUS ) );
-    for ( size_t i = 0; i < 6; i++ ) {
-        ASSERT_DOUBLE_EQ( v2[ i ], hottemps[ i ] );
+TEST_F( _TEST_TITLE_, VectorIndexOperatorWrites ) {
+    WithUnits<std::vector<double>> testv = v2;
+    for (size_t i = 0; i < v2.size(); ++i) {
+        testv[ i ] *= 10.0;
+    }
+    for (size_t i = 0; i < v2.size(); ++i) {
+        EXPECT_DOUBLE_EQ( testv[ i ], kms.at( i ) * 10.0 );
     }
 }
 
-TEST_F( _TEST_TITLE_, SetWorksWithVectorAAndString ) {
-    v2.set( hottemps, "F" );
-    ASSERT_EQ( v2.size(), 6 );
-    ASSERT_TRUE( v2.get_units()->equals( FAHRENHEIT ) );
-    for ( size_t i = 0; i < 6; i++ ) {
-        ASSERT_DOUBLE_EQ( v2[ i ], hottemps[ i ] );
+TEST_F( _TEST_TITLE_, VectorSupportsContainerErgonomics ) {
+    WithUnits<std::vector<double>> testv = v2;
+    testv->push_back( 99.0 );
+    EXPECT_EQ( testv.size(), 11u );
+    EXPECT_DOUBLE_EQ( ( *testv ).back(), 99.0 );
+
+    double sum = 0.0;
+    for (double x : testv) {
+        sum += x;
+    }
+    EXPECT_DOUBLE_EQ( sum, 124.0 );
+
+    const auto& vec_ref = static_cast<const std::vector<double>&>( testv );
+    EXPECT_EQ( vec_ref.size(), 11u );
+}
+
+TEST_F( _TEST_TITLE_, ToVectorMethodReturnsStdVector ) {
+    WithUnits<std::vector<double>> testv = v2;
+    std::vector<double> st               = testv.to_vector();
+    for (size_t i = 0; i < v2.size(); ++i) {
+        EXPECT_DOUBLE_EQ( testv[ i ], st[ i ] );
     }
 }
 
-TEST_F( _TEST_TITLE_, SetUnitsSetsAllUnitsCorrectly ) {
-    v2.set_units( METERS );
+///////////////////////////////////////////////////
+// Individual unit-pair conversion tests
 
-    ASSERT_TRUE( v2.get_units()->equals( METERS ) );
-}
-
-TEST_F( _TEST_TITLE_, SetUnitsSetsAllUnitsCorrectlyFromString ) {
-    v2.set_units( "C" );
-
-    ASSERT_TRUE( v2.get_units()->equals( CELSIUS ) );
-}
-
-TEST_F( _TEST_TITLE_, FakeUnitsRegisterProperly ) {
-    Unit HELENS( "helens", { "hn" } );
-    Unit MILLIHELENS( "mh", { "millihelens" }, &HELENS, 0.001 );
-    Units::register_unit( HELENS );
-    Units::register_unit( MILLIHELENS );
-
-    ScalarWithUnits<> ships( 1.0, HELENS );
-    EXPECT_DOUBLE_EQ( ships.get_as( MILLIHELENS ), 1000.0 );
-}
-
-TEST_F( _TEST_TITLE_, RegisteringExistingUnitRaisesInvalidArgument ) {
-    EXPECT_THROW(
-        { Units::register_unit( CELSIUS ); }, std::invalid_argument );
-    Unit HELENS( "helens", { "hn", "m" } );
-    EXPECT_THROW( { Units::register_unit( HELENS ); }, std::invalid_argument );
-}
-
-// actual unit conversion tests
-TEST_F( _TEST_TITLE_, DefinedUnitConversionsAreCorrect ) {
+// Length: m, km, cm, mm
+TEST_F( _TEST_TITLE_, Conversion_KilometersAndMeters ) {
     EXPECT_DOUBLE_EQ( KILOMETERS.convert_to( 1.0, METERS ), 1000.0 );
     EXPECT_DOUBLE_EQ( METERS.convert_to( 1.0, KILOMETERS ), 1.0e-3 );
+}
 
+TEST_F( _TEST_TITLE_, Conversion_MetersAndCentimeters ) {
+    EXPECT_DOUBLE_EQ( METERS.convert_to( 1.0, CENTIMETERS ), 100.0 );
+    EXPECT_DOUBLE_EQ( CENTIMETERS.convert_to( 1.0, METERS ), 0.01 );
+}
+
+TEST_F( _TEST_TITLE_, Conversion_KilometersAndCentimeters ) {
+    EXPECT_DOUBLE_EQ( KILOMETERS.convert_to( 1.0, CENTIMETERS ), 1.0e5 );
+    EXPECT_DOUBLE_EQ( CENTIMETERS.convert_to( 1.0, KILOMETERS ), 1.0e-5 );
+}
+
+TEST_F( _TEST_TITLE_, Conversion_CentimetersAndMillimeters ) {
+    EXPECT_DOUBLE_EQ( CENTIMETERS.convert_to( 1.0, MILLIMETERS ), 10.0 );
+    EXPECT_DOUBLE_EQ( MILLIMETERS.convert_to( 1.0, CENTIMETERS ), 0.1 );
+}
+
+TEST_F( _TEST_TITLE_, Conversion_KilometersAndMillimeters ) {
     EXPECT_DOUBLE_EQ( KILOMETERS.convert_to( 1.0, MILLIMETERS ), 1.0e6 );
     EXPECT_DOUBLE_EQ( MILLIMETERS.convert_to( 1.0, KILOMETERS ), 1.0e-6 );
+}
 
+TEST_F( _TEST_TITLE_, Conversion_MetersAndMillimeters ) {
     EXPECT_DOUBLE_EQ( METERS.convert_to( 1.0, MILLIMETERS ), 1.0e3 );
     EXPECT_DOUBLE_EQ( MILLIMETERS.convert_to( 1.0, METERS ), 1.0e-3 );
+}
 
+// Temperature: K, C, F
+TEST_F( _TEST_TITLE_, Conversion_KelvinAndCelsius ) {
     EXPECT_DOUBLE_EQ( KELVIN.convert_to( 1.0, CELSIUS ), -272.15 );
     EXPECT_DOUBLE_EQ( CELSIUS.convert_to( 1.0, KELVIN ), 274.15 );
+}
 
+TEST_F( _TEST_TITLE_, Conversion_KelvinAndFahrenheit ) {
     EXPECT_DOUBLE_EQ( KELVIN.convert_to( 1.0, FAHRENHEIT ), -457.87 );
     EXPECT_DOUBLE_EQ( FAHRENHEIT.convert_to( 41.0, KELVIN ), 278.15 );
+}
 
+TEST_F( _TEST_TITLE_, Conversion_CelsiusAndFahrenheit ) {
     EXPECT_DOUBLE_EQ( CELSIUS.convert_to( 100.0, FAHRENHEIT ), 212.0 );
     EXPECT_DOUBLE_EQ( FAHRENHEIT.convert_to( 41.0, CELSIUS ), 5.0 );
+}
 
+// Speed: m/s, km/s
+TEST_F( _TEST_TITLE_, Conversion_MetersPerSecondAndKilometersPerSecond ) {
     EXPECT_DOUBLE_EQ(
         METERS_PER_SECOND.convert_to( 1.0, KILOMETERS_PER_SECOND ), 1.0e-3 );
     EXPECT_DOUBLE_EQ(
         KILOMETERS_PER_SECOND.convert_to( 1.0, METERS_PER_SECOND ), 1000.0 );
+}
 
+// Pressure: Pa, hPa, mbar, atm
+TEST_F( _TEST_TITLE_, Conversion_PascalsAndHectopascals ) {
     EXPECT_DOUBLE_EQ( PASCALS.convert_to( 1.0, HECTOPASCALS ), 0.01 );
     EXPECT_DOUBLE_EQ( HECTOPASCALS.convert_to( 1.0, PASCALS ), 100.0 );
+}
 
+TEST_F( _TEST_TITLE_, Conversion_PascalsAndMillibars ) {
     EXPECT_DOUBLE_EQ( PASCALS.convert_to( 1.0, MILLIBARS ), 0.01 );
     EXPECT_DOUBLE_EQ( MILLIBARS.convert_to( 1.0, PASCALS ), 100.0 );
+}
 
+TEST_F( _TEST_TITLE_, Conversion_HectopascalsAndMillibars ) {
     EXPECT_DOUBLE_EQ( HECTOPASCALS.convert_to( 1.0, MILLIBARS ), 1.0 );
     EXPECT_DOUBLE_EQ( MILLIBARS.convert_to( 1.0, HECTOPASCALS ), 1.0 );
+}
 
+TEST_F( _TEST_TITLE_, Conversion_PascalsAndAtmospheres ) {
     EXPECT_NEAR( PASCALS.convert_to( 1.0, ATMOSPHERES ), 0.00000986923, 1e-9 );
     EXPECT_DOUBLE_EQ( ATMOSPHERES.convert_to( 1.0, PASCALS ), 101325.0 );
+}
 
+TEST_F( _TEST_TITLE_, Conversion_HectopascalsAndAtmospheres ) {
     EXPECT_NEAR( HECTOPASCALS.convert_to( 1.0, ATMOSPHERES ), 0.000986923,
                  1e-7 );
     EXPECT_DOUBLE_EQ( ATMOSPHERES.convert_to( 1.0, HECTOPASCALS ), 1013.250 );
+}
 
+TEST_F( _TEST_TITLE_, Conversion_MillibarsAndAtmospheres ) {
     EXPECT_NEAR( MILLIBARS.convert_to( 1.0, ATMOSPHERES ), 0.000986923, 1e-7 );
     EXPECT_DOUBLE_EQ( ATMOSPHERES.convert_to( 1.0, MILLIBARS ), 1013.250 );
+}
 
+// Density: kg/m3, g/cm3
+TEST_F( _TEST_TITLE_,
+        Conversion_KilogramsPerCubicMeterAndGramsPerCubicCentimeter ) {
     EXPECT_DOUBLE_EQ( KILOGRAMS_PER_CUBIC_METER.convert_to(
                           1.0, GRAMS_PER_CUBIC_CENTIMETER ),
                       0.001 );
     EXPECT_DOUBLE_EQ( GRAMS_PER_CUBIC_CENTIMETER.convert_to(
                           1.0, KILOGRAMS_PER_CUBIC_METER ),
                       1000.0 );
+}
 
+// Attenuation: dB/m, dB/km, Np/m
+TEST_F( _TEST_TITLE_, Conversion_DecibelsPerMeterAndDecibelsPerKilometer ) {
     EXPECT_DOUBLE_EQ(
-        DECIBELS_PER_METER.convert_to( 1.0, DECIBELS_PER_KILOMETER ), 1.0e-3 );
+        DECIBELS_PER_METER.convert_to( 1.0, DECIBELS_PER_KILOMETER ), 1.0e3 );
     EXPECT_DOUBLE_EQ(
-        DECIBELS_PER_KILOMETER.convert_to( 1.0, DECIBELS_PER_METER ), 1.0e3 );
+        DECIBELS_PER_KILOMETER.convert_to( 1.0, DECIBELS_PER_METER ), 1.0e-3 );
+}
 
+TEST_F( _TEST_TITLE_, Conversion_DecibelsPerMeterAndNepersPerMeter ) {
     EXPECT_NEAR( DECIBELS_PER_METER.convert_to( 1.0, NEPERS_PER_METER ),
                  0.115129254650564, 1e-7 );
     EXPECT_NEAR( NEPERS_PER_METER.convert_to( 1.0, DECIBELS_PER_METER ),
                  8.685889638, 1e-7 );
+}
 
+TEST_F( _TEST_TITLE_, Conversion_DecibelsPerKilometerAndNepersPerMeter ) {
     EXPECT_NEAR( DECIBELS_PER_KILOMETER.convert_to( 1.0, NEPERS_PER_METER ),
-                 115.129254650564, 1e-5 );
+                 0.00011512925465, 1e-11 );
     EXPECT_NEAR( NEPERS_PER_METER.convert_to( 1.0, DECIBELS_PER_KILOMETER ),
-                 0.008685889638, 1e-9 );
+                 8685.889638, 1e-4 );
+}
 
+// Mass: kg, g
+TEST_F( _TEST_TITLE_, Conversion_KilogramsAndGrams ) {
     EXPECT_DOUBLE_EQ( KILOGRAMS.convert_to( 1.0, GRAMS ), 1000.0 );
     EXPECT_DOUBLE_EQ( GRAMS.convert_to( 1.0, KILOGRAMS ), 1.0e-3 );
+}
 
+// Time: s, min, hour, day
+TEST_F( _TEST_TITLE_, Conversion_SecondsAndMinutes ) {
     EXPECT_DOUBLE_EQ( MINUTES.convert_to( 1.0, SECONDS ), 60.0 );
-    EXPECT_DOUBLE_EQ( HOURS.convert_to( 1.0, SECONDS ), 3600.0 );
-    EXPECT_DOUBLE_EQ( DAYS.convert_to( 1.0, SECONDS ), 86400.0 );
-
     EXPECT_DOUBLE_EQ( SECONDS.convert_to( 120.0, MINUTES ), 2.0 );
-    EXPECT_DOUBLE_EQ( HOURS.convert_to( 1.0, MINUTES ), 60.0 );
-    EXPECT_DOUBLE_EQ( DAYS.convert_to( 1.0, MINUTES ), 24.0 * 60.0 );
+}
 
+TEST_F( _TEST_TITLE_, Conversion_SecondsAndHours ) {
+    EXPECT_DOUBLE_EQ( HOURS.convert_to( 1.0, SECONDS ), 3600.0 );
     EXPECT_DOUBLE_EQ( SECONDS.convert_to( 1.0, HOURS ), 1.0 / 3600.0 );
-    EXPECT_DOUBLE_EQ( MINUTES.convert_to( 30.0, HOURS ), 0.5 );
-    EXPECT_DOUBLE_EQ( DAYS.convert_to( 1.0, HOURS ), 24.0 );
+}
 
+TEST_F( _TEST_TITLE_, Conversion_SecondsAndDays ) {
+    EXPECT_DOUBLE_EQ( DAYS.convert_to( 1.0, SECONDS ), 86400.0 );
     EXPECT_DOUBLE_EQ( SECONDS.convert_to( 1.0, DAYS ), 1.0 / 86400.0 );
+}
+
+TEST_F( _TEST_TITLE_, Conversion_MinutesAndHours ) {
+    EXPECT_DOUBLE_EQ( HOURS.convert_to( 1.0, MINUTES ), 60.0 );
+    EXPECT_DOUBLE_EQ( MINUTES.convert_to( 30.0, HOURS ), 0.5 );
+}
+
+TEST_F( _TEST_TITLE_, Conversion_MinutesAndDays ) {
+    EXPECT_DOUBLE_EQ( DAYS.convert_to( 1.0, MINUTES ), 24.0 * 60.0 );
     EXPECT_DOUBLE_EQ( MINUTES.convert_to( 30.0, DAYS ), 1.0 / 48.0 );
+}
+
+TEST_F( _TEST_TITLE_, Conversion_HoursAndDays ) {
+    EXPECT_DOUBLE_EQ( DAYS.convert_to( 1.0, HOURS ), 24.0 );
     EXPECT_DOUBLE_EQ( HOURS.convert_to( 72.0, DAYS ), 3.0 );
 }
 
-//////////////////////////////////////
-// Tests for Vector2DWithUnits class
-TEST_F( _TEST_TITLE_, Default2DConstructorIsEmpty ) {
-    ASSERT_EQ( v2d_1.dim( 0 ), 0 );
-    ASSERT_EQ( v2d_1.dim( 1 ), 0 );
+// Angle: rad, deg
+TEST_F( _TEST_TITLE_, Conversion_DegreesAndRadians ) {
+    EXPECT_DOUBLE_EQ( DEGREES.convert_to( 180.0, RADIANS ),
+                      NCPA::constants::pi_v<double> );
+    EXPECT_DOUBLE_EQ(
+        RADIANS.convert_to( NCPA::constants::pi_v<double>, DEGREES ), 180.0 );
 }
 
-TEST_F( _TEST_TITLE_, Constructor2DWithConstantDoubleWorks ) {
-    // EXPECT_THAT( v4, SizeIs( 10 ) );
-    EXPECT_EQ( v2d_3.dim( 0 ), 5 );
-    EXPECT_EQ( v2d_3.dim( 1 ), 5 );
-    EXPECT_TRUE( v2d_3.get_units()->equals( CELSIUS ) );
-    for ( size_t i = 0; i < v2d_3.dim( 0 ); i++ ) {
-        for ( size_t j = 0; j < v2d_3.dim( 1 ); j++ ) {
-            EXPECT_DOUBLE_EQ( v2d_3[ i ][ j ], 10.0 );
-        }
+TEST_F( _TEST_TITLE_, ValidStringsAllResolveAndRespectExclusions ) {
+    auto all = Units::valid_strings();
+    EXPECT_FALSE( all.empty() );
+    for (const auto& s : all) {
+        EXPECT_NO_THROW( {
+            const Unit *u = Units::from_string( s );
+            EXPECT_NE( u, nullptr );
+        } );
     }
-}
+    EXPECT_NE( std::find( all.begin(), all.end(), "m" ), all.end() );
+    EXPECT_NE( std::find( all.begin(), all.end(), "meters per second" ),
+               all.end() );
+    EXPECT_NE( std::find( all.begin(), all.end(), "m/s" ), all.end() );
 
-TEST_F( _TEST_TITLE_, ConstructorWithVector2DWorks ) {
-    EXPECT_EQ( v2d_2.dim( 0 ), 5 );
-    EXPECT_EQ( v2d_2.dim( 1 ), 5 );
-    EXPECT_TRUE( v2d_2.get_units()->equals( CELSIUS ) );
-    for ( size_t i = 0; i < v2d_2.dim( 0 ); i++ ) {
-        for ( size_t j = 0; j < v2d_2.dim( 1 ); j++ ) {
-            EXPECT_DOUBLE_EQ( v2d_2[ i ][ j ], (double)i * 10.0 );
-        }
+    auto no_spaces = Units::valid_strings( " " );
+    EXPECT_LT( no_spaces.size(), all.size() );
+    for (const auto& s : no_spaces) {
+        EXPECT_EQ( s.find( ' ' ), std::string::npos );
+        EXPECT_NO_THROW( Units::from_string( s ) );
     }
-}
+    EXPECT_EQ(
+        std::find( no_spaces.begin(), no_spaces.end(), "meters per second" ),
+        no_spaces.end() );
+    EXPECT_NE( std::find( no_spaces.begin(), no_spaces.end(), "m/s" ),
+               no_spaces.end() );
 
-TEST_F( _TEST_TITLE_, CopyConstructor2DWorks ) {
-    Vector2DWithUnits<double> tester( v2d_2 );
-    EXPECT_EQ( tester.dim( 0 ), 5 );
-    EXPECT_EQ( tester.dim( 1 ), 5 );
-    EXPECT_TRUE( tester.get_units()->equals( CELSIUS ) );
-    for ( size_t i = 0; i < tester.dim( 0 ); i++ ) {
-        for ( size_t j = 0; j < tester.dim( 1 ); j++ ) {
-            EXPECT_DOUBLE_EQ( tester[ i ][ j ], (double)i * 10.0 );
-        }
+    auto no_spaces_or_slashes = Units::valid_strings( " /" );
+    EXPECT_LT( no_spaces_or_slashes.size(), no_spaces.size() );
+    for (const auto& s : no_spaces_or_slashes) {
+        EXPECT_EQ( s.find_first_of( " /" ), std::string::npos );
     }
+    EXPECT_EQ( std::find( no_spaces_or_slashes.begin(),
+                          no_spaces_or_slashes.end(), "m/s" ),
+               no_spaces_or_slashes.end() );
+    EXPECT_NE( std::find( no_spaces_or_slashes.begin(),
+                          no_spaces_or_slashes.end(), "km" ),
+               no_spaces_or_slashes.end() );
 }
 
-TEST_F( _TEST_TITLE_, AssignmentOperatorWorks2D ) {
-    Vector2DWithUnits<double> tester = v2d_2;
-    EXPECT_EQ( tester.dim( 0 ), 5 );
-    EXPECT_EQ( tester.dim( 1 ), 5 );
-    EXPECT_TRUE( tester.get_units()->equals( CELSIUS ) );
-    for ( size_t i = 0; i < tester.dim( 0 ); i++ ) {
-        for ( size_t j = 0; j < tester.dim( 1 ); j++ ) {
-            EXPECT_DOUBLE_EQ( tester[ i ][ j ], (double)i * 10.0 );
-        }
-    }
+TEST_F( _TEST_TITLE_, NonlinearLambdaUnitConversions ) {
+    Unit watts( "W", { "watts" } );
+    Unit milliwatts( "mW", { "milliwatts" }, &watts, 1.0e-3 );
+    Unit dbw(
+        "dBW", {}, &watts,
+        []( double db ) { return std::pow( 10.0, db / 10.0 ); },
+        []( double w ) { return 10.0 * std::log10( w ); } );
+
+    EXPECT_DOUBLE_EQ( dbw.to_reference( 0.0 ), 1.0 );
+    EXPECT_DOUBLE_EQ( dbw.to_reference( 20.0 ), 100.0 );
+    EXPECT_DOUBLE_EQ( dbw.from_reference( 100.0 ), 20.0 );
+
+    // Multi-hop conversion mixing nonlinear lambda unit and multiplicative scale unit
+    EXPECT_DOUBLE_EQ( dbw.convert_to( 0.0, milliwatts ), 1000.0 );
+    EXPECT_DOUBLE_EQ( milliwatts.convert_to( 1000.0, dbw ), 0.0 );
+    EXPECT_NEAR( milliwatts.convert_to( 1.0, dbw ), -30.0, 1e-12 );
+
+    // Works seamlessly with WithUnits<double> and WithUnits<std::vector<double>>
+    WithUnits<double> power( 30.0, dbw );
+    EXPECT_DOUBLE_EQ( power.get_as( watts ), 1000.0 );
+    WithUnits<std::vector<double>> powers( { 1.0, 10.0, 100.0 }, watts );
+    auto in_dbw = powers.get_as( dbw );
+    ASSERT_EQ( in_dbw.size(), 3u );
+    EXPECT_DOUBLE_EQ( in_dbw[ 0 ], 0.0 );
+    EXPECT_DOUBLE_EQ( in_dbw[ 1 ], 10.0 );
+    EXPECT_DOUBLE_EQ( in_dbw[ 2 ], 20.0 );
 }
 
-TEST_F( _TEST_TITLE_, SwapWorks2D ) {
-    v2d_1.set_units( KILOGRAMS );
-    swap( v2d_1, v2d_2 );
+TEST_F( _TEST_TITLE_, ConstructorValidationThrowsOnInvalidArguments ) {
+    Unit::conversion_fn_t id = []( double v ) { return v; };
+    Unit::conversion_fn_t empty;
 
-    EXPECT_EQ( v2d_1.dim( 0 ), 5 );
-    EXPECT_EQ( v2d_1.dim( 1 ), 5 );
-    EXPECT_EQ( v2d_2.dim( 0 ), 0 );
-    EXPECT_EQ( v2d_2.dim( 1 ), 0 );
-    EXPECT_TRUE( v2d_1.get_units()->equals( CELSIUS ) );
-    EXPECT_TRUE( v2d_2.get_units()->equals( KILOGRAMS ) );
-
-    for ( size_t i = 0; i < v2d_1.dim( 0 ); i++ ) {
-        for ( size_t j = 0; j < v2d_1.dim( 1 ); j++ ) {
-            EXPECT_DOUBLE_EQ( v2d_1[ i ][ j ], (double)i * 10.0 );
-        }
-    }
-}
-
-TEST_F( _TEST_TITLE_, AsArrayReturnsCorrectArray2D ) {
-    ScalarWithUnits<double> **tester = nullptr;
-    v2d_2.as_array( tester );
-    for ( size_t i = 0; i < 5; i++ ) {
-        for ( size_t j = 0; j < 5; j++ ) {
-            EXPECT_DOUBLE_EQ( tester[ i ][ j ].get(), (double)i * 10.0 );
-        }
-    }
-    delete[] tester;
-}
-
-TEST_F( _TEST_TITLE_, AsArrayReturnsCorrectDoubleArray2D ) {
-    double **tester = nullptr;
-    v2d_2.as_array( tester );
-    for ( size_t i = 0; i < 5; i++ ) {
-        for ( size_t j = 0; j < 5; j++ ) {
-            EXPECT_DOUBLE_EQ( tester[ i ][ j ], (double)i * 10.0 );
-        }
-    }
-    delete[] tester;
-}
-
-TEST_F( _TEST_TITLE_, AsArrayReturnsCorrectDoubleVector2D ) {
-    NCPA::arrays::vector2d_t<double> tester = v2d_2;
-    for ( size_t i = 0; i < 5; i++ ) {
-        for ( size_t j = 0; j < 5; j++ ) {
-            EXPECT_DOUBLE_EQ( tester[ i ][ j ], (double)i * 10.0 );
-        }
-    }
-}
-
-TEST_F( _TEST_TITLE_, ConvertUnitsCreatesCorrectValues2D ) {
-    v2d_2.set_units( KILOMETERS );
-    v2d_2.convert_units( METERS );
-    for ( size_t i = 0; i < 5; i++ ) {
-        for ( size_t j = 0; j < 5; j++ ) {
-            EXPECT_DOUBLE_EQ( v2d_2[ i ][ j ], (double)i * 10000.0 );
-        }
-    }
-}
-
-TEST_F( _TEST_TITLE_, ConvertUnitsWithStringCreatesCorrectValues2D ) {
-    v2d_2.set_units( "km" );
-    v2d_2.convert_units( "m" );
-    for ( size_t i = 0; i < 5; i++ ) {
-        for ( size_t j = 0; j < 5; j++ ) {
-            EXPECT_DOUBLE_EQ( v2d_2[ i ][ j ], (double)i * 10000.0 );
-        }
-    }
-}
-
-TEST_F( _TEST_TITLE_, ConvertUnitsThrowsInvalidConversionCorrectly2D ) {
     EXPECT_THROW(
-        { v2d_2.convert_units( KILOGRAMS ); }, invalid_conversion<> );
-}
-
-TEST_F( _TEST_TITLE_, FillSetsValuesCorrectly2D ) {
-    v2d_2.fill( 12.0, Units::from_string( "kg/m3" ) );
-    for ( size_t i = 0; i < 5; i++ ) {
-        for ( size_t j = 0; j < 5; j++ ) {
-            EXPECT_DOUBLE_EQ( v2d_2[ i ][ j ], 12.0 );
-        }
-    }
-}
-
-TEST_F( _TEST_TITLE_, FillSetsUnitsCorrectly2D ) {
-    const Unit *u = Units::from_string( "kg/m3" );
-    v2d_2.fill( 12.0, u );
-    EXPECT_TRUE( v2d_2.get_units()->equals( u ) );
-}
-
-TEST_F( _TEST_TITLE_, SetWorksCorrectly2D ) {
-    ASSERT_EQ( v2d_2.dim( 0 ), 5 );
-    ASSERT_EQ( v2d_2.dim( 1 ), 5 );
-    NCPA::arrays::vector2d_t<double> z( 10, 10, 0.0 );
-    v2d_2.set( z, CELSIUS );
-    EXPECT_EQ( v2d_2.dim( 0 ), 10 );
-    EXPECT_EQ( v2d_2.dim( 1 ), 10 );
-    for ( size_t i = 0; i < v2d_2.dim( 0 ); i++ ) {
-        for ( size_t j = 0; j < v2d_2.dim( 1 ); j++ ) {
-            EXPECT_DOUBLE_EQ( v2d_2[ i ][ j ], 0.0 );
-        }
-    }
-}
-
-//////////////////////////////////////
-// Tests for Vector3DWithUnits class
-TEST_F( _TEST_TITLE_, Default3DConstructorIsEmpty ) {
-    ASSERT_EQ( v3d_1.dim( 0 ), 0 );
-    ASSERT_EQ( v3d_1.dim( 1 ), 0 );
-    ASSERT_EQ( v3d_1.dim( 2 ), 0 );
-}
-
-TEST_F( _TEST_TITLE_, Constructor3DWithConstantDoubleWorks ) {
-    // EXPECT_THAT( v4, SizeIs( 10 ) );
-    EXPECT_EQ( v3d_3.dim( 0 ), 5 );
-    EXPECT_EQ( v3d_3.dim( 1 ), 5 );
-    EXPECT_EQ( v3d_3.dim( 2 ), 5 );
-    EXPECT_TRUE( v3d_3.get_units()->equals( CELSIUS ) );
-    for ( size_t i = 0; i < v3d_3.dim( 0 ); i++ ) {
-        for ( size_t j = 0; j < v3d_3.dim( 1 ); j++ ) {
-            for ( size_t k = 0; k < v3d_3.dim( 2 ); k++ ) {
-                EXPECT_DOUBLE_EQ( v3d_3[ i ][ j ][ k ], 10.0 );
-            }
-        }
-    }
-}
-
-TEST_F( _TEST_TITLE_, ConstructorWithVector3DWorks ) {
-    EXPECT_EQ( v3d_2.dim( 0 ), 5 );
-    EXPECT_EQ( v3d_2.dim( 1 ), 5 );
-    EXPECT_EQ( v3d_3.dim( 2 ), 5 );
-    EXPECT_TRUE( v3d_2.get_units()->equals( CELSIUS ) );
-    for ( size_t i = 0; i < v3d_2.dim( 0 ); i++ ) {
-        for ( size_t j = 0; j < v3d_2.dim( 1 ); j++ ) {
-            for ( size_t k = 0; k < v3d_3.dim( 2 ); k++ ) {
-                EXPECT_DOUBLE_EQ( v3d_2[ i ][ j ][ k ], (double)i * 10.0 );
-            }
-        }
-    }
-}
-
-TEST_F( _TEST_TITLE_, CopyConstructor3DWorks ) {
-    Vector3DWithUnits<double> tester( v3d_2 );
-    EXPECT_EQ( tester.dim( 0 ), 5 );
-    EXPECT_EQ( tester.dim( 1 ), 5 );
-    EXPECT_EQ( tester.dim( 2 ), 5 );
-    EXPECT_TRUE( tester.get_units()->equals( CELSIUS ) );
-    for ( size_t i = 0; i < tester.dim( 0 ); i++ ) {
-        for ( size_t j = 0; j < tester.dim( 1 ); j++ ) {
-            for ( size_t k = 0; k < v3d_3.dim( 2 ); k++ ) {
-                EXPECT_DOUBLE_EQ( tester[ i ][ j ][ k ], (double)i * 10.0 );
-            }
-        }
-    }
-}
-
-TEST_F( _TEST_TITLE_, AssignmentOperatorWorks3D ) {
-    Vector3DWithUnits<double> tester = v3d_2;
-    EXPECT_EQ( tester.dim( 0 ), 5 );
-    EXPECT_EQ( tester.dim( 1 ), 5 );
-    EXPECT_EQ( tester.dim( 2 ), 5 );
-    EXPECT_TRUE( tester.get_units()->equals( CELSIUS ) );
-    for ( size_t i = 0; i < tester.dim( 0 ); i++ ) {
-        for ( size_t j = 0; j < tester.dim( 1 ); j++ ) {
-            for ( size_t k = 0; k < v3d_3.dim( 2 ); k++ ) {
-                EXPECT_DOUBLE_EQ( tester[ i ][ j ][ k ], (double)i * 10.0 );
-            }
-        }
-    }
-}
-
-TEST_F( _TEST_TITLE_, SwapWorks3D ) {
-    v3d_1.set_units( KILOGRAMS );
-    swap( v3d_1, v3d_2 );
-
-    EXPECT_EQ( v3d_1.dim( 0 ), 5 );
-    EXPECT_EQ( v3d_1.dim( 1 ), 5 );
-    EXPECT_EQ( v3d_1.dim( 2 ), 5 );
-    EXPECT_EQ( v3d_2.dim( 0 ), 0 );
-    EXPECT_EQ( v3d_2.dim( 1 ), 0 );
-    EXPECT_EQ( v3d_2.dim( 2 ), 0 );
-    EXPECT_TRUE( v3d_1.get_units()->equals( CELSIUS ) );
-    EXPECT_TRUE( v3d_2.get_units()->equals( KILOGRAMS ) );
-
-    for ( size_t i = 0; i < v3d_1.dim( 0 ); i++ ) {
-        for ( size_t j = 0; j < v3d_1.dim( 1 ); j++ ) {
-            for ( size_t k = 0; k < v3d_3.dim( 2 ); k++ ) {
-                EXPECT_DOUBLE_EQ( v3d_1[ i ][ j ][ k ], (double)i * 10.0 );
-            }
-        }
-    }
-}
-
-TEST_F( _TEST_TITLE_, AsArrayReturnsCorrectArray3D ) {
-    ScalarWithUnits<double> ***tester = nullptr;
-    v3d_2.as_array( tester );
-    for ( size_t i = 0; i < 5; i++ ) {
-        for ( size_t j = 0; j < 5; j++ ) {
-            for ( size_t k = 0; k < 5; k++ ) {
-                EXPECT_DOUBLE_EQ( tester[ i ][ j ][ k ].get(),
-                                  (double)i * 10.0 );
-            }
-        }
-    }
-    delete[] tester;
-}
-
-TEST_F( _TEST_TITLE_, AsArrayReturnsCorrectDoubleArray3D ) {
-    double ***tester = nullptr;
-    v3d_2.as_array( tester );
-    for ( size_t i = 0; i < 5; i++ ) {
-        for ( size_t j = 0; j < 5; j++ ) {
-            for ( size_t k = 0; k < 5; k++ ) {
-                EXPECT_DOUBLE_EQ( tester[ i ][ j ][ k ], (double)i * 10.0 );
-            }
-        }
-    }
-    delete[] tester;
-}
-
-TEST_F( _TEST_TITLE_, AsArrayReturnsCorrectDoubleVector3D ) {
-    NCPA::arrays::vector3d_t<double> tester = v3d_2;
-    for ( size_t i = 0; i < 5; i++ ) {
-        for ( size_t j = 0; j < 5; j++ ) {
-            for ( size_t k = 0; k < 5; k++ ) {
-                EXPECT_DOUBLE_EQ( tester[ i ][ j ][ k ], (double)i * 10.0 );
-            }
-        }
-    }
-}
-
-TEST_F( _TEST_TITLE_, ConvertUnitsCreatesCorrectValues3D ) {
-    v3d_2.set_units( KILOMETERS );
-    v3d_2.convert_units( METERS );
-    for ( size_t i = 0; i < 5; i++ ) {
-        for ( size_t j = 0; j < 5; j++ ) {
-            for ( size_t k = 0; k < 5; k++ ) {
-                EXPECT_DOUBLE_EQ( v3d_2[ i ][ j ][ k ], (double)i * 10000.0 );
-            }
-        }
-    }
-}
-
-TEST_F( _TEST_TITLE_, ConvertUnitsWithStringCreatesCorrectValues3D ) {
-    v3d_2.set_units( "km" );
-    v3d_2.convert_units( "m" );
-    for ( size_t i = 0; i < 5; i++ ) {
-        for ( size_t j = 0; j < 5; j++ ) {
-            for ( size_t k = 0; k < 5; k++ ) {
-                EXPECT_DOUBLE_EQ( v3d_2[ i ][ j ][ k ], (double)i * 10000.0 );
-            }
-        }
-    }
-}
-
-TEST_F( _TEST_TITLE_, ConvertUnitsThrowsInvalidConversionCorrectly3D ) {
+        ( Unit( "bad1", {}, &M, empty, id ) ), std::invalid_argument );
     EXPECT_THROW(
-        { v3d_2.convert_units( KILOGRAMS ); }, invalid_conversion<> );
-}
+        ( Unit( "bad2", {}, &M, id, empty ) ), std::invalid_argument );
+    EXPECT_THROW( ( Unit( "bad3", {}, &M, 0.0 ) ), std::invalid_argument );
 
-TEST_F( _TEST_TITLE_, FillSetsValuesCorrectly3D ) {
-    v3d_2.fill( 12.0, Units::from_string( "kg/m3" ) );
-    for ( size_t i = 0; i < 5; i++ ) {
-        for ( size_t j = 0; j < 5; j++ ) {
-            for ( size_t k = 0; k < 5; k++ ) {
-                EXPECT_DOUBLE_EQ( v3d_2[ i ][ j ][ k ], 12.0 );
-            }
-        }
-    }
-}
-
-TEST_F( _TEST_TITLE_, FillSetsUnitsCorrectly3D ) {
-    const Unit *u = Units::from_string( "kg/m3" );
-    v3d_2.fill( 12.0, u );
-    EXPECT_TRUE( v3d_2.get_units()->equals( u ) );
-}
-
-TEST_F( _TEST_TITLE_, SetWorksCorrectly3D ) {
-    ASSERT_EQ( v3d_2.dim( 0 ), 5 );
-    ASSERT_EQ( v3d_2.dim( 1 ), 5 );
-    ASSERT_EQ( v3d_2.dim( 2 ), 5 );
-    NCPA::arrays::vector3d_t<double> z( 10, 10, 10, 0.0 );
-    v3d_2.set( z, CELSIUS );
-    EXPECT_EQ( v3d_2.dim( 0 ), 10 );
-    EXPECT_EQ( v3d_2.dim( 1 ), 10 );
-    EXPECT_EQ( v3d_2.dim( 2 ), 10 );
-    for ( size_t i = 0; i < v3d_2.dim( 0 ); i++ ) {
-        for ( size_t j = 0; j < v3d_2.dim( 1 ); j++ ) {
-            for ( size_t k = 0; k < v3d_2.dim( 2 ); k++ ) {
-                EXPECT_DOUBLE_EQ( v3d_2[ i ][ j ][ k ], 0.0 );
-            }
-        }
-    }
+    // Default-constructed Unit has identity conversions
+    Unit def;
+    EXPECT_TRUE( def.is_base_reference() );
+    EXPECT_DOUBLE_EQ( def.to_reference( 42.0 ), 42.0 );
+    EXPECT_DOUBLE_EQ( def.from_reference( 42.0 ), 42.0 );
 }

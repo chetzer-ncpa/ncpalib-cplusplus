@@ -2,7 +2,7 @@
 
 #include "NCPA/defines.hpp"
 #include "NCPA/interpolation/Interpolator1D.hpp"
-#include "NCPA/interpolation/types.hpp"
+#include "NCPA/interpolation/declarations.hpp"
 #include "NCPA/math.hpp"
 #include <array>
 #include <memory>
@@ -349,7 +349,9 @@ namespace NCPA {
         };
 
         template<typename INDEPTYPE, typename DEPTYPE>
-        class Extrapolator2D {
+        class [[deprecated(
+            "Use Interpolator::set_extrapolator(extrapolator_type)" )]]
+        Extrapolator2D {
             public:
                 Extrapolator2D() {}
 

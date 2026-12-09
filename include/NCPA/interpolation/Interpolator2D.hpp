@@ -4,7 +4,7 @@
 #include "NCPA/defines.hpp"
 #include "NCPA/interpolation/abstract_spline_2d.hpp"
 #include "NCPA/interpolation/defines.hpp"
-#include "NCPA/interpolation/types.hpp"
+#include "NCPA/interpolation/declarations.hpp"
 #include "NCPA/math.hpp"
 #include "NCPA/types.hpp"
 
@@ -20,7 +20,8 @@ namespace NCPA {
     namespace interpolation {
 
         template<typename INDEPTYPE, typename DEPTYPE>
-        class Interpolator2D {
+        class [[deprecated(
+            "Use NCPA::interpolation::Interpolator<T>" )]] Interpolator2D {
             public:
                 Interpolator2D() {}
 

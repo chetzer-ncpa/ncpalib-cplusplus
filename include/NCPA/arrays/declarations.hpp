@@ -1,5 +1,24 @@
+/**
+ * @file NCPA/arrays/declarations.hpp
+ * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
+ * @date December 4, 2026
+ * @version 1.0.0
+ * @brief Forward declarations for the primary multidimensional array and view templates.
+ *
+ * Declares `SmartVector`, `SmartVectorView`, `SmartArray`, and `SmartArrayView`
+ * in `NCPA::arrays` so dependent headers can reference them without circular
+ * include dependencies.
+ *
+ * @code{.cpp}
+ * #include "NCPA/arrays/declarations.hpp"
+ *
+ * void process( const NCPA::arrays::SmartVector<double>& vec );
+ * void inspect( const NCPA::arrays::SmartArray<2, double>& mat );
+ * @endcode
+ */
 #pragma once
 
+#include <cstddef>
 #include <vector>
 #include "NCPA/exceptions.hpp"
 

@@ -15,7 +15,8 @@
 
 namespace NCPA {
     namespace atmos {
-        class Atmosphere3D : public AtmosphericModel {
+        class [[deprecated( "Use NCPA::atmos::Atmosphere" )]] Atmosphere3D
+            : public AtmosphericModel {
             public:
                 Atmosphere3D() : AtmosphericModel() {}
 

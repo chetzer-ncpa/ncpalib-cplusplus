@@ -1,489 +1,477 @@
+/**
+ * @file NCPA/configuration/Configurable.hpp
+ * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
+ * @date December 4, 2026
+ * @version 1.0.0
+ * @brief CRTP mix-in giving user classes a fluent `Configuration`, validation
+ *        reporting, help-text formatting, and `ArgumentSet` generation.
+ *
+ * Defines `NCPA::config::Configurable<Derived>`, which embeds a
+ * `Configuration` instance and exposes fluent `Derived&`-returning mutators
+ * for parameters, units, validations, validation reports, help text, and
+ * `ArgumentSet` creation.
+ *
+ * @code{.cpp}
+ * #include "NCPA/configuration.hpp"
+ * #include <iostream>
+ *
+ * using namespace NCPA::config;
+ * using namespace NCPA::units;
+ *
+ * class Propagator : public Configurable<Propagator> {
+ *     public:
+ *         Propagator() {
+ *             add_parameter( Parameter( "range", 100.0, KILOMETERS )
+ *                                .set_description( "Maximum propagation range." )
+ *                                .add_validation( validators::is_positive<double>() ) );
+ *             set_parameter( "azimuth", 90.0, DEGREES );
+ *         }
+ * };
+ *
+ * Propagator prop;
+ * prop.set_parameter( "range", 50.0, KILOMETERS );
+ * if (!prop.is_valid()) {
+ *     std::cerr << prop.validation_report();
+ * }
+ * std::cout << prop.help_text();
+ * @endcode
+ */
 #pragma once
 
-/**
- * Configuration library
- *
- * Examples:
- *
- */
-
-#include "NCPA/configuration/ConfigurationMap.hpp"
+#include "NCPA/configuration/Configuration.hpp"
 #include "NCPA/configuration/declarations.hpp"
-#include "NCPA/configuration/parameters/BaseParameter.hpp"
-#include "NCPA/configuration/parameters/Parameter.hpp"
-#include "NCPA/configuration/parameters/ScalarParameter.hpp"
-#include "NCPA/configuration/parameters/ScalarParameterWithUnits.hpp"
-#include "NCPA/configuration/parameters/VectorParameter.hpp"
-#include "NCPA/configuration/parameters/VectorParameterWithUnits.hpp"
-#include "NCPA/logging.hpp"
+#include "NCPA/configuration/HelpFormatter.hpp"
+#include "NCPA/configuration/Parameter.hpp"
+#include "NCPA/configuration/Validation.hpp"
 #include "NCPA/units.hpp"
 
-#include <algorithm>
+#include <ostream>
+#include <sstream>
 #include <string>
+#include <string_view>
 #include <type_traits>
-#include <vector>
+#include <utility>
 
 namespace NCPA {
     namespace config {
-        using NCPA::units::units_ptr_t;
-
-        template<typename KEYTYPE>
+        /**
+         * @brief CRTP base class providing embedded `Configuration` management.
+         *
+         * Inherit publicly via `class MyType : public Configurable<MyType>` to
+         * gain fluent parameter setters/getters, unit conversion, validation
+         * reports, help text generation, and `ArgumentSet` construction.
+         *
+         * @tparam Derived Concrete derived class type returned by fluent mutators.
+         */
+        template<typename Derived>
         class Configurable {
             public:
-                Configurable() {}
+                /**
+                 * @brief Returns a mutable reference to the embedded `Configuration`.
+                 * @return Reference to the internal `Configuration`.
+                 */
+                Configuration& config() noexcept { return _config; }
 
-                Configurable( const Configurable<KEYTYPE>& other ) :
-                    Configurable<KEYTYPE>() {
-                    _parameters = other._parameters;
+                /**
+                 * @brief Returns a const reference to the embedded `Configuration`.
+                 * @return Const reference to the internal `Configuration`.
+                 */
+                const Configuration& config() const noexcept {
+                    return _config;
                 }
 
-                virtual ~Configurable() {}
-
-                friend void swap( Configurable<KEYTYPE>& a,
-                                  Configurable<KEYTYPE>& b ) noexcept {
-                    using std::swap;
-                    swap( a._parameters, b._parameters );
+                /**
+                 * @brief Replaces the entire embedded `Configuration`.
+                 * @param config New configuration object to move in.
+                 * @return Reference to the derived object for method chaining.
+                 */
+                Derived& set_config( Configuration config ) {
+                    _config = std::move( config );
+                    return _derived();
                 }
 
-                virtual bool parameter_has_units( KEYTYPE key ) const {
-                    return this->parameter( key ).has_units();
+                /**
+                 * @brief Checks whether a parameter with the given name is defined.
+                 * @param name Parameter tag.
+                 * @return `true` if `name` exists in the embedded configuration.
+                 */
+                bool has_parameter( std::string_view name ) const {
+                    return _config.contains( name );
                 }
 
-                virtual double get_as(
-                    KEYTYPE key, const NCPA::units::units_ptr_t u ) const {
-                    return this->parameter( key ).get_units()->convert_to(
-                        this->parameter( key ).as_double(), *u );
+                /**
+                 * @brief Returns a mutable reference to an existing `Parameter`.
+                 * @param name Parameter tag.
+                 * @return Mutable reference to the parameter.
+                 * @throws std::out_of_range If `name` does not exist.
+                 */
+                Parameter& parameter( std::string_view name ) {
+                    return _config.parameter( name );
                 }
 
-                BaseParameter& convert_parameter(
-                    KEYTYPE key, const NCPA::units::units_ptr_t uto ) {
-                    this->parameter( key ).convert_units( uto );
-                    return this->parameter( key );
+                /**
+                 * @brief Returns a const reference to an existing `Parameter`.
+                 * @param name Parameter tag.
+                 * @return Const reference to the parameter.
+                 * @throws std::out_of_range If `name` does not exist.
+                 */
+                const Parameter& parameter( std::string_view name ) const {
+                    return _config.parameter( name );
                 }
 
-                template<typename PARAMTYPE>
-                BaseParameter *add_empty_parameter( const std::string& tag,
-                                                    KEYTYPE key ) {
-                    _parameters[ key ] = Parameter::scalar<PARAMTYPE>( tag );
-                    return _parameters[ key ].get();
+                /**
+                 * @brief Adds or replaces a parameter using its own tag.
+                 * @param p Tagged `Parameter` to add.
+                 * @return Reference to the derived object for method chaining.
+                 * @throws UnnamedParameter If `p.tag()` is empty.
+                 */
+                Derived& add_parameter( Parameter p ) {
+                    _config.set( std::move( p ) );
+                    return _derived();
                 }
 
-                template<typename PARAMTYPE>
-                BaseParameter *add_empty_parameter(
-                    const std::string& tag, KEYTYPE key,
-                    const NCPA::units::units_ptr_t units ) {
-                    _parameters[ key ]
-                        = Parameter::scalar<PARAMTYPE>( tag, units );
-                    return _parameters[ key ].get();
+                /**
+                 * @brief Sets a parameter by copying `p` under `name`.
+                 * @param name Parameter key.
+                 * @param p Parameter to copy.
+                 * @return Reference to the derived object for method chaining.
+                 */
+                Derived& set_parameter( std::string_view name,
+                                        const Parameter& p ) {
+                    _config.set( name, p );
+                    return _derived();
                 }
 
-                template<typename PARAMTYPE>
-                BaseParameter *add_empty_vector_parameter(
-                    const std::string& tag, KEYTYPE key ) {
-                    _parameters[ key ] = Parameter::vector<PARAMTYPE>( tag );
-                    return _parameters[ key ].get();
+                /**
+                 * @brief Sets a parameter by moving `p` under `name`.
+                 * @param name Parameter key.
+                 * @param p Parameter to move.
+                 * @return Reference to the derived object for method chaining.
+                 */
+                Derived& set_parameter( std::string_view name, Parameter&& p ) {
+                    _config.set( name, std::move( p ) );
+                    return _derived();
                 }
 
-                template<typename PARAMTYPE>
-                BaseParameter *add_empty_vector_parameter(
-                    const std::string& tag, KEYTYPE key,
-                    const NCPA::units::units_ptr_t units ) {
-                    _parameters[ key ]
-                        = Parameter::vector<PARAMTYPE>( tag, units );
-                    return _parameters[ key ].get();
+                /**
+                 * @brief Sets or updates a named parameter's value.
+                 * @tparam T Value type (not `Parameter`).
+                 * @param name Parameter name.
+                 * @param value Value to store.
+                 * @return Reference to the derived object for method chaining.
+                 */
+                template<typename T,
+                         std::enable_if_t<
+                             !std::is_same_v<std::decay_t<T>, Parameter>,
+                             int> = 0>
+                Derived& set_parameter( std::string_view name, T&& value ) {
+                    _config.set( name, std::forward<T>( value ) );
+                    return _derived();
                 }
 
-                BaseParameter *add_parameter( const BaseParameter *param ) {
-                    if (param != nullptr) {
-                        _parameters[ param->tag() ] = param->clone();
-                        return _parameters[ param->tag() ].get();
-                    } else {
-                        return nullptr;
-                    }
+                /**
+                 * @brief Sets or updates a named parameter's value and unit pointer.
+                 * @tparam T Value type (not `Parameter`).
+                 * @param name Parameter name.
+                 * @param value Value to store.
+                 * @param units Pointer to physical units (or `nullptr`).
+                 * @return Reference to the derived object for method chaining.
+                 */
+                template<typename T,
+                         std::enable_if_t<
+                             !std::is_same_v<std::decay_t<T>, Parameter>,
+                             int> = 0>
+                Derived& set_parameter( std::string_view name, T&& value,
+                                        const NCPA::units::Unit *units ) {
+                    _config.set( name, std::forward<T>( value ), units );
+                    return _derived();
                 }
 
-                BaseParameter *add_parameter( const param_ptr_t& param ) {
-                    if (param) {
-                        _parameters[ param->tag() ] = param->clone();
-                        return _parameters[ param->tag() ].get();
-                    } else {
-                        return nullptr;
-                    }
+                /**
+                 * @brief Sets or updates a named parameter's value and unit reference.
+                 * @tparam T Value type (not `Parameter`).
+                 * @param name Parameter name.
+                 * @param value Value to store.
+                 * @param units Reference to physical units.
+                 * @return Reference to the derived object for method chaining.
+                 */
+                template<typename T,
+                         std::enable_if_t<
+                             !std::is_same_v<std::decay_t<T>, Parameter>,
+                             int> = 0>
+                Derived& set_parameter( std::string_view name, T&& value,
+                                        const NCPA::units::Unit& units ) {
+                    _config.set( name, std::forward<T>( value ), units );
+                    return _derived();
                 }
 
-                BaseParameter *add_parameter( const BaseParameter& param ) {
-                    _parameters[ param.tag() ] = param.clone();
-                    return _parameters[ param.tag() ].get();
+                /**
+                 * @brief Sets or updates a named parameter's value and unit string.
+                 * @tparam T Value type (not `Parameter`).
+                 * @param name Parameter name.
+                 * @param value Value to store.
+                 * @param units Unit string parsed via `NCPA::units::Units::from_string()`.
+                 * @return Reference to the derived object for method chaining.
+                 */
+                template<typename T,
+                         std::enable_if_t<
+                             !std::is_same_v<std::decay_t<T>, Parameter>,
+                             int> = 0>
+                Derived& set_parameter( std::string_view name, T&& value,
+                                        std::string_view units ) {
+                    _config.set( name, std::forward<T>( value ), units );
+                    return _derived();
                 }
 
-                BaseParameter& parameter( KEYTYPE key ) {
-                    return *( _parameters.at( key ).get() );
+                /**
+                 * @brief Retrieves a parameter value converted to type `T`.
+                 * @tparam T Desired output type.
+                 * @param name Parameter name.
+                 * @return Converted value of type `T`.
+                 * @throws std::out_of_range If `name` is not defined.
+                 */
+                template<typename T>
+                T get_parameter( std::string_view name ) const {
+                    return _config.template get<T>( name );
                 }
 
-                const BaseParameter& parameter( KEYTYPE key ) const {
-                    return *( _parameters.at( key ) );
+                /**
+                 * @brief Retrieves a parameter value converted to type `T` in the specified units.
+                 * @tparam T Desired output type.
+                 * @param name Parameter name.
+                 * @param units Target unit reference.
+                 * @return Converted value in `units`.
+                 * @throws std::out_of_range If `name` is not defined.
+                 */
+                template<typename T>
+                T get_parameter_as( std::string_view name,
+                                    const NCPA::units::Unit& units ) const {
+                    return _config.template get_as<T>( name, units );
                 }
 
-                Configurable<KEYTYPE>& copy_parameter(
-                    const param_ptr_t& ptr ) {
-                    return this->copy_parameter( *ptr );
+                /**
+                 * @brief Retrieves a parameter value converted to type `T` in the specified units.
+                 * @tparam T Desired output type.
+                 * @param name Parameter name.
+                 * @param units Target unit pointer.
+                 * @return Converted value in `units`.
+                 * @throws std::out_of_range If `name` is not defined.
+                 */
+                template<typename T>
+                T get_parameter_as( std::string_view name,
+                                    const NCPA::units::Unit *units ) const {
+                    return _config.template get_as<T>( name, units );
                 }
 
-                Configurable<KEYTYPE>& copy_parameter(
-                    const BaseParameter& ptr ) {
-                    _parameters[ ptr.tag() ] = ptr.clone();
-                    return *this;
+                /**
+                 * @brief Retrieves a parameter value converted to type `T` in units parsed from a string.
+                 * @tparam T Desired output type.
+                 * @param name Parameter name.
+                 * @param units Unit string parsed via `NCPA::units::Units::from_string()`.
+                 * @return Converted value in the specified units.
+                 * @throws std::out_of_range If `name` is not defined or `units` is unrecognized.
+                 */
+                template<typename T>
+                T get_parameter_as( std::string_view name,
+                                    std::string_view units ) const {
+                    return _config.template get_as<T>( name, units );
                 }
 
-                Configurable<KEYTYPE>& validate_parameters() {
-                    for (auto it = _parameters.cbegin();
-                         it != _parameters.cend(); ++it) {
-                        it->second->validate();
-                    }
-                    return *this;
+                /**
+                 * @brief Retrieves a parameter value together with its attached units.
+                 * @tparam T Desired underlying value type.
+                 * @param name Parameter name.
+                 * @return `NCPA::units::WithUnits<T>` containing the value and unit pointer.
+                 * @throws std::out_of_range If `name` is not defined.
+                 */
+                template<typename T>
+                NCPA::units::WithUnits<T> get_parameter_with_units(
+                    std::string_view name ) const {
+                    return _config.template get_with_units<T>( name );
                 }
 
-                std::string validation_report() const {
-                    std::ostringstream oss;
-                    validation_report( oss, false );
-                    return oss.str();
+                /**
+                 * @brief Converts a parameter's units in place.
+                 * @param name Parameter name.
+                 * @param newunits Target unit pointer.
+                 * @return Reference to the derived object for method chaining.
+                 */
+                Derived& convert_parameter(
+                    std::string_view name,
+                    const NCPA::units::Unit *newunits ) {
+                    _config.convert_units( name, newunits );
+                    return _derived();
                 }
 
-                std::ostream& validation_report( std::ostream& os,
-                                                 bool newline = true ) const {
-                    bool firsttime = true;
-                    for (auto it = _parameters.begin();
-                         it != _parameters.end(); ++it) {
-                        if (firsttime) {
-                            firsttime = false;
-                        } else {
-                            os << std::endl;
+                /**
+                 * @brief Converts a parameter's units in place.
+                 * @param name Parameter name.
+                 * @param newunits Target unit reference.
+                 * @return Reference to the derived object for method chaining.
+                 */
+                Derived& convert_parameter(
+                    std::string_view name,
+                    const NCPA::units::Unit& newunits ) {
+                    _config.convert_units( name, newunits );
+                    return _derived();
+                }
+
+                /**
+                 * @brief Converts a parameter's units in place using a unit string.
+                 * @param name Parameter name.
+                 * @param newunits Unit string parsed via `NCPA::units::Units::from_string()`.
+                 * @return Reference to the derived object for method chaining.
+                 */
+                Derived& convert_parameter( std::string_view name,
+                                            std::string_view newunits ) {
+                    _config.convert_units( name, newunits );
+                    return _derived();
+                }
+
+                /**
+                 * @brief Merges parameters from another `Configurable` object into this one.
+                 * @tparam OtherDerived Derived type of the source `Configurable`.
+                 * @param other Source configurable object.
+                 * @param overwrite If `true`, overwrites existing keys; otherwise preserves them.
+                 * @return Reference to the derived object for method chaining.
+                 */
+                template<typename OtherDerived>
+                Derived& copy_parameters_from(
+                    const Configurable<OtherDerived>& other,
+                    bool overwrite = true ) {
+                    _config.merge( other.config(), overwrite );
+                    return _derived();
+                }
+
+                /**
+                 * @brief Attaches a `Validation` rule to an existing parameter.
+                 * @param name Parameter name.
+                 * @param validation Validation predicate to attach.
+                 * @return Reference to the derived object for method chaining.
+                 * @throws std::out_of_range If `name` is not defined.
+                 */
+                Derived& add_validation( std::string_view name,
+                                         Validation validation ) {
+                    _config.parameter( name ).add_validation(
+                        std::move( validation ) );
+                    return _derived();
+                }
+
+                /**
+                 * @brief Validates all parameters in the embedded configuration.
+                 * @return Aggregated `ValidationResult`.
+                 */
+                ValidationResult validate() const {
+                    return _config.validate();
+                }
+
+                /**
+                 * @brief Validates a single named parameter.
+                 * @param name Parameter name.
+                 * @return `ValidationResult` for that parameter.
+                 * @throws std::out_of_range If `name` is not defined.
+                 */
+                ValidationResult validate( std::string_view name ) const {
+                    return _config.validate( name );
+                }
+
+                /**
+                 * @brief Checks whether all parameters pass validation.
+                 * @return `true` if valid.
+                 */
+                bool is_valid() const { return _config.is_valid(); }
+
+                /**
+                 * @brief Alias for `is_valid()`.
+                 * @return `true` if all parameters pass validation.
+                 */
+                bool passed() const { return _config.passed(); }
+
+                /**
+                 * @brief Checks whether any parameter fails validation.
+                 * @return `true` if at least one validation fails.
+                 */
+                bool failed() const { return _config.failed(); }
+
+                /**
+                 * @brief Writes a human-readable validation report to an output stream.
+                 * @param os Destination output stream.
+                 * @return Reference to `os`.
+                 */
+                std::ostream& validation_report( std::ostream& os ) const {
+                    bool any_failed = false;
+                    for (const auto& kv : _config) {
+                        ValidationResult res = kv.second.validate();
+                        if (!res.passed) {
+                            any_failed = true;
+                            os << kv.first << ":\n";
+                            for (const auto& msg : res.messages) {
+                                os << "  - " << msg << '\n';
+                            }
                         }
-                        os << it->first << ":" << std::endl;
-                        it->second->validation_report( os, false, "  " );
                     }
-                    if (newline) {
-                        os << std::endl;
+                    if (!any_failed) {
+                        os << "All parameters passed validation.\n";
                     }
                     return os;
                 }
 
-                bool passed() const {
-                    bool pass = true;
-                    for (auto it = _parameters.cbegin();
-                         it != _parameters.cend(); ++it) {
-                        pass = pass && it->second->passed();
-                    }
-                    return pass;
+                /**
+                 * @brief Generates a human-readable validation report as a string.
+                 * @return Formatted validation report string.
+                 */
+                std::string validation_report() const {
+                    std::ostringstream oss;
+                    validation_report( oss );
+                    return oss.str();
                 }
 
-                bool failed() const { return !( this->passed() ); }
-
-                std::vector<Parameter *> invalid() const {
-                    std::vector<Parameter *> inv;
-                    for (auto it = _parameters.cbegin();
-                         it != _parameters.cend(); ++it) {
-                        if (it->second->failed()) {
-                            inv.push_back( it->second.get() );
-                        }
-                    }
-                    return inv;
+                /**
+                 * @brief Formats help text for the embedded configuration into an output stream.
+                 * @param os Destination output stream.
+                 * @param opts Formatting options.
+                 * @return Reference to `os`.
+                 */
+                std::ostream& help_text( std::ostream& os,
+                                         const HelpOptions& opts = {} ) const {
+                    return format_help_text( _config, os, opts );
                 }
 
-                // get() methods: specialize template by requested output type
-                // case 1: floating point
-                // criteria: is_floating_point == true
-                template<typename PARAMTYPE,
-                         typename std::enable_if<
-                             std::is_floating_point<PARAMTYPE>::value,
-                             int>::type = 0>
-                PARAMTYPE get( KEYTYPE key, size_t n = 0 ) const {
-                    return static_cast<PARAMTYPE>(
-                        this->parameter( key ).as_double( n ) );
+                /**
+                 * @brief Formats help text for the embedded configuration as a string.
+                 * @param opts Formatting options.
+                 * @return Formatted help text string.
+                 */
+                std::string help_text( const HelpOptions& opts = {} ) const {
+                    return format_help_text( _config, opts );
                 }
 
-                // case 2: signed integer
-                // criteria: is_integral == true,
-                //           is_same<bool> == false,
-                //           is_signed == true
-                template<typename PARAMTYPE,
-                         typename std::enable_if<
-                             ( std::is_integral<PARAMTYPE>::value
-                               && !( std::is_same<PARAMTYPE, bool>::value )
-                               && std::is_signed<PARAMTYPE>::value ),
-                             int>::type = 0>
-                PARAMTYPE get( KEYTYPE key, size_t n = 0 ) const {
-                    return static_cast<PARAMTYPE>(
-                        this->parameter( key ).as_int( n ) );
+                /**
+                 * @brief Builds an `ArgumentSet` bound to all parameters in the embedded configuration.
+                 * @return Newly constructed `ArgumentSet`.
+                 */
+                ArgumentSet make_argument_set() const {
+                    return ArgumentSet::from_configuration( _config );
                 }
 
-                // case 3: unsigned integer
-                // criteria: is_integral == true,
-                //           is_same<bool> == false,
-                //           is_unsigned == true
-                template<typename PARAMTYPE,
-                         typename std::enable_if<
-                             ( std::is_integral<PARAMTYPE>::value
-                               && !( std::is_same<PARAMTYPE, bool>::value )
-                               && std::is_unsigned<PARAMTYPE>::value ),
-                             int>::type = 0>
-                PARAMTYPE get( KEYTYPE key, size_t n = 0 ) const {
-                    return static_cast<PARAMTYPE>(
-                        this->parameter( key ).as_unsigned_int( n ) );
-                }
-
-                // case 4: boolean
-                // criteria: is_same<bool> == true
-                template<typename PARAMTYPE,
-                         typename std::enable_if<
-                             std::is_same<PARAMTYPE, bool>::value, int>::type
-                         = 0>
-                PARAMTYPE get( KEYTYPE key, size_t n = 0 ) const {
-                    return this->parameter( key ).as_bool( n );
-                }
-
-                // case 5: string
-                // criteria: is_arithmetic == false,
-                //           is_convertible<string> == true
-                template<typename PARAMTYPE,
-                         typename std::enable_if<
-                             ( !( std::is_arithmetic<PARAMTYPE>::value )
-                               && std::is_convertible<PARAMTYPE,
-                                                      std::string>::value ),
-                             int>::type = 0>
-                PARAMTYPE get( KEYTYPE key, size_t n = 0 ) const {
-                    std::string s = this->parameter( key ).as_string( n );
-                    return s;
-                }
-
-                // case 6: complex
-                // criteria: is_scalar == false,
-                //           is_complex (custom) == true
-                template<typename PARAMTYPE,
-                         typename std::enable_if<
-                             ( !( std::is_scalar<PARAMTYPE>::value )
-                               && NCPA::types::is_complex<PARAMTYPE>::value ),
-                             int>::type = 0>
-                PARAMTYPE get( KEYTYPE key, size_t n = 0 ) const {
-                    PARAMTYPE output;
-                    output.real( static_cast<typename PARAMTYPE::value_type>(
-                        this->parameter( key ).as_complex( n ).real() ) );
-                    output.imag( static_cast<typename PARAMTYPE::value_type>(
-                        this->parameter( key ).as_complex( n ).imag() ) );
-                    return output;
-                }
-
-                // case 7: everything else
-                // we cast it to the appropriate TypedParameter and use get()
-                // criteria: is_arithmetic == false,
-                //           is_convertible<string> == false,
-                //           ( is_scalar == false && is_complex == true)
-                template<typename PARAMTYPE,
-                         typename std::enable_if<
-                             ( !( std::is_arithmetic<PARAMTYPE>::value
-                                  || std::is_convertible<PARAMTYPE,
-                                                         std::string>::value
-                                  || ( !( std::is_scalar<PARAMTYPE>::value )
-                                       && NCPA::types::is_complex<
-                                           PARAMTYPE>::value ) ) ),
-                             int>::type = 0>
-                PARAMTYPE get( KEYTYPE key, size_t n = 0 ) const {
-                    return dynamic_cast<const TypedParameter<PARAMTYPE> *>(
-                               &this->parameter( key ) )
-                        ->get( n );
-                }
-
-                template<typename PARAMTYPE>
-                std::vector<PARAMTYPE> get_vector( KEYTYPE key ) const {
-                    size_t n = this->parameter( key ).size();
-                    // NCPA_DEBUG << "Vector size is " << n << std::endl;
-                    std::vector<PARAMTYPE> vec( n );
-                    for (size_t i = 0; i < n; ++i) {
-                        // NCPA_DEBUG << "Getting " << key << "[" << n << "]"
-                        // << std::endl;
-                        vec[ i ] = this->get<PARAMTYPE>( key, i );
-                    }
-                    return vec;
-                }
-
-                template<typename PARAMTYPE = double,
-                         typename std::enable_if<
-                             std::is_floating_point<PARAMTYPE>::value,
-                             int>::type = 0>
-                NCPA::units::ScalarWithUnits<PARAMTYPE> get_with_units(
-                    KEYTYPE key, size_t n = 0 ) const {
-                    return ScalarWithUnits<PARAMTYPE>(
-                        static_cast<PARAMTYPE>(
-                            this->parameter( key ).as_double( n ) ),
-                        this->parameter( key ).get_units() );
-                }
-
-                template<typename PARAMTYPE = double,
-                         typename std::enable_if<
-                             std::is_floating_point<PARAMTYPE>::value,
-                             int>::type = 0>
-                NCPA::units::VectorWithUnits<PARAMTYPE> get_vector_with_units(
-                    KEYTYPE key ) const {
-                    return NCPA::units::VectorWithUnits<PARAMTYPE>(
-                        this->get_vector<PARAMTYPE>( key ),
-                        this->parameter( key ).get_units() );
-                }
-
-                // case 1: scalar or complex, not stringifyable
-                template<typename PARAMTYPE,
-                         typename std::enable_if<
-                             ( std::is_scalar<PARAMTYPE>::value
-                               || NCPA::types::is_complex<PARAMTYPE>::value ),
-                             int>::type = 0>
-                Configurable<KEYTYPE>& set( KEYTYPE key, PARAMTYPE val ) {
-                    this->add_parameter(Parameter::scalar<PARAMTYPE>( key, val ) );
-                    return *this;
-                }
-
-                // case 2: not scalar, is a string
-                template<typename PARAMTYPE,
-                         typename std::enable_if<
-                             ( !( std::is_scalar<PARAMTYPE>::value )
-                               && std::is_convertible<PARAMTYPE,
-                                                      std::string>::value ),
-                             int>::type = 0>
-                Configurable<KEYTYPE>& set( KEYTYPE key, PARAMTYPE val ) {
-                    this->add_parameter(Parameter::scalar<std::string>( key, val ) );
-                    return *this;
-                }
-
-                // case 3 is neither scalar, complex, nor a string, therefore
-                // vector
-                template<typename PARAMTYPE,
-                         typename std::enable_if<
-                             ( !( std::is_scalar<PARAMTYPE>::value
-                                  || NCPA::types::is_complex<PARAMTYPE>::value
-                                  || std::is_convertible<
-                                      PARAMTYPE, std::string>::value ) ),
-                             int>::type = 0>
-                Configurable<KEYTYPE>& set( KEYTYPE key, PARAMTYPE val ) {
-                    this->add_parameter(Parameter::vector<typename PARAMTYPE::value_type>(
-                                 key, val ) );
-                    return *this;
-                }
-
-                template<typename PARAMTYPE,
-                         typename std::enable_if<
-                             std::is_floating_point<PARAMTYPE>::value,
-                             int>::type = 0>
-                Configurable<KEYTYPE>& set( KEYTYPE key, PARAMTYPE val,
-                                            NCPA::units::units_ptr_t units ) {
-                    this->add_parameter(
-                     Parameter::scalar<PARAMTYPE>( key, val, units ) );
-                    return *this;
-                }
-
-                template<typename PARAMTYPE,
-                         typename std::enable_if<
-
-                             ( !( std::is_scalar<PARAMTYPE>::value
-                                  || NCPA::types::is_complex<PARAMTYPE>::value
-                                  || std::is_convertible<PARAMTYPE,
-                                                         std::string>::value )
-                               && std::is_floating_point<
-                                   typename PARAMTYPE::value_type>::value ),
-                             int>::type = 0>
-                Configurable<KEYTYPE>& set( KEYTYPE key, PARAMTYPE val,
-                                            NCPA::units::units_ptr_t units ) {
-                    this->add_parameter(
-                        Parameter::vector<typename PARAMTYPE::value_type>(
-                                 key, val, units ) );
-                    return *this;
-                }
-
-                bool has_parameter( KEYTYPE key ) const {
-                    return ( _parameters.find( key ) != _parameters.cend() );
-                }
-
-                Configurable<KEYTYPE>& copy_parameter_from(
-                    const Configurable<KEYTYPE>& other, const KEYTYPE& key ) {
-                    this->copy_parameter( key,
-                                          other.parameter( key ).clone() );
-                    return *this;
-                }
-
-                const Configurable<KEYTYPE>& copy_parameter_to(
-                    Configurable<KEYTYPE>& other, const KEYTYPE& key ) const {
-                    other.copy_parameter_from( *this, key );
-                    return *this;
-                }
-
-                Configurable<KEYTYPE>& copy_parameters_from(
-                    const Configurable<KEYTYPE>& other,
-                    bool create_if_missing = true ) {
-                    // this->init();
-                    for (auto it = other.parameters().cbegin();
-                         it != other.parameters().cend(); ++it) {
-                        if (create_if_missing
-                            || this->has_parameter( it->first )) {
-                            this->copy_parameter( it->second->clone() );
-                        }
-                    }
-                    return *this;
-                }
-
-                const Configurable<KEYTYPE>& copy_parameters_to(
-                    Configurable<KEYTYPE>& other,
-                    bool create_if_missing = true ) const {
-                    other.copy_parameters_from( *this, create_if_missing );
-                    return *this;
-                }
-
-                virtual ConfigurationMap<KEYTYPE>& parameters() {
-                    // this->init();
-                    return _parameters;
-                }
-
-                virtual const ConfigurationMap<KEYTYPE>& parameters() const {
-                    return _parameters;
-                }
-
-                virtual std::vector<std::string> parameter_keys(
-                    bool sorted = false ) const {
-                    std::vector<std::string> keys;
-                    for (auto it = _parameters.cbegin();
-                         it != _parameters.cend(); ++it) {
-                        keys.push_back( it->first );
-                    }
-                    if (sorted) {
-                        std::sort( keys.begin(), keys.end() );
-                    }
-                    return keys;
-                }
-
-                virtual void print_configuration( std::ostream& os ) const {
-                    size_t longest = 0;
-                    std::vector<std::string> keys
-                        = this->parameter_keys( true );
-                    for (std::string key : keys) {
-                        longest = std::max( key.size(), longest );
-                    }
-                    bool first = true;
-                    for (std::string key : keys) {
-                        if (first) {
-                            first = false;
-                        } else {
-                            os << "\n";
-                        }
-                        os.width( longest );
-                        os << key << " : ";
-                        os.width( 0 );
-                        try {
-                            os << parameter( key ).as_string();
-                        } catch (std::out_of_range& oor) {
-                            os << "<no string>";
-                        }
-                    }
-                    os << std::endl;
-                }
+            protected:
+                Configurable()                                  = default;
+                Configurable( const Configurable& )             = default;
+                Configurable( Configurable&& ) noexcept         = default;
+                Configurable& operator=( const Configurable& )  = default;
+                Configurable& operator=( Configurable&& ) noexcept = default;
+                ~Configurable()                                 = default;
 
             private:
-                ConfigurationMap<KEYTYPE> _parameters;
+                Configuration _config;
+
+                Derived& _derived() noexcept {
+                    return static_cast<Derived&>( *this );
+                }
+
+                const Derived& _derived() const noexcept {
+                    return static_cast<const Derived&>( *this );
+                }
         };
     }  // namespace config
 }  // namespace NCPA
