@@ -1,8 +1,8 @@
 /**
  * @file NCPA/propagation/PropagationModel.hpp
  * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
- * @date December 10, 2026
- * @version 1.0.0
+ * @date December 11, 2026
+ * @version 1.1.0
  * @brief Abstract `Configurable` and `CloneBase` root class for acoustic
  *        propagation models.
  *
@@ -226,6 +226,20 @@ namespace NCPA {
                 void _invalidate() noexcept {
                     _is_setup    = false;
                     _has_results = false;
+                }
+
+                /**
+                 * @brief Explicitly updates the results-ready flag.
+                 *
+                 * Useful for stepping models whose callers drive `step()`
+                 * manually outside `run()` and inspect intermediate or final
+                 * results once populated.
+                 *
+                 * @param ready Whether results are currently valid and
+                 *        readable (defaults to `true`).
+                 */
+                void _mark_results_ready( bool ready = true ) noexcept {
+                    _has_results = ready;
                 }
 
                 /**

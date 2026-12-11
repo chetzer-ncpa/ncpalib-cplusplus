@@ -1,8 +1,8 @@
 /**
  * @file NCPA/propagation/declarations.hpp
  * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
- * @date December 10, 2026
- * @version 1.0.0
+ * @date December 11, 2026
+ * @version 1.1.0
  * @brief Forward declarations and shared type aliases for `NCPA::propagation`.
  *
  * Declares the core grid, axis-slice, and polymorphic propagation model types
@@ -33,8 +33,13 @@ namespace NCPA {
 
         class PropagationModel;
 
+        class SteppingModel;
+
         template<size_t DIMS, typename output_type = std::complex<double>>
         class FieldPropagationModel;
+
+        template<size_t DIMS, typename output_type = std::complex<double>>
+        class SteppingFieldPropagationModel;
 
         template<size_t DIMS, typename output_type = std::complex<double>>
         class ParabolicEquationModel;

@@ -20,7 +20,8 @@ using namespace NCPA::propagation;
 
 namespace {
 
-    // Concrete 2-D PE model using NCPA::Cloneable over ParabolicEquationModel<2>
+    // Concrete 2-D PE model using NCPA::Cloneable over ParabolicEquationModel<2>.
+    // Implements step() and inherits SteppingFieldPropagationModel::_run().
     class MockPE2D
         : public NCPA::Cloneable<MockPE2D, ParabolicEquationModel<2>> {
         public:
@@ -36,19 +37,37 @@ namespace {
                         .set_description( "Maximum propagation range" ) );
             }
 
-            size_t setup_count = 0;
-            size_t run_count   = 0;
+            bool step() override {
+                this->_require_setup();
+                if (_next_range_idx >= 3) {
+                    return false;
+                }
+                const double freq
+                    = this->get_parameter<double>( "frequency" );
+                for (size_t iz = 0; iz < 4; ++iz) {
+                    this->_field_grid.values.get().at( _next_range_idx, iz )
+                        = std::complex<double>(
+                            freq * static_cast<double>( _next_range_idx + 1 ),
+                            static_cast<double>( iz + 1 ) );
+                }
+                ++_next_range_idx;
+                ++steps_executed;
+                if (_next_range_idx >= 3) {
+                    this->_mark_results_ready( true );
+                    return false;
+                }
+                return true;
+            }
+
+            size_t setup_count    = 0;
+            size_t steps_executed = 0;
 
         protected:
             void _setup() override {
                 _require_atmosphere();
                 ++setup_count;
-            }
-
-            void _run() override {
-                ++run_count;
-                const double freq
-                    = this->get_parameter<double>( "frequency" );
+                _next_range_idx               = 0;
+                steps_executed                = 0;
                 this->_field_grid.axis_labels = { "r", "z" };
                 this->_field_grid.axes[ 0 ]
                     = NCPA::units::WithUnits<std::vector<double>>(
@@ -58,16 +77,16 @@ namespace {
                         { 0.0, 500.0, 1000.0, 1500.0 }, NCPA::units::METERS );
                 this->_field_grid.values.set_units( NCPA::units::PASCALS );
                 this->_field_grid.values.get().resize( 3, 4 );
-                for (size_t ir = 0; ir < 3; ++ir) {
-                    for (size_t iz = 0; iz < 4; ++iz) {
-                        // Deterministic complex pressure value: (freq * (ir+1)) + i*(iz+1)
-                        this->_field_grid.values.get().at( ir, iz )
-                            = std::complex<double>(
-                                freq * static_cast<double>( ir + 1 ),
-                                static_cast<double>( iz + 1 ) );
-                    }
-                }
             }
+
+            void _reset() override {
+                SteppingFieldPropagationModel<2>::_reset();
+                _next_range_idx = 0;
+                steps_executed  = 0;
+            }
+
+        private:
+            size_t _next_range_idx = 0;
     };
 
     // Concrete 3-D PE model using NCPA::Cloneable over ParabolicEquationModel<3>
@@ -76,10 +95,31 @@ namespace {
         public:
             MockPE3D() = default;
 
-        protected:
-            void _setup() override {}
+            bool step() override {
+                this->_require_setup();
+                if (_next_x >= 2) {
+                    return false;
+                }
+                for (size_t iy = 0; iy < 3; ++iy) {
+                    for (size_t iz = 0; iz < 4; ++iz) {
+                        this->_field_grid.values.get().at( _next_x, iy, iz )
+                            = std::complex<double>(
+                                static_cast<double>( 100 * _next_x + 10 * iy
+                                                     + iz ),
+                                0.0 );
+                    }
+                }
+                ++_next_x;
+                if (_next_x >= 2) {
+                    this->_mark_results_ready( true );
+                    return false;
+                }
+                return true;
+            }
 
-            void _run() override {
+        protected:
+            void _setup() override {
+                _next_x                       = 0;
                 this->_field_grid.axis_labels = { "x", "y", "z" };
                 this->_field_grid.axes[ 0 ]
                     = NCPA::units::WithUnits<std::vector<double>>(
@@ -92,18 +132,80 @@ namespace {
                         { 0.0, 1000.0, 2000.0, 3000.0 }, NCPA::units::METERS );
                 this->_field_grid.values.set_units( NCPA::units::PASCALS );
                 this->_field_grid.values.get().resize( 2, 3, 4 );
-                for (size_t ix = 0; ix < 2; ++ix) {
-                    for (size_t iy = 0; iy < 3; ++iy) {
-                        for (size_t iz = 0; iz < 4; ++iz) {
-                            this->_field_grid.values.get().at( ix, iy, iz )
-                                = std::complex<double>(
-                                    static_cast<double>( 100 * ix + 10 * iy
-                                                         + iz ),
-                                    0.0 );
-                        }
-                    }
+            }
+
+            void _reset() override {
+                SteppingFieldPropagationModel<3>::_reset();
+                _next_x = 0;
+            }
+
+        private:
+            size_t _next_x = 0;
+    };
+
+    // Non-stepping gridded model (e.g., normal modes) inheriting directly
+    // from FieldPropagationModel<1> without SteppingModel
+    class MockNormalMode1D
+        : public NCPA::Cloneable<MockNormalMode1D, FieldPropagationModel<1>> {
+        public:
+            MockNormalMode1D() = default;
+
+        protected:
+            void _setup() override {}
+
+            void _run() override {
+                this->_field_grid.axis_labels = { "r" };
+                this->_field_grid.axes[ 0 ]
+                    = NCPA::units::WithUnits<std::vector<double>>(
+                        { 5.0, 10.0, 15.0 }, NCPA::units::KILOMETERS );
+                this->_field_grid.values.set_units( NCPA::units::PASCALS );
+                this->_field_grid.values.get().resize( 3 );
+                for (size_t i = 0; i < 3; ++i) {
+                    this->_field_grid.values.get().at( i )
+                        = std::complex<double>( 1.0 / ( i + 1.0 ), 0.0 );
                 }
             }
+    };
+
+    // Non-field stepping model (e.g., ray tracer) combining PropagationModel
+    // with the orthogonal SteppingModel interface (zero diamond inheritance)
+    class MockRayTracer
+        : public NCPA::Cloneable<MockRayTracer, PropagationModel>,
+          public SteppingModel {
+        public:
+            MockRayTracer() = default;
+
+            size_t dimensions() const override { return 3; }
+
+            bool step() override {
+                this->_require_setup();
+                if (_ray_x.size() >= 4) {
+                    return false;
+                }
+                _ray_x.push_back( static_cast<double>( _ray_x.size() ) * 10.0 );
+                if (_ray_x.size() >= 4) {
+                    this->_mark_results_ready( true );
+                    return false;
+                }
+                return true;
+            }
+
+            const std::vector<double>& ray_x() const {
+                this->_require_results();
+                return _ray_x;
+            }
+
+        protected:
+            void _setup() override { _ray_x.clear(); }
+
+            void _run() override {
+                while (this->step()) {}
+            }
+
+            void _reset() override { _ray_x.clear(); }
+
+        private:
+            std::vector<double> _ray_x;
     };
 
 }  // namespace
@@ -234,9 +336,9 @@ TEST( NCPAPropagationTest, ComplexFieldConversionHelpers ) {
     g.axes[ 0 ]   = { { 1.0, 2.0, 3.0 }, NCPA::units::KILOMETERS };
     g.values.set_units( NCPA::units::PASCALS );
     g.values.get().resize( 3 );
-    g.values.get().at( 0 ) = std::complex<double>( 3.0, 4.0 );    // |v| = 5
-    g.values.get().at( 1 ) = std::complex<double>( 0.0, 10.0 );   // |v| = 10, arg = pi/2
-    g.values.get().at( 2 ) = std::complex<double>( 0.0, 0.0 );    // |v| = 0 -> floor
+    g.values.get().at( 0 ) = std::complex<double>( 3.0, 4.0 );
+    g.values.get().at( 1 ) = std::complex<double>( 0.0, 10.0 );
+    g.values.get().at( 2 ) = std::complex<double>( 0.0, 0.0 );
 
     auto mag = magnitude( g );
     EXPECT_DOUBLE_EQ( mag.values.get().at( 0 ), 5.0 );
@@ -261,6 +363,8 @@ TEST( NCPAPropagationTest, LifecycleValidationAtmosphereAndCloning ) {
                                      PropagationModel> );
     static_assert( NCPA::can_clone_to_v<MockPE2D, PropagationModel> );
     static_assert( NCPA::can_clone_to_v<MockPE3D, PropagationModel> );
+    static_assert( NCPA::can_clone_to_v<MockNormalMode1D, PropagationModel> );
+    static_assert( NCPA::can_clone_to_v<MockRayTracer, PropagationModel> );
 
     MockPE2D pe;
     EXPECT_FALSE( pe.has_atmosphere() );
@@ -270,6 +374,7 @@ TEST( NCPAPropagationTest, LifecycleValidationAtmosphereAndCloning ) {
     EXPECT_THROW( (void)pe.field(), std::logic_error );
     EXPECT_THROW( (void)pe.tloss(), std::logic_error );
     EXPECT_THROW( (void)pe.tloss_db(), std::logic_error );
+    EXPECT_THROW( (void)pe.step(), std::logic_error );
 
     // setup() fails without atmosphere
     EXPECT_THROW( pe.setup(), std::logic_error );
@@ -282,13 +387,13 @@ TEST( NCPAPropagationTest, LifecycleValidationAtmosphereAndCloning ) {
     pe.set_parameter( "frequency", -5.0 );
     EXPECT_THROW( pe.setup(), std::invalid_argument );
 
-    // Valid configuration: run() auto-invokes setup()
+    // Valid configuration: run() auto-invokes setup() and drives step() to completion
     pe.set_parameter( "frequency", 2.0 );
     pe.run();
     EXPECT_TRUE( pe.is_setup() );
     EXPECT_TRUE( pe.has_results() );
     EXPECT_EQ( pe.setup_count, 1u );
-    EXPECT_EQ( pe.run_count, 1u );
+    EXPECT_EQ( pe.steps_executed, 3u );
 
     // tloss_db() works on complex FieldPropagationModel
     auto db = pe.tloss_db();
@@ -330,4 +435,45 @@ TEST( NCPAPropagationTest, LifecycleValidationAtmosphereAndCloning ) {
     pe.reset();
     EXPECT_FALSE( pe.is_setup() );
     EXPECT_FALSE( pe.has_results() );
+}
+
+TEST( NCPAPropagationTest, SteppingAndNonSteppingHierarchiesWork ) {
+    static_assert( std::is_base_of_v<SteppingModel, MockPE2D> );
+    static_assert(
+        std::is_base_of_v<SteppingFieldPropagationModel<2>, MockPE2D> );
+    static_assert( !std::is_base_of_v<SteppingModel, MockNormalMode1D> );
+    static_assert( std::is_base_of_v<FieldPropagationModel<1>,
+                                     MockNormalMode1D> );
+    static_assert( std::is_base_of_v<SteppingModel, MockRayTracer> );
+    static_assert( std::is_base_of_v<PropagationModel, MockRayTracer> );
+
+    // Manual stepping via SteppingModel* on a PE model
+    MockPE2D pe;
+    pe.set_atmosphere( NCPA::atmos::Atmosphere( { "z" } ) );
+    pe.setup();
+    SteppingModel *stepper = &pe;
+    size_t loop_iters      = 0;
+    while (stepper->step()) {
+        ++loop_iters;
+        EXPECT_FALSE( pe.has_results() );
+    }
+    EXPECT_EQ( loop_iters, 2u );        // steps 1 & 2 return true; step 3 returns false
+    EXPECT_EQ( pe.steps_executed, 3u );
+    EXPECT_TRUE( pe.has_results() );
+    EXPECT_DOUBLE_EQ( pe.field().values.get().at( 2, 0 ).real(), 3.0 );
+
+    // Non-stepping FieldPropagationModel works directly via run()
+    MockNormalMode1D nm;
+    nm.run();
+    EXPECT_EQ( nm.dimensions(), 1u );
+    EXPECT_DOUBLE_EQ( nm.tloss().values.get().at( 1 ).real(), 0.5 );
+
+    // Non-field stepping model (ray tracer) works both manually and via run()
+    MockRayTracer rt;
+    rt.run();
+    ASSERT_EQ( rt.ray_x().size(), 4u );
+    EXPECT_DOUBLE_EQ( rt.ray_x()[ 3 ], 30.0 );
+    model_ptr_t rt_copy = rt.clone();
+    ASSERT_NE( rt_copy, nullptr );
+    EXPECT_EQ( rt_copy->dimensions(), 3u );
 }

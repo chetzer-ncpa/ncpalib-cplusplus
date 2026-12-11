@@ -4,3 +4,4 @@
 2026-12-08  v1.1.0  linearalgebra.hpp: Bump parent namespace version for abstract_matrix, Matrix/BlockMatrix, and Solver migration to NCPA::CloneBase / ConcreteCloneBase / Cloneable.
 2026-12-08  v1.2.1  atmosphere.hpp: Bump parent namespace patch version for WRFReader3D.hpp bug fixes.
 2026-12-10  v1.0.0  propagation.hpp: Add top-level umbrella header for NCPA::propagation framework.
+2026-12-11  v1.1.0  propagation.hpp: Bump parent namespace version for SteppingModel and SteppingFieldPropagationModel additions.
