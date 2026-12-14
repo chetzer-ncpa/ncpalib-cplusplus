@@ -1,24 +1,28 @@
 /**
  * @file NCPA/linearalgebra/Vector.hpp
  * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
- * @date December 4, 2026
- * @version 1.0.0
+ * @date December 11, 2026
+ * @version 1.1.0
  * @brief Value-semantics front-end wrapper for polymorphic `abstract_vector` implementations.
  *
  * `NCPA::linear::Vector<ELEMENTTYPE>` owns a `std::unique_ptr<abstract_vector<ELEMENTTYPE>>`
- * (dense, sparse, or future external backends) and provides value semantics,
- * arithmetic operators, bilinear `dot()`, `hermitian_dot()`, `norm()`, and
- * `conjugate()`.
+ * (dense, sparse, non-copying container view, or external backends) and provides
+ * value semantics, named static constructors (`dense`, `sparse`, `view`, `from_type`),
+ * deducing free factories (`make_dense_vector`, `make_sparse_vector`, `make_view_vector`),
+ * arithmetic operators, bilinear `dot()`, `hermitian_dot()`, `norm()`, and `conjugate()`.
  *
  * @code{.cpp}
  * #include "NCPA/linearalgebra.hpp"
  *
  * using namespace NCPA::linear;
  *
- * auto v = VectorFactory<double>::build( vector_t::DENSE );
- * v.set( { 3.0, 4.0 } );
+ * auto v = Vector<double>::dense( { 3.0, 4.0 } );
  * double n = v.norm();          // 5.0
  * double d = v.dot( v );        // 25.0
+ *
+ * std::vector<double> buf { 1.0, 2.0 };
+ * auto w = Vector<double>::view( buf ); // zero-copy view over buf
+ * w.scale( 3.0 );                       // mutates buf -> { 3.0, 6.0 }
  * @endcode
  */
 #pragma once
@@ -26,8 +30,11 @@
 #include "NCPA/arrays.hpp"
 #include "NCPA/constants.hpp"
 #include "NCPA/linearalgebra/abstract_vector.hpp"
+#include "NCPA/linearalgebra/container_view_vector.hpp"
 #include "NCPA/linearalgebra/declarations.hpp"
 #include "NCPA/linearalgebra/defines.hpp"
+#include "NCPA/linearalgebra/dense_vector.hpp"
+#include "NCPA/linearalgebra/sparse_vector.hpp"
 #include "NCPA/math.hpp"
 #include "NCPA/types.hpp"
 
@@ -42,6 +49,7 @@
 #include <stdexcept>
 #include <string>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 namespace NCPA {
@@ -75,6 +83,173 @@ namespace NCPA {
                  */
                 Vector( const abstract_vector<ELEMENTTYPE>& vec ) :
                     _ptr( vec.clone() ) {}
+
+                /**
+                 * @brief Constructs a wrapper by moving a concrete `abstract_vector`
+                 *        subclass rvalue directly into owned storage without cloning.
+                 * @tparam ConcreteVec Concrete (non-abstract) subclass of
+                 *         `abstract_vector<ELEMENTTYPE>`.
+                 * @param vec Rvalue concrete vector backend to move from.
+                 */
+                template<
+                    typename ConcreteVec,
+                    std::enable_if_t<
+                        std::is_base_of_v<abstract_vector<ELEMENTTYPE>,
+                                          std::decay_t<ConcreteVec>>
+                            && !std::is_lvalue_reference_v<ConcreteVec>
+                            && !std::is_const_v<
+                                std::remove_reference_t<ConcreteVec>>
+                            && !std::is_abstract_v<std::decay_t<ConcreteVec>>,
+                        int>
+                    = 0>
+                Vector( ConcreteVec&& vec ) :
+                    _ptr( std::make_unique<std::decay_t<ConcreteVec>>(
+                        std::move( vec ) ) ) {}
+
+                /**
+                 * @brief Creates a zero-initialized dense vector of length @p n.
+                 * @param n Initial vector length (default 0).
+                 * @return Newly constructed dense `Vector<ELEMENTTYPE>`.
+                 */
+                static Vector<ELEMENTTYPE> dense( size_t n = 0 ) {
+                    return Vector<ELEMENTTYPE>(
+                        std::make_unique<dense_vector<ELEMENTTYPE>>( n ) );
+                }
+
+                /**
+                 * @brief Creates a dense vector copied from a `std::vector`.
+                 * @param v Source element values.
+                 * @return Newly constructed dense `Vector<ELEMENTTYPE>`.
+                 */
+                static Vector<ELEMENTTYPE> dense(
+                    const std::vector<ELEMENTTYPE>& v ) {
+                    return Vector<ELEMENTTYPE>(
+                        std::make_unique<dense_vector<ELEMENTTYPE>>( v ) );
+                }
+
+                /**
+                 * @brief Creates a dense vector from an initializer list.
+                 * @param v Initializer list of element values.
+                 * @return Newly constructed dense `Vector<ELEMENTTYPE>`.
+                 */
+                static Vector<ELEMENTTYPE> dense(
+                    std::initializer_list<ELEMENTTYPE> v ) {
+                    return Vector<ELEMENTTYPE>(
+                        std::make_unique<dense_vector<ELEMENTTYPE>>( v ) );
+                }
+
+                /**
+                 * @brief Creates an all-zero sparse vector of logical length @p n.
+                 * @param n Logical vector length (default 0).
+                 * @return Newly constructed sparse `Vector<ELEMENTTYPE>`.
+                 */
+                static Vector<ELEMENTTYPE> sparse( size_t n = 0 ) {
+                    return Vector<ELEMENTTYPE>(
+                        std::make_unique<sparse_vector<ELEMENTTYPE>>( n ) );
+                }
+
+                /**
+                 * @brief Creates a sparse vector populated from a `std::vector`.
+                 * @param v Source element values (only nonzeros are stored).
+                 * @return Newly constructed sparse `Vector<ELEMENTTYPE>`.
+                 */
+                static Vector<ELEMENTTYPE> sparse(
+                    const std::vector<ELEMENTTYPE>& v ) {
+                    return Vector<ELEMENTTYPE>(
+                        std::make_unique<sparse_vector<ELEMENTTYPE>>( v ) );
+                }
+
+                /**
+                 * @brief Creates a sparse vector from an initializer list.
+                 * @param v Initializer list of element values.
+                 * @return Newly constructed sparse `Vector<ELEMENTTYPE>`.
+                 */
+                static Vector<ELEMENTTYPE> sparse(
+                    std::initializer_list<ELEMENTTYPE> v ) {
+                    return Vector<ELEMENTTYPE>(
+                        std::make_unique<sparse_vector<ELEMENTTYPE>>( v ) );
+                }
+
+                /**
+                 * @brief Creates a zero-copy vector view bound to a mutable
+                 *        container lvalue.
+                 *
+                 * The caller must keep @p container alive for the lifetime of
+                 * the returned `Vector` (copies materialize an owning
+                 * `dense_vector`).
+                 *
+                 * @tparam Container Mutable iterable container or view whose
+                 *         value type matches `ELEMENTTYPE`.
+                 * @param container Container lvalue to wrap.
+                 * @return Zero-copy `Vector<ELEMENTTYPE>` viewing @p container.
+                 */
+                template<
+                    typename Container,
+                    std::enable_if_t<
+                        details::is_mutable_numeric_container_v<Container>
+                            && std::is_same_v<
+                                details::view_element_t<Container>,
+                                ELEMENTTYPE>,
+                        int>
+                    = 0>
+                static Vector<ELEMENTTYPE> view( Container& container ) {
+                    return Vector<ELEMENTTYPE>(
+                        std::make_unique<container_view_vector<Container>>(
+                            container ) );
+                }
+
+                /**
+                 * @brief Creates a zero-copy vector view from a lightweight
+                 *        non-owning view prvalue (such as `SmartArray::slice()`
+                 *        or `SmartVector::slice()`).
+                 * @tparam View Lightweight non-owning view type whose value
+                 *         type matches `ELEMENTTYPE`.
+                 * @param v View instance to move into the vector backend.
+                 * @return Zero-copy `Vector<ELEMENTTYPE>` viewing @p v.
+                 */
+                template<
+                    typename View,
+                    std::enable_if_t<
+                        !std::is_lvalue_reference_v<View>
+                            && details::is_non_owning_view_v<
+                                std::decay_t<View>>
+                            && details::is_mutable_numeric_container_v<
+                                std::decay_t<View>>
+                            && std::is_same_v<
+                                details::view_element_t<std::decay_t<View>>,
+                                ELEMENTTYPE>,
+                        int>
+                    = 0>
+                static Vector<ELEMENTTYPE> view( View&& v ) {
+                    using V = std::decay_t<View>;
+                    return Vector<ELEMENTTYPE>(
+                        std::make_unique<container_view_vector<V>>(
+                            std::forward<View>( v ) ) );
+                }
+
+                /**
+                 * @brief Creates a `Vector<ELEMENTTYPE>` from a runtime
+                 *        `vector_t` storage tag.
+                 * @param vectype Storage type (`vector_t::DENSE` or
+                 *                `vector_t::SPARSE`).
+                 * @param n       Initial vector length (default 0).
+                 * @return Newly constructed `Vector<ELEMENTTYPE>`.
+                 * @throws std::logic_error If @p vectype is unknown or
+                 *                          unsupported.
+                 */
+                static Vector<ELEMENTTYPE> from_type( vector_t vectype,
+                                                      size_t n = 0 ) {
+                    switch (vectype) {
+                        case vector_t::DENSE:
+                            return dense( n );
+                        case vector_t::SPARSE:
+                            return sparse( n );
+                        default:
+                            throw std::logic_error(
+                                "Unknown or unsupported vector type "
+                                "requested" );
+                    }
+                }
 
                 /**
                  * @brief Copy constructor supporting either full clone or empty backend clone.
@@ -846,6 +1021,115 @@ namespace NCPA {
             private:
                 std::unique_ptr<abstract_vector<ELEMENTTYPE>> _ptr;
         };
+
+        /**
+         * @brief Creates a dense `Vector` from a `std::vector`, deducing the
+         *        element type.
+         * @tparam ELEMENTTYPE Numeric scalar type.
+         * @param v Source element values.
+         * @return Newly constructed dense `Vector<ELEMENTTYPE>`.
+         */
+        template<
+            typename ELEMENTTYPE,
+            std::enable_if_t<NCPA::types::is_numeric_v<ELEMENTTYPE>, int> = 0>
+        inline Vector<ELEMENTTYPE> make_dense_vector(
+            const std::vector<ELEMENTTYPE>& v ) {
+            return Vector<ELEMENTTYPE>::dense( v );
+        }
+
+        /**
+         * @brief Creates a dense `Vector` from an initializer list, deducing
+         *        the element type.
+         * @tparam ELEMENTTYPE Numeric scalar type.
+         * @param v Initializer list of element values.
+         * @return Newly constructed dense `Vector<ELEMENTTYPE>`.
+         */
+        template<
+            typename ELEMENTTYPE,
+            std::enable_if_t<NCPA::types::is_numeric_v<ELEMENTTYPE>, int> = 0>
+        inline Vector<ELEMENTTYPE> make_dense_vector(
+            std::initializer_list<ELEMENTTYPE> v ) {
+            return Vector<ELEMENTTYPE>::dense( v );
+        }
+
+        /**
+         * @brief Creates a sparse `Vector` from a `std::vector`, deducing the
+         *        element type.
+         * @tparam ELEMENTTYPE Numeric scalar type.
+         * @param v Source element values (only nonzeros are stored).
+         * @return Newly constructed sparse `Vector<ELEMENTTYPE>`.
+         */
+        template<
+            typename ELEMENTTYPE,
+            std::enable_if_t<NCPA::types::is_numeric_v<ELEMENTTYPE>, int> = 0>
+        inline Vector<ELEMENTTYPE> make_sparse_vector(
+            const std::vector<ELEMENTTYPE>& v ) {
+            return Vector<ELEMENTTYPE>::sparse( v );
+        }
+
+        /**
+         * @brief Creates a sparse `Vector` from an initializer list, deducing
+         *        the element type.
+         * @tparam ELEMENTTYPE Numeric scalar type.
+         * @param v Initializer list of element values.
+         * @return Newly constructed sparse `Vector<ELEMENTTYPE>`.
+         */
+        template<
+            typename ELEMENTTYPE,
+            std::enable_if_t<NCPA::types::is_numeric_v<ELEMENTTYPE>, int> = 0>
+        inline Vector<ELEMENTTYPE> make_sparse_vector(
+            std::initializer_list<ELEMENTTYPE> v ) {
+            return Vector<ELEMENTTYPE>::sparse( v );
+        }
+
+        /**
+         * @brief Wraps a mutable container lvalue in a zero-copy
+         *        `Vector<element_type>` backed by `container_view_vector`,
+         *        deducing the element type.
+         *
+         * The caller must keep @p container alive for the lifetime of the
+         * returned `Vector` (copies materialize an independent `dense_vector`).
+         *
+         * @tparam Container Mutable iterable container or view type.
+         * @param container Container lvalue to wrap.
+         * @return `Vector<element_type>` viewing @p container with zero copies.
+         */
+        template<typename Container,
+                 std::enable_if_t<
+                     details::is_mutable_numeric_container_v<Container>, int>
+                 = 0>
+        inline Vector<details::view_element_t<Container>> make_view_vector(
+            Container& container ) {
+            return Vector<details::view_element_t<Container>>::view(
+                container );
+        }
+
+        /**
+         * @brief Wraps a lightweight view prvalue (such as
+         *        `SmartArray::slice(...)` or `SmartVector::slice(...)`) in a
+         *        zero-copy `Vector<element_type>` backed by
+         *        `container_view_vector`, deducing the element type.
+         * @tparam View Lightweight non-owning view type (`SmartArrayView` or
+         *         `SmartVectorView`).
+         * @param view View instance to move into the vector backend.
+         * @return `Vector<element_type>` viewing @p view with zero element
+         *         copies.
+         */
+        template<
+            typename View,
+            std::enable_if_t<
+                !std::is_lvalue_reference_v<View>
+                    && details::is_non_owning_view_v<std::decay_t<View>>
+                    && details::is_mutable_numeric_container_v<
+                        std::decay_t<View>>,
+                int>
+            = 0>
+        inline Vector<details::view_element_t<std::decay_t<View>>>
+        make_view_vector( View&& view ) {
+            using V = std::decay_t<View>;
+            return Vector<details::view_element_t<V>>::view(
+                std::forward<View>( view ) );
+        }
 
     }  // namespace linear
 }  // namespace NCPA

@@ -1,8 +1,8 @@
 /**
  * @file NCPA/linearalgebra.hpp
  * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
- * @date December 8, 2026
- * @version 1.1.0
+ * @date December 11, 2026
+ * @version 1.3.0
  * @brief Umbrella header for the `NCPA::linear` linear algebra library.
  *
  * Includes all public vector, matrix, block matrix, matrix polynomial,
@@ -13,14 +13,10 @@
  * #include "NCPA/linearalgebra.hpp"
  *
  * int main() {
- *     auto A = NCPA::linear::MatrixFactory<double>::build(
- *         NCPA::linear::matrix_t::DENSE );
- *     A.resize( 2, 2 );
+ *     auto A = NCPA::linear::Matrix<double>::dense( 2, 2 );
  *     A.set( 0, 0, 2.0 ).set( 0, 1, 1.0 ).set( 1, 0, 1.0 ).set( 1, 1, 3.0 );
  *
- *     auto b = NCPA::linear::VectorFactory<double>::build(
- *         NCPA::linear::vector_t::DENSE );
- *     b.set( { 1.0, 2.0 } );
+ *     auto b = NCPA::linear::Vector<double>::dense( { 1.0, 2.0 } );
  *
  *     auto x = A * b;
  *     return 0;
@@ -47,6 +43,7 @@
 #include "NCPA/linearalgebra/abstract_vector.hpp"
 #include "NCPA/linearalgebra/dense_vector.hpp"
 #include "NCPA/linearalgebra/sparse_vector.hpp"
+#include "NCPA/linearalgebra/container_view_vector.hpp"
 #include "NCPA/linearalgebra/Vector.hpp"
 
 // matrix classes

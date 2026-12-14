@@ -1,14 +1,15 @@
 /**
  * @file NCPA/linearalgebra/builders.hpp
  * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
- * @date December 4, 2026
- * @version 1.0.0
+ * @date December 11, 2026
+ * @version 1.1.0
  * @brief Factory classes for constructing polymorphic vectors, matrices, and solvers.
  *
  * Provides `VectorFactory`, `MatrixFactory`, and `SolverFactory`, which map
  * runtime enum tags (`vector_t`, `matrix_t`, `solver_t`) to concrete
  * `Vector<ELEMENTTYPE>`, `Matrix<ELEMENTTYPE>`, and `Solver<ELEMENTTYPE>`
- * instances.
+ * instances. `VectorFactory` and `MatrixFactory` delegate directly to the
+ * named static constructors on `Vector<ELEMENTTYPE>` and `Matrix<ELEMENTTYPE>`.
  *
  * @code{.cpp}
  * #include "NCPA/linearalgebra.hpp"
@@ -31,6 +32,7 @@
 #include "NCPA/linearalgebra/block_outrigger_linear_system_solver.hpp"
 #include "NCPA/linearalgebra/block_tridiagonal_linear_system_solver.hpp"
 #include "NCPA/linearalgebra/BlockMatrix.hpp"
+#include "NCPA/linearalgebra/container_view_vector.hpp"
 #include "NCPA/linearalgebra/declarations.hpp"
 #include "NCPA/linearalgebra/defines.hpp"
 #include "NCPA/linearalgebra/dense_matrix.hpp"
@@ -43,6 +45,8 @@
 
 #include <memory>
 #include <stdexcept>
+#include <type_traits>
+#include <utility>
 
 namespace NCPA {
     namespace linear {
@@ -66,20 +70,54 @@ namespace NCPA {
                  */
                 static Vector<ELEMENTTYPE> build( vector_t vectype,
                                                   size_t n = 0 ) {
-                    switch (vectype) {
-                        case vector_t::DENSE:
-                            return Vector<ELEMENTTYPE>(
-                                std::make_unique<dense_vector<ELEMENTTYPE>>(
-                                    n ) );
-                        case vector_t::SPARSE:
-                            return Vector<ELEMENTTYPE>(
-                                std::make_unique<sparse_vector<ELEMENTTYPE>>(
-                                    n ) );
-                        default:
-                            throw std::logic_error(
-                                "Unknown or unsupported vector type "
-                                "requested" );
-                    }
+                    return Vector<ELEMENTTYPE>::from_type( vectype, n );
+                }
+
+                /**
+                 * @brief Builds a zero-copy `Vector<ELEMENTTYPE>` viewing a
+                 *        mutable container lvalue.
+                 * @tparam Container Mutable iterable container or view whose
+                 *         value type matches `ELEMENTTYPE`.
+                 * @param container Container lvalue to wrap.
+                 * @return Zero-copy `Vector<ELEMENTTYPE>` viewing @p container.
+                 */
+                template<
+                    typename Container,
+                    std::enable_if_t<
+                        details::is_mutable_numeric_container_v<Container>
+                            && std::is_same_v<
+                                details::view_element_t<Container>,
+                                ELEMENTTYPE>,
+                        int>
+                    = 0>
+                static Vector<ELEMENTTYPE> view( Container& container ) {
+                    return Vector<ELEMENTTYPE>::view( container );
+                }
+
+                /**
+                 * @brief Builds a zero-copy `Vector<ELEMENTTYPE>` viewing a
+                 *        lightweight non-owning view prvalue.
+                 * @tparam View Lightweight non-owning view type whose value
+                 *         type matches `ELEMENTTYPE`.
+                 * @param v View instance to wrap.
+                 * @return Zero-copy `Vector<ELEMENTTYPE>` viewing @p v.
+                 */
+                template<
+                    typename View,
+                    std::enable_if_t<
+                        !std::is_lvalue_reference_v<View>
+                            && details::is_non_owning_view_v<
+                                std::decay_t<View>>
+                            && details::is_mutable_numeric_container_v<
+                                std::decay_t<View>>
+                            && std::is_same_v<
+                                details::view_element_t<std::decay_t<View>>,
+                                ELEMENTTYPE>,
+                        int>
+                    = 0>
+                static Vector<ELEMENTTYPE> view( View&& v ) {
+                    return Vector<ELEMENTTYPE>::view(
+                        std::forward<View>( v ) );
                 }
         };
 
@@ -106,40 +144,8 @@ namespace NCPA {
                 static Matrix<ELEMENTTYPE> build( matrix_t mattype,
                                                   size_t nrows = 0,
                                                   size_t ncols = 0 ) {
-                    switch (mattype) {
-                        case matrix_t::DENSE:
-                            return Matrix<ELEMENTTYPE>(
-                                std::make_unique<dense_matrix<ELEMENTTYPE>>(
-                                    nrows, ncols ) );
-                        case matrix_t::BAND_DIAGONAL:
-                            return Matrix<ELEMENTTYPE>(
-                                std::make_unique<
-                                    band_diagonal_matrix<ELEMENTTYPE>>(
-                                    nrows, ncols ) );
-                        case matrix_t::SYMMETRIC:
-                            return Matrix<ELEMENTTYPE>(
-                                std::make_unique<
-                                    symmetric_matrix<ELEMENTTYPE>>( nrows,
-                                                                    ncols ) );
-                        case matrix_t::SYMMETRIC_FINITE_DIFFERENCE:
-                            return Matrix<ELEMENTTYPE>(
-                                std::make_unique<
-                                    symmetric_matrix<ELEMENTTYPE>>(
-                                    nrows, ncols, true ) );
-                        case matrix_t::BLOCK:
-                            if (nrows > 0 && ncols > 0) {
-                                return Matrix<ELEMENTTYPE>(
-                                    std::make_unique<block_matrix<ELEMENTTYPE>>(
-                                        1, 1, nrows, ncols, matrix_t::DENSE ) );
-                            }
-                            return Matrix<ELEMENTTYPE>(
-                                std::make_unique<block_matrix<ELEMENTTYPE>>(
-                                    matrix_t::DENSE ) );
-                        default:
-                            throw std::logic_error(
-                                "Unknown or unsupported matrix type "
-                                "requested" );
-                    }
+                    return Matrix<ELEMENTTYPE>::from_type( mattype, nrows,
+                                                           ncols );
                 }
         };
 

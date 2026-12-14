@@ -1,24 +1,24 @@
 /**
  * @file NCPA/linearalgebra/Matrix.hpp
  * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
- * @date December 8, 2026
- * @version 1.1.0
+ * @date December 11, 2026
+ * @version 1.2.0
  * @brief Value-semantics wrapper for polymorphic linear-algebra matrices.
  *
  * `NCPA::linear::Matrix<ELEMENTTYPE>` wraps any concrete
  * `abstract_matrix<ELEMENTTYPE>` storage backend (dense, band-diagonal,
  * symmetric, block, or external library adapters) with copy/move/swap
- * semantics, arithmetic operators, LU caching, determinant, and inversion.
+ * semantics, named static constructors (`dense`, `band_diagonal`, `symmetric`,
+ * `symmetric_finite_difference`, `block`, `from_type`), arithmetic operators,
+ * LU caching, determinant, and inversion.
  *
  * @code{.cpp}
  * #include "NCPA/linearalgebra.hpp"
  * using namespace NCPA::linear;
  *
- * Matrix<double> A = MatrixFactory<double>::build( matrix_t::DENSE );
- * A.resize( 3, 3 ).identity();
- * A.set( 0, 1, 2.0 );
- * Vector<double> x = VectorFactory<double>::build( vector_t::DENSE );
- * x.set( { 1.0, 2.0, 3.0 } );
+ * auto A = Matrix<double>::dense( 3, 3 );
+ * A.identity().set( 0, 1, 2.0 );
+ * auto x = Vector<double>::dense( { 1.0, 2.0, 3.0 } );
  * Vector<double> y = A * x;
  * @endcode
  */
@@ -27,9 +27,12 @@
 #include "NCPA/arrays.hpp"
 #include "NCPA/cloneable.hpp"
 #include "NCPA/linearalgebra/abstract_matrix.hpp"
+#include "NCPA/linearalgebra/band_diagonal_matrix.hpp"
 #include "NCPA/linearalgebra/declarations.hpp"
 #include "NCPA/linearalgebra/defines.hpp"
+#include "NCPA/linearalgebra/dense_matrix.hpp"
 #include "NCPA/linearalgebra/functions.hpp"
+#include "NCPA/linearalgebra/symmetric_matrix.hpp"
 #include "NCPA/linearalgebra/Vector.hpp"
 #include "NCPA/logging.hpp"
 #include "NCPA/math.hpp"
@@ -44,6 +47,8 @@
 #include <memory>
 #include <sstream>
 #include <stdexcept>
+#include <type_traits>
+#include <utility>
 #include <vector>
 
 namespace NCPA {
@@ -78,6 +83,237 @@ namespace NCPA {
                  */
                 Matrix( const abstract_matrix<ELEMENTTYPE>& mat ) :
                     _ptr { mat.clone() } {}
+
+                /**
+                 * @brief Construct a matrix by moving a concrete
+                 *        `abstract_matrix` subclass rvalue directly into owned
+                 *        storage without cloning.
+                 * @tparam ConcreteMat Concrete (non-abstract) subclass of
+                 *         `abstract_matrix<ELEMENTTYPE>`.
+                 * @param mat Rvalue concrete matrix backend to move from.
+                 */
+                template<
+                    typename ConcreteMat,
+                    std::enable_if_t<
+                        std::is_base_of_v<abstract_matrix<ELEMENTTYPE>,
+                                          std::decay_t<ConcreteMat>>
+                            && !std::is_lvalue_reference_v<ConcreteMat>
+                            && !std::is_const_v<
+                                std::remove_reference_t<ConcreteMat>>
+                            && !std::is_abstract_v<std::decay_t<ConcreteMat>>,
+                        int>
+                    = 0>
+                Matrix( ConcreteMat&& mat ) :
+                    _ptr { std::make_unique<std::decay_t<ConcreteMat>>(
+                        std::move( mat ) ) } {}
+
+                /**
+                 * @brief Creates a zero-initialized dense matrix of dimensions
+                 *        @p nrows by @p ncols.
+                 * @param nrows Number of rows (default 0).
+                 * @param ncols Number of columns (default 0).
+                 * @return Newly constructed dense `Matrix<ELEMENTTYPE>`.
+                 */
+                static Matrix<ELEMENTTYPE> dense( size_t nrows = 0,
+                                                  size_t ncols = 0 ) {
+                    return Matrix<ELEMENTTYPE>(
+                        std::make_unique<dense_matrix<ELEMENTTYPE>>( nrows,
+                                                                     ncols ) );
+                }
+
+                /**
+                 * @brief Creates a zero-initialized band-diagonal matrix of
+                 *        dimensions @p nrows by @p ncols.
+                 * @param nrows Number of rows (default 0).
+                 * @param ncols Number of columns (default 0).
+                 * @return Newly constructed band-diagonal `Matrix<ELEMENTTYPE>`.
+                 */
+                static Matrix<ELEMENTTYPE> band_diagonal( size_t nrows = 0,
+                                                          size_t ncols = 0 ) {
+                    return Matrix<ELEMENTTYPE>(
+                        std::make_unique<band_diagonal_matrix<ELEMENTTYPE>>(
+                            nrows, ncols ) );
+                }
+
+                /**
+                 * @brief Creates a band-diagonal matrix with specified
+                 *        dimensions and initial sub/super-diagonal bandwidths.
+                 * @param nrows            Number of rows.
+                 * @param ncols            Number of columns.
+                 * @param n_lower_offdiags Initial number of subdiagonals.
+                 * @param n_upper_offdiags Initial number of superdiagonals.
+                 * @return Newly constructed band-diagonal `Matrix<ELEMENTTYPE>`.
+                 */
+                static Matrix<ELEMENTTYPE> band_diagonal(
+                    size_t nrows, size_t ncols, size_t n_lower_offdiags,
+                    size_t n_upper_offdiags ) {
+                    return Matrix<ELEMENTTYPE>(
+                        std::make_unique<band_diagonal_matrix<ELEMENTTYPE>>(
+                            nrows, ncols, n_lower_offdiags,
+                            n_upper_offdiags ) );
+                }
+
+                /**
+                 * @brief Creates a square symmetric band-diagonal matrix of
+                 *        size @p n by @p n.
+                 * @param n Matrix dimension (default 0).
+                 * @return Newly constructed symmetric `Matrix<ELEMENTTYPE>`.
+                 */
+                static Matrix<ELEMENTTYPE> symmetric( size_t n = 0 ) {
+                    return Matrix<ELEMENTTYPE>(
+                        std::make_unique<symmetric_matrix<ELEMENTTYPE>>( n,
+                                                                         n ) );
+                }
+
+                /**
+                 * @brief Creates a symmetric band-diagonal matrix of size
+                 *        @p nrows by @p ncols.
+                 * @param nrows Number of rows.
+                 * @param ncols Number of columns (must equal @p nrows).
+                 * @return Newly constructed symmetric `Matrix<ELEMENTTYPE>`.
+                 * @throws std::invalid_argument If @p nrows != @p ncols.
+                 */
+                static Matrix<ELEMENTTYPE> symmetric( size_t nrows,
+                                                      size_t ncols ) {
+                    return Matrix<ELEMENTTYPE>(
+                        std::make_unique<symmetric_matrix<ELEMENTTYPE>>(
+                            nrows, ncols ) );
+                }
+
+                /**
+                 * @brief Creates a symmetric band-diagonal matrix with explicit
+                 *        off-diagonal count and outermost-ones optimization hint.
+                 * @param nrows                      Number of rows.
+                 * @param ncols                      Number of columns (must equal @p nrows).
+                 * @param n_offdiags                 Number of upper/lower off-diagonals.
+                 * @param has_ones_on_last_diagonals Optimization hint for unit outermost diagonals (default `false`).
+                 * @return Newly constructed symmetric `Matrix<ELEMENTTYPE>`.
+                 * @throws std::invalid_argument If @p nrows != @p ncols.
+                 */
+                static Matrix<ELEMENTTYPE> symmetric(
+                    size_t nrows, size_t ncols, size_t n_offdiags,
+                    bool has_ones_on_last_diagonals = false ) {
+                    return Matrix<ELEMENTTYPE>(
+                        std::make_unique<symmetric_matrix<ELEMENTTYPE>>(
+                            nrows, ncols, n_offdiags,
+                            has_ones_on_last_diagonals ) );
+                }
+
+                /**
+                 * @brief Creates a square symmetric finite-difference matrix
+                 *        of size @p n by @p n (outermost band diagonals set to 1).
+                 * @param n Matrix dimension (default 0).
+                 * @return Newly constructed symmetric finite-difference `Matrix<ELEMENTTYPE>`.
+                 */
+                static Matrix<ELEMENTTYPE> symmetric_finite_difference(
+                    size_t n = 0 ) {
+                    return Matrix<ELEMENTTYPE>(
+                        std::make_unique<symmetric_matrix<ELEMENTTYPE>>(
+                            n, n, true ) );
+                }
+
+                /**
+                 * @brief Creates a symmetric finite-difference matrix of size
+                 *        @p nrows by @p ncols.
+                 * @param nrows Number of rows.
+                 * @param ncols Number of columns (must equal @p nrows).
+                 * @return Newly constructed symmetric finite-difference `Matrix<ELEMENTTYPE>`.
+                 * @throws std::invalid_argument If @p nrows != @p ncols.
+                 */
+                static Matrix<ELEMENTTYPE> symmetric_finite_difference(
+                    size_t nrows, size_t ncols ) {
+                    return Matrix<ELEMENTTYPE>(
+                        std::make_unique<symmetric_matrix<ELEMENTTYPE>>(
+                            nrows, ncols, true ) );
+                }
+
+                /**
+                 * @brief Creates a symmetric finite-difference matrix with
+                 *        explicit off-diagonal bandwidth.
+                 * @param nrows      Number of rows.
+                 * @param ncols      Number of columns (must equal @p nrows).
+                 * @param n_offdiags Number of upper/lower off-diagonals.
+                 * @return Newly constructed symmetric finite-difference `Matrix<ELEMENTTYPE>`.
+                 * @throws std::invalid_argument If @p nrows != @p ncols.
+                 */
+                static Matrix<ELEMENTTYPE> symmetric_finite_difference(
+                    size_t nrows, size_t ncols, size_t n_offdiags ) {
+                    return Matrix<ELEMENTTYPE>(
+                        std::make_unique<symmetric_matrix<ELEMENTTYPE>>(
+                            nrows, ncols, n_offdiags, true ) );
+                }
+
+                /**
+                 * @brief Creates an empty block matrix configured for the
+                 *        specified sub-block storage type.
+                 * @param blocktype Storage type for each sub-block (default
+                 *                  `matrix_t::DENSE`).
+                 * @return Newly constructed block `Matrix<ELEMENTTYPE>`.
+                 */
+                static Matrix<ELEMENTTYPE> block(
+                    matrix_t blocktype = matrix_t::DENSE ) {
+                    return Matrix<ELEMENTTYPE>(
+                        std::make_unique<block_matrix<ELEMENTTYPE>>(
+                            blocktype ) );
+                }
+
+                /**
+                 * @brief Creates a sized block matrix with uniform sub-block
+                 *        dimensions.
+                 * @param rows_of_blocks Number of block rows.
+                 * @param cols_of_blocks Number of block columns.
+                 * @param rows_per_block Scalar rows per block.
+                 * @param cols_per_block Scalar columns per block.
+                 * @param blocktype      Storage type for each sub-block
+                 *                       (default `matrix_t::DENSE`).
+                 * @return Newly constructed block `Matrix<ELEMENTTYPE>`.
+                 */
+                static Matrix<ELEMENTTYPE> block(
+                    size_t rows_of_blocks, size_t cols_of_blocks,
+                    size_t rows_per_block, size_t cols_per_block,
+                    matrix_t blocktype = matrix_t::DENSE ) {
+                    return Matrix<ELEMENTTYPE>(
+                        std::make_unique<block_matrix<ELEMENTTYPE>>(
+                            rows_of_blocks, cols_of_blocks, rows_per_block,
+                            cols_per_block, blocktype ) );
+                }
+
+                /**
+                 * @brief Creates a `Matrix<ELEMENTTYPE>` from a runtime
+                 *        `matrix_t` storage tag.
+                 * @param mattype Storage type (`DENSE`, `BAND_DIAGONAL`,
+                 *                `SYMMETRIC`, `SYMMETRIC_FINITE_DIFFERENCE`,
+                 *                or `BLOCK`).
+                 * @param nrows   Initial number of rows (default 0).
+                 * @param ncols   Initial number of columns (default 0).
+                 * @return Newly constructed `Matrix<ELEMENTTYPE>`.
+                 * @throws std::logic_error If @p mattype is unknown or
+                 *                          unsupported.
+                 */
+                static Matrix<ELEMENTTYPE> from_type( matrix_t mattype,
+                                                      size_t nrows = 0,
+                                                      size_t ncols = 0 ) {
+                    switch (mattype) {
+                        case matrix_t::DENSE:
+                            return dense( nrows, ncols );
+                        case matrix_t::BAND_DIAGONAL:
+                            return band_diagonal( nrows, ncols );
+                        case matrix_t::SYMMETRIC:
+                            return symmetric( nrows, ncols );
+                        case matrix_t::SYMMETRIC_FINITE_DIFFERENCE:
+                            return symmetric_finite_difference( nrows, ncols );
+                        case matrix_t::BLOCK:
+                            if (nrows > 0 && ncols > 0) {
+                                return block( 1, 1, nrows, ncols,
+                                              matrix_t::DENSE );
+                            }
+                            return block( matrix_t::DENSE );
+                        default:
+                            throw std::logic_error(
+                                "Unknown or unsupported matrix type "
+                                "requested" );
+                    }
+                }
 
                 /**
                  * @brief Copy-construct by deep-cloning the underlying matrix.
@@ -542,12 +778,10 @@ namespace NCPA {
                         = SolverFactory<ELEMENTTYPE>::build( solver_t::BASIC );
                     solver.set_system_matrix( *this );
                     Matrix<ELEMENTTYPE> inv
-                        = MatrixFactory<ELEMENTTYPE>::build( matrix_t::DENSE );
-                    inv.resize( this->rows(), this->columns() );
+                        = Matrix<ELEMENTTYPE>::dense( this->rows(),
+                                                      this->columns() );
                     Vector<ELEMENTTYPE> vec
-                        = VectorFactory<ELEMENTTYPE>::build(
-                            vector_t::SPARSE );
-                    vec.resize( this->columns() );
+                        = Vector<ELEMENTTYPE>::sparse( this->columns() );
 
                     for (size_t i = 0; i < this->columns(); ++i) {
                         vec.zero().set( i, NCPA::math::one<ELEMENTTYPE>() );
@@ -582,9 +816,8 @@ namespace NCPA {
                                 "inverted" );
                         }
                         Matrix<ELEMENTTYPE> T
-                            = MatrixFactory<ELEMENTTYPE>::build(
-                                matrix_t::DENSE );
-                        T.resize( 1, 1 ).set( 0, 0, one / this->get( 0, 0 ) );
+                            = Matrix<ELEMENTTYPE>::dense( 1, 1 );
+                        T.set( 0, 0, one / this->get( 0, 0 ) );
                         swap( *this, T );
                         this->_clear_cache();
                         return *this;
@@ -623,9 +856,7 @@ namespace NCPA {
                         return this->invert_general();
                     }
 
-                    Matrix<ELEMENTTYPE> T
-                        = MatrixFactory<ELEMENTTYPE>::build( matrix_t::DENSE );
-                    T.resize( n, n );
+                    Matrix<ELEMENTTYPE> T = Matrix<ELEMENTTYPE>::dense( n, n );
 
                     for (size_t i = 1; i <= n; ++i) {
                         const size_t r = i - 1;
@@ -1901,3 +2132,8 @@ namespace NCPA {
         };
     }  // namespace linear
 }  // namespace NCPA
+
+// Include block_matrix after Matrix is completely defined so that
+// Matrix<T>::block(...) and Matrix<T>::from_type(matrix_t::BLOCK, ...) are
+// immediately instantiable even when Matrix.hpp is included standalone.
+#include "NCPA/linearalgebra/block_matrix.hpp"

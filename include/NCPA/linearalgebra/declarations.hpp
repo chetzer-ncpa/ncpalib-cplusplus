@@ -1,8 +1,8 @@
 /**
  * @file NCPA/linearalgebra/declarations.hpp
  * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
- * @date December 4, 2026
- * @version 1.0.0
+ * @date December 11, 2026
+ * @version 1.1.0
  * @brief Forward declarations, enumerations, coordinate structs, and pointer aliases for `NCPA::linear`.
  *
  * Declares the enumerations identifying vector, matrix, solver, and matrix
@@ -224,6 +224,9 @@ namespace NCPA {
 
         template<typename ELEMENTTYPE, typename = void>
         class sparse_vector;
+
+        template<typename Container>
+        class container_view_vector;
 
         // Abstract & concrete matrix classes
         template<typename ELEMENTTYPE>
