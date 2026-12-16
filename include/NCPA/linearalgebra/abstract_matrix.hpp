@@ -2,7 +2,6 @@
  * @file NCPA/linearalgebra/abstract_matrix.hpp
  * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
  * @date December 8, 2026
- * @version 1.1.0
  * @brief Polymorphic abstract base class for `NCPA::linear` matrix storage backends.
  *
  * Defines `NCPA::linear::abstract_matrix`, the virtual interface shared by

@@ -2,7 +2,6 @@
  * @file NCPA/exceptions.hpp
  * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
  * @date December 4, 2026
- * @version 1.0.0
  * @brief Exception definition macros and common NCPA exception classes.
  *
  * Defines the @ref NCPA_DEFINE_EXCEPTION helper macro for declaring custom

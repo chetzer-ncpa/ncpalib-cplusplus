@@ -2,7 +2,6 @@
  * @file NCPA/propagation/FieldPropagationModel.hpp
  * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
  * @date December 10, 2026
- * @version 1.0.0
  * @brief Abstract base class for propagation models that produce a structured
  *        `FieldGrid<DIMS, output_type>` (e.g. transmission loss or complex
  *        acoustic pressure).

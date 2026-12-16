@@ -2,7 +2,6 @@
  * @file NCPA/configuration/Validation.hpp
  * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
  * @date December 4, 2026
- * @version 1.0.0
  * @brief Core validation result and predicate wrapper for `Parameter` objects.
  *
  * Defines `NCPA::config::ValidationResult` (pass/fail flag plus accumulated

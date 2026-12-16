@@ -2,7 +2,6 @@
  * @file NCPA/atmosphere/ScalarProperty.hpp
  * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
  * @date December 8, 2026
- * @version 1.1.0
  * @brief 0-D (scalar) atmospheric property with units.
  *
  * Represents a spatially constant atmospheric quantity (such as reference

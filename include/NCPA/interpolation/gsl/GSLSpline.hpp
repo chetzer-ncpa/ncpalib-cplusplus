@@ -2,7 +2,6 @@
  * @file NCPA/interpolation/gsl/GSLSpline.hpp
  * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
  * @date December 4, 2026
- * @version 1.0.0
  * @brief 1-D GNU Scientific Library (GSL) spline engine implementing
  *        `spline1d<FloatType>`.
  *

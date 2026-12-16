@@ -43,7 +43,6 @@ claus@olemiss.edu
  * @file NCPA/interpolation/lanl/NaturalCubicSpline1D.hpp
  * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
  * @date December 4, 2026
- * @version 1.0.0
  * @brief 1-D natural cubic spline engine (LANL InfraGA algorithm).
  *
  * Defines `NCPA::interpolation::LANL::NaturalCubicSpline1D<FloatType>`,

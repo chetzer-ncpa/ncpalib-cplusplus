@@ -2,7 +2,6 @@
  * @file NCPA/linearalgebra/Vector.hpp
  * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
  * @date December 11, 2026
- * @version 1.1.0
  * @brief Value-semantics front-end wrapper for polymorphic `abstract_vector` implementations.
  *
  * `NCPA::linear::Vector<ELEMENTTYPE>` owns a `std::unique_ptr<abstract_vector<ELEMENTTYPE>>`

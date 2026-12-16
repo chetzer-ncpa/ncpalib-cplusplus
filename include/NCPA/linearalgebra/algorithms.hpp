@@ -2,7 +2,6 @@
  * @file NCPA/linearalgebra/algorithms.hpp
  * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
  * @date December 4, 2026
- * @version 1.0.0
  * @brief Generic matrix-vector multiplication algorithms for `NCPA::linear`.
  *
  * Implements structure-aware matrix-vector multiplication routines in

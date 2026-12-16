@@ -2,7 +2,6 @@
  * @file NCPA/atmosphere/readers/WRFReader3D.hpp
  * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
  * @date December 8, 2026
- * @version 1.0.0
  * @brief `Configurable` reader for 3-D WRF NetCDF atmospheric output files.
  *
  * Defines `NCPA::atmos::WRFVariable<N>` for loading and destaggering

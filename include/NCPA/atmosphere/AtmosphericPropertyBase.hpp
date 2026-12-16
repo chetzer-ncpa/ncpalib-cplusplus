@@ -2,7 +2,6 @@
  * @file NCPA/atmosphere/AtmosphericPropertyBase.hpp
  * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
  * @date December 8, 2026
- * @version 1.1.0
  * @brief Abstract polymorphic base class for 0D-3D atmospheric properties.
  *
  * Defines `NCPA::atmos::AtmosphericPropertyBase`, the dimension-agnostic

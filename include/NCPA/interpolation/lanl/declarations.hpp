@@ -2,7 +2,6 @@
  * @file NCPA/interpolation/lanl/declarations.hpp
  * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
  * @date December 4, 2026
- * @version 1.0.0
  * @brief Forward declarations for the LANL InfraGA interpolation engines.
  *
  * Forward-declares the modern 1-D, 2-D, and 3-D LANL spline classes in

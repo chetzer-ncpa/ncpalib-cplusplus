@@ -2,7 +2,6 @@
  * @file NCPA/linearalgebra/tridiagonal_eigensolver.hpp
  * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
  * @date December 4, 2026
- * @version 1.0.0
  * @brief Sturm-sequence bisection and inverse-iteration eigensolver for Hermitian tridiagonal matrices.
  *
  * Provides `NCPA::linear::TridiagonalEigensolver`, which computes all real

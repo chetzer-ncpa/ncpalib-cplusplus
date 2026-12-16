@@ -2,7 +2,6 @@
  * @file NCPA/linearalgebra/Matrix.hpp
  * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
  * @date December 11, 2026
- * @version 1.2.0
  * @brief Value-semantics wrapper for polymorphic linear-algebra matrices.
  *
  * `NCPA::linear::Matrix<ELEMENTTYPE>` wraps any concrete

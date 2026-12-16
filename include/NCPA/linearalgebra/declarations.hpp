@@ -2,7 +2,6 @@
  * @file NCPA/linearalgebra/declarations.hpp
  * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
  * @date December 11, 2026
- * @version 1.1.0
  * @brief Forward declarations, enumerations, coordinate structs, and pointer aliases for `NCPA::linear`.
  *
  * Declares the enumerations identifying vector, matrix, solver, and matrix

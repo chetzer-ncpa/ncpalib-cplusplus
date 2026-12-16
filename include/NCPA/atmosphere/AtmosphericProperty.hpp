@@ -2,7 +2,6 @@
  * @file NCPA/atmosphere/AtmosphericProperty.hpp
  * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
  * @date December 4, 2026
- * @version 1.0.0
  * @brief Value-semantics wrapper for any 0D-3D atmospheric property.
  *
  * `NCPA::atmos::AtmosphericProperty` owns a polymorphic

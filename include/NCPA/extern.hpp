@@ -1,8 +1,8 @@
 /**
  * @file NCPA/extern.hpp
- * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
+ * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical
+ * Acoustics, the University of Mississippi
  * @date December 4, 2026
- * @version 1.0.0
  * @brief Feature-detection and opt-in/opt-out macros for optional external
  *        libraries (nlohmann/json, GSL, and LANL).
  *
@@ -72,7 +72,8 @@
 /**
  * @def NCPA_USE_GSL
  * @brief User opt-in/opt-out switch for GSL support (defaults to @c 1). Set
- *        to @c 0 on the compiler command line to disable GSL even if installed.
+ *        to @c 0 on the compiler command line to disable GSL even if
+ * installed.
  */
 #ifndef NCPA_USE_GSL
 #  define NCPA_USE_GSL 1
@@ -203,4 +204,77 @@
 #  define NCPA_ENABLE_NETCDF 0
 #endif
 
-//
+// -------------------------------------------------------------------------
+// FFTW3 C++ Library
+// -------------------------------------------------------------------------
+/**
+ * @def NCPA_HAVE_FFTW3
+ * @brief Set to @c 1 if the FFTW headers are available
+ *        in the build environment, or @c 0 otherwise. Overridable via compiler
+ *        flags.
+ */
+#ifndef NCPA_HAVE_FFTW3
+#  if __has_include( "fftw3.h" )
+#    define NCPA_HAVE_FFTW3 1
+#else
+#define NCPA_HAVE_FFTW3 0
+#  endif
+#endif
+
+/**
+ * @def NCPA_USE_FFTW3
+ * @brief User opt-in/opt-out switch for FFTW (defaults to @c 1).
+ */
+#ifndef NCPA_USE_FFTW3
+#  define NCPA_USE_FFTW3 1
+#endif
+
+/**
+ * @def NCPA_ENABLE_FFTW3
+ * @brief Evaluates to @c 1 when the FFTW is both
+ *        available (@ref NCPA_HAVE_FFTW3) and enabled (@ref NCPA_USE_FFTW3), or
+ *        @c 0 otherwise.
+ */
+#if NCPA_HAVE_FFTW3 && NCPA_USE_FFTW3
+#  define NCPA_ENABLE_FFTW3 1
+#else
+#  define NCPA_ENABLE_FFTW3 0
+#endif
+
+// -------------------------------------------------------------------------
+// PocketFFT C++ Library
+// -------------------------------------------------------------------------
+/**
+ * @def NCPA_HAVE_POCKETFFT
+ * @brief Set to @c 1 if the PocketFFT headers are available
+ *        in the build environment, or @c 0 otherwise. Overridable via compiler
+ *        flags.
+ */
+#ifndef NCPA_HAVE_POCKETFFT
+#  if __has_include( "pocketfft_hdronly.h" )
+#    define NCPA_HAVE_POCKETFFT 1
+#else
+#define NCPA_HAVE_POCKETFFT 0
+#  endif
+#endif
+
+/**
+ * @def NCPA_USE_POCKETFFT
+ * @brief User opt-in/opt-out switch for PocketFFT (defaults to @c 1).
+ */
+#ifndef NCPA_USE_POCKETFFT
+#  define NCPA_USE_POCKETFFT 1
+#endif
+
+/**
+ * @def NCPA_ENABLE_POCKETFFT
+ * @brief Evaluates to @c 1 when PocketFFT is both
+ *        available (@ref NCPA_HAVE_POCKETFFT) and enabled (@ref NCPA_USE_POCKETFFT), or
+ *        @c 0 otherwise.
+ */
+#if NCPA_HAVE_POCKETFFT && NCPA_USE_POCKETFFT
+#  define NCPA_ENABLE_POCKETFFT 1
+#else
+#  define NCPA_ENABLE_POCKETFFT 0
+#endif
+

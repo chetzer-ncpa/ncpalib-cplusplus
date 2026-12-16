@@ -2,7 +2,6 @@
  * @file NCPA/linearalgebra/basic_tridiagonal_linear_system_solver.hpp
  * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
  * @date December 4, 2026
- * @version 1.0.0
  * @brief Thomas-algorithm \f$O(N)\f$ linear system solver for tridiagonal matrices.
  *
  * Implements `NCPA::linear::basic_tridiagonal_linear_system_solver<ELEMENTTYPE>`,

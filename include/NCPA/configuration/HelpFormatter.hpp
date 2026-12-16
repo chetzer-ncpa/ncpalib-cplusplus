@@ -2,7 +2,6 @@
  * @file NCPA/configuration/HelpFormatter.hpp
  * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
  * @date December 4, 2026
- * @version 1.1.0
  * @brief Structured, word-wrapped help text generator for `Configuration`,
  *        `ArgumentSet`, organizational groups, operation modes, and
  *        hierarchical `HelpSection` documents.

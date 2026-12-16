@@ -1,3 +1,19 @@
+/**
+ * @file NCPA/interpolation/DelaunayCloughTocherSpline2D.hpp
+ * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
+ * @date December 15, 2026
+ * @brief 2-D Delaunay / Clough-Tocher spline interpolator class.
+ *
+ * Defines `NCPA::interpolation::DelaunayCloughTocherSpline2D`, a 2-D
+ * `spline2d` subclass for piecewise-cubic Clough-Tocher interpolation over a
+ * Delaunay triangulation.
+ *
+ * @code{.cpp}
+ * #include "NCPA/interpolation/DelaunayCloughTocherSpline2D.hpp"
+ *
+ * NCPA::interpolation::DelaunayCloughTocherSpline2D<double> spline;
+ * @endcode
+ */
 #pragma once
 
 #include "NCPA/interpolation/Interpolator.hpp"
@@ -6,6 +22,11 @@
 namespace NCPA {
     namespace interpolation {
 
+        /**
+         * @brief 2-D piecewise-cubic Clough-Tocher interpolator over a
+         *        Delaunay triangulation.
+         * @tparam FloatType Floating-point scalar type (e.g., `double`).
+         */
         template<typename FloatType>
         class DelaunayCloughTocherSpline2D 
             : public NCPA::Cloneable<DelaunayCloughTocherSpline2D<FloatType>,
@@ -61,8 +82,8 @@ namespace NCPA {
                 }
 
                 /**
-                 * @brief Return `interpolator_type_t::NEAREST_NEIGHBOR_2D`.
-                 * @return `interpolator_type_t::NEAREST_NEIGHBOR_2D`.
+                 * @brief Return `interpolator_type_t::DELAUNAY_CLOUGH_TOCHER_2D`.
+                 * @return `interpolator_type_t::DELAUNAY_CLOUGH_TOCHER_2D`.
                  */
                 interpolator_type_t interptype() const override {
                     return interpolator_type_t::DELAUNAY_CLOUGH_TOCHER_2D;

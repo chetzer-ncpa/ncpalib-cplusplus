@@ -2,7 +2,6 @@
  * @file NCPA/constants.hpp
  * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
  * @date December 4, 2026
- * @version 1.0.0
  * @brief Mathematical constant templates and numeric zero/one helpers.
  *
  * Provides templated mathematical constants (@ref NCPA::constants::pi_v,

@@ -2,7 +2,6 @@
  * @file NCPA/linearalgebra/Solver.hpp
  * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
  * @date December 8, 2026
- * @version 1.1.0
  * @brief Value-semantics wrapper for polymorphic linear system solvers.
  *
  * `NCPA::linear::Solver<ELEMENTTYPE>` wraps any concrete

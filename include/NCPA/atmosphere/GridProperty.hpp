@@ -2,7 +2,6 @@
  * @file NCPA/atmosphere/GridProperty.hpp
  * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
  * @date December 8, 2026
- * @version 1.1.0
  * @brief N-dimensional (1D, 2D, or 3D) interpolated atmospheric property with
  *        per-axis and value units.
  *

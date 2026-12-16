@@ -2,7 +2,6 @@
  * @file NCPA/configuration/Argument.hpp
  * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
  * @date December 4, 2026
- * @version 1.0.0
  * @brief External input argument definitions (`Argument`, `ArgumentSet`,
  *        organizational groups, and operation modes) bridging CLI options with
  *        `Configuration`.

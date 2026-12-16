@@ -2,7 +2,6 @@
  * @file NCPA/interpolation/gsl/functions.hpp
  * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
  * @date December 4, 2026
- * @version 1.0.0
  * @brief Conversion helpers between `interpolator_type_t` and GSL's
  *        `gsl_interp_type`.
  *

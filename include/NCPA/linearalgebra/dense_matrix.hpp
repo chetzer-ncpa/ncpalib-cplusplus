@@ -2,7 +2,6 @@
  * @file NCPA/linearalgebra/dense_matrix.hpp
  * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
  * @date December 8, 2026
- * @version 1.1.0
  * @brief Row-major contiguous dense matrix implementation of `abstract_matrix`.
  *
  * Implements `NCPA::linear::dense_matrix`, storing matrix elements in a

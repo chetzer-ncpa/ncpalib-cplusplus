@@ -2,7 +2,6 @@
  * @file NCPA/linearalgebra/dense_vector.hpp
  * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
  * @date December 4, 2026
- * @version 1.0.0
  * @brief Contiguous dense vector implementation of `abstract_vector`.
  *
  * Implements `NCPA::linear::dense_vector`, backed by a contiguous

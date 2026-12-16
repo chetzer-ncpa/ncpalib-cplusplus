@@ -2,7 +2,6 @@
  * @file NCPA/linearalgebra/basic_band_diagonal_linear_system_solver.hpp
  * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
  * @date December 4, 2026
- * @version 1.0.0
  * @brief Linear system solver specialized for band-diagonal matrices.
  *
  * Implements `NCPA::linear::basic_band_diagonal_linear_system_solver<ELEMENTTYPE>`,

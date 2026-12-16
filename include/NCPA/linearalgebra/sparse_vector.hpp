@@ -2,7 +2,6 @@
  * @file NCPA/linearalgebra/sparse_vector.hpp
  * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
  * @date December 4, 2026
- * @version 1.0.0
  * @brief Ordered-map sparse vector implementation of `abstract_vector`.
  *
  * Implements `NCPA::linear::sparse_vector`, storing only nonzero entries in a

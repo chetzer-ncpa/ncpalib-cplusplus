@@ -2,7 +2,6 @@
  * @file NCPA/linearalgebra/block_matrix.hpp
  * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
  * @date December 8, 2026
- * @version 1.1.0
  * @brief Concrete `abstract_matrix` backend storing a uniform grid of `Matrix<ELEMENTTYPE>` sub-blocks.
  *
  * Implements `NCPA::linear::block_matrix<ELEMENTTYPE>`, which represents a

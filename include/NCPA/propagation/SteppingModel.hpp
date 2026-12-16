@@ -2,7 +2,6 @@
  * @file NCPA/propagation/SteppingModel.hpp
  * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
  * @date December 11, 2026
- * @version 1.0.0
  * @brief Pure orthogonal interface for step-based propagation models.
  *
  * Defines `NCPA::propagation::SteppingModel`, an abstract mixin interface
@@ -27,6 +26,8 @@
  * @endcode
  */
 #pragma once
+
+#include <cstddef>
 
 namespace NCPA {
     namespace propagation {
@@ -56,6 +57,12 @@ namespace NCPA {
                  *         complete.
                  */
                 virtual bool step() = 0;
+
+                /**
+                 * @brief Returns the number of the next incomplete step.
+                 * @return The zero-indexed step number either in process or waiting to start.
+                 */
+                virtual size_t step_count() const = 0;
         };
 
     }  // namespace propagation

@@ -3,7 +3,6 @@
  * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical
  * Acoustics, the University of Mississippi
  * @date December 8, 2026
- * @version 2.0.0
  * @brief Physical unit representation, built-in unit definitions, and global
  * conversion registry.
  *

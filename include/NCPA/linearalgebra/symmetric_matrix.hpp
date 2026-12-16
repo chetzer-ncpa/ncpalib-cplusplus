@@ -2,7 +2,6 @@
  * @file NCPA/linearalgebra/symmetric_matrix.hpp
  * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
  * @date December 8, 2026
- * @version 1.1.0
  * @brief Symmetric band-diagonal matrix implementation storing only the main
  *        diagonal and upper superdiagonals.
  *

@@ -2,7 +2,6 @@
  * @file NCPA/arrays/Odometer.hpp
  * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
  * @date December 4, 2026
- * @version 1.0.0
  * @brief Multi-dimensional mixed-radix index counter (`Odometer`).
  *
  * Defines `NCPA::arrays::Odometer`, which iterates lexicographically (row-major,

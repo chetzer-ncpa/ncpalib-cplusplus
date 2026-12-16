@@ -1,8 +1,7 @@
 /**
  * @file NCPA/arrays/SmartVector.hpp
  * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
- * @date December 4, 2026
- * @version 1.0.0
+ * @date December 15, 2026
  * @brief Runtime-rank multidimensional array container (`SmartVector`) and slice view (`SmartVectorView`).
  *
  * Defines `NCPA::arrays::SmartVector<T>` for owning contiguous row-major
@@ -153,6 +152,27 @@ namespace NCPA {
                             "Dimensions of input vector not compatible with "
                             "SmartVectorView" );
                     }
+                    return *this;
+                }
+
+                /**
+                 * @brief Copies elements from the iterator range `[it1, it2)` into the start of this view in row-major order.
+                 *
+                 * If fewer than `size()` elements are provided, trailing viewed elements remain unchanged.
+                 * As with `std::copy`, `begin()` must not lie within `[it1, it2)`.
+                 *
+                 * @tparam Iterator Input or forward iterator type whose value type is assignable to `value_type`.
+                 * @tparam U Element type parameter (enabled only when `T` is non-const).
+                 * @param it1 Start of the source range.
+                 * @param it2 Past-the-end iterator of the source range.
+                 * @return Reference to `*this`.
+                 * @throws ContainerTooSmall If the source range contains more than `size()` elements.
+                 * @throws std::invalid_argument If `[it1, it2)` is a reversed random-access range.
+                 */
+                template<typename Iterator, typename U = T,
+                         typename = std::enable_if_t<!std::is_const_v<U>>>
+                SmartVectorView<T>& absorb( Iterator it1, Iterator it2 ) {
+                    details::absorb_into( it1, it2, *this );
                     return *this;
                 }
 
@@ -757,6 +777,25 @@ namespace NCPA {
                     }
                     details::iterate_into( other.begin(), other.end(),
                                             this->begin() );
+                    return *this;
+                }
+
+                /**
+                 * @brief Copies elements from the iterator range `[it1, it2)` into the start of this container in row-major order.
+                 *
+                 * If fewer than `size()` elements are provided, trailing elements in this container remain unchanged.
+                 * As with `std::copy`, `begin()` must not lie within `[it1, it2)`.
+                 *
+                 * @tparam Iterator Input or forward iterator type whose value type is assignable to `T`.
+                 * @param it1 Start of the source range.
+                 * @param it2 Past-the-end iterator of the source range.
+                 * @return Reference to `*this`.
+                 * @throws ContainerTooSmall If the source range contains more than `size()` elements.
+                 * @throws std::invalid_argument If `[it1, it2)` is a reversed random-access range.
+                 */
+                template<typename Iterator>
+                SmartVector<T>& absorb( Iterator it1, Iterator it2 ) {
+                    details::absorb_into( it1, it2, *this );
                     return *this;
                 }
 

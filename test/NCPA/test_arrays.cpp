@@ -7,7 +7,10 @@
 
 #include <algorithm>
 #include <complex>
+#include <iterator>
+#include <list>
 #include <numbers>
+#include <sstream>
 
 using namespace std;
 using namespace NCPA::arrays;
@@ -1164,4 +1167,111 @@ TEST_F( _TEST_TITLE_, OdometerWorksWithStdVectorAndStdArray ) {
     auto sv_inds = sv2.indices();
     EXPECT_EQ( sv_inds, ( std::vector<std::vector<size_t>> {
                             { 0, 0 }, { 0, 1 }, { 1, 0 }, { 1, 1 } } ) );
+}
+
+namespace {
+    template<typename T, typename It, typename = void>
+    struct has_absorb : std::false_type {};
+
+    template<typename T, typename It>
+    struct has_absorb<
+        T, It,
+        std::void_t<decltype( std::declval<T&>().absorb(
+            std::declval<It>(), std::declval<It>() ) )>> : std::true_type {};
+}  // namespace
+
+TEST_F( _TEST_TITLE_, AbsorbWorksOnArraysAndViews ) {
+    static_assert(
+        has_absorb<SmartArray<1, double>, std::vector<double>::iterator>::value );
+    static_assert(
+        has_absorb<SmartArrayView<1, double>,
+                   std::vector<double>::iterator>::value );
+    static_assert( !has_absorb<SmartArrayView<1, const double>,
+                               std::vector<double>::iterator>::value );
+    static_assert(
+        has_absorb<SmartVector<double>, std::vector<double>::iterator>::value );
+    static_assert(
+        has_absorb<SmartVectorView<double>,
+                   std::vector<double>::iterator>::value );
+    static_assert( !has_absorb<SmartVectorView<const double>,
+                               std::vector<double>::iterator>::value );
+
+    SmartArray<1, double> a( 5 );
+    a.fill( -1.0 );
+    std::vector<double> src3 { 10.0, 20.0, 30.0 };
+    a.absorb( src3.begin(), src3.end() );
+    EXPECT_DOUBLE_EQ( a( 0 ), 10.0 );
+    EXPECT_DOUBLE_EQ( a( 1 ), 20.0 );
+    EXPECT_DOUBLE_EQ( a( 2 ), 30.0 );
+    EXPECT_DOUBLE_EQ( a( 3 ), -1.0 );
+    EXPECT_DOUBLE_EQ( a( 4 ), -1.0 );
+
+    a.absorb( src3.begin(), src3.begin() );
+    EXPECT_DOUBLE_EQ( a( 0 ), 10.0 );
+
+    std::list<double> lst { 1.0, 2.0, 3.0, 4.0, 5.0 };
+    a.absorb( lst.begin(), lst.end() );
+    for (size_t i = 0; i < 5; ++i) {
+        EXPECT_DOUBLE_EQ( a( i ), static_cast<double>( i + 1 ) );
+    }
+
+    std::istringstream iss( "7.5 8.5 9.5" );
+    a.fill( 0.0 );
+    a.absorb( std::istream_iterator<double>( iss ),
+              std::istream_iterator<double>() );
+    EXPECT_DOUBLE_EQ( a( 0 ), 7.5 );
+    EXPECT_DOUBLE_EQ( a( 1 ), 8.5 );
+    EXPECT_DOUBLE_EQ( a( 2 ), 9.5 );
+    EXPECT_DOUBLE_EQ( a( 3 ), 0.0 );
+
+    std::istringstream iss_big( "1 2 3 4 5 6" );
+    EXPECT_THROW( a.absorb( std::istream_iterator<double>( iss_big ),
+                            std::istream_iterator<double>() ),
+                  ContainerTooSmall );
+
+    a.fill( 42.0 );
+    std::vector<double> too_big { 1.0, 2.0, 3.0, 4.0, 5.0, 6.0 };
+    EXPECT_THROW( a.absorb( too_big.begin(), too_big.end() ),
+                  ContainerTooSmall );
+    EXPECT_DOUBLE_EQ( a( 0 ), 42.0 );
+
+    EXPECT_THROW( a.absorb( src3.end(), src3.begin() ), std::invalid_argument );
+
+    SmartArray<2, double> mat( 2, 4 );
+    mat.fill( -5.0 );
+    auto row1 = mat.slice( 0, 1 );
+    std::vector<double> vals2 { 11.0, 22.0 };
+    row1.absorb( vals2.begin(), vals2.end() );
+    EXPECT_DOUBLE_EQ( mat( 0, 0 ), -5.0 );
+    EXPECT_DOUBLE_EQ( mat( 1, 0 ), 11.0 );
+    EXPECT_DOUBLE_EQ( mat( 1, 1 ), 22.0 );
+    EXPECT_DOUBLE_EQ( mat( 1, 2 ), -5.0 );
+    EXPECT_DOUBLE_EQ( mat( 1, 3 ), -5.0 );
+    EXPECT_THROW( row1.absorb( too_big.begin(), too_big.end() ),
+                  ContainerTooSmall );
+    EXPECT_THROW( row1.absorb( vals2.end(), vals2.begin() ),
+                  std::invalid_argument );
+
+    SmartVector<double> v( 4 );
+    v.fill( -2.0 );
+    v.absorb( src3.begin(), src3.end() );
+    EXPECT_DOUBLE_EQ( v( 0 ), 10.0 );
+    EXPECT_DOUBLE_EQ( v( 2 ), 30.0 );
+    EXPECT_DOUBLE_EQ( v( 3 ), -2.0 );
+    EXPECT_THROW( v.absorb( too_big.begin(), too_big.end() ),
+                  ContainerTooSmall );
+    EXPECT_THROW( v.absorb( src3.end(), src3.begin() ), std::invalid_argument );
+
+    SmartVector<double> vmat( 2, 4 );
+    vmat.fill( -9.0 );
+    auto vrow = vmat.slice( 0, 1 );
+    vrow.absorb( vals2.begin(), vals2.end() );
+    EXPECT_DOUBLE_EQ( vmat( 0, 0 ), -9.0 );
+    EXPECT_DOUBLE_EQ( vmat( 1, 0 ), 11.0 );
+    EXPECT_DOUBLE_EQ( vmat( 1, 1 ), 22.0 );
+    EXPECT_DOUBLE_EQ( vmat( 1, 2 ), -9.0 );
+    EXPECT_THROW( vrow.absorb( too_big.begin(), too_big.end() ),
+                  ContainerTooSmall );
+    EXPECT_THROW( vrow.absorb( vals2.end(), vals2.begin() ),
+                  std::invalid_argument );
 }

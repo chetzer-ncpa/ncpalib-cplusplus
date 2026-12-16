@@ -2,7 +2,6 @@
  * @file NCPA/atmosphere/readers/AtmosphereReaderBase.hpp
  * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
  * @date December 8, 2026
- * @version 1.1.0
  * @brief Abstract `Configurable` and `CloneBase` base class for atmosphere readers.
  *
  * `NCPA::atmos::abstract_atmosphere_reader` inherits from

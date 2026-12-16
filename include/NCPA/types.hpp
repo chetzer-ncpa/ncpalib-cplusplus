@@ -2,7 +2,6 @@
  * @file NCPA/types.hpp
  * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
  * @date December 4, 2026
- * @version 1.0.0
  * @brief Custom C++17 type traits extending `<type_traits>`.
  *
  * Defines SFINAE-friendly type traits and @c _v variable templates in

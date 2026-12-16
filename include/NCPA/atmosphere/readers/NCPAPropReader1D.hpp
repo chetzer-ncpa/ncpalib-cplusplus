@@ -2,7 +2,6 @@
  * @file NCPA/atmosphere/readers/NCPAPropReader1D.hpp
  * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
  * @date December 8, 2026
- * @version 1.1.0
  * @brief `Configurable` reader for 1-D `ncpaprop` ASCII atmosphere profiles.
  *
  * Parses `ncpaprop` 1-D files containing `#% <col>, <key>, <units>[, <val>]`

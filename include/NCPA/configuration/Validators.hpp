@@ -2,7 +2,6 @@
  * @file NCPA/configuration/Validators.hpp
  * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
  * @date December 4, 2026
- * @version 1.0.0
  * @brief Predefined typed, unit-aware, container, enum, and filesystem
  *        validator factories for `NCPA::config::Parameter`.
  *

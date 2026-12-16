@@ -2,7 +2,6 @@
  * @file NCPA/linearalgebra/functions.hpp
  * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
  * @date December 4, 2026
- * @version 1.0.0
  * @brief Diagonal and row-column coordinate indexing utilities for `NCPA::linear` matrices.
  *
  * Provides inline helper functions to compute diagonal lengths, convert

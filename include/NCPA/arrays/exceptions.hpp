@@ -1,12 +1,11 @@
 /**
  * @file NCPA/arrays/exceptions.hpp
  * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
- * @date December 4, 2026
- * @version 1.0.0
+ * @date December 15, 2026
  * @brief Exception types thrown by multidimensional array and view operations.
  *
- * Defines `DimensionOutOfRange`, `InvalidRank`, `IndexOutOfRange`, and
- * `ShapesDoNotMatch` in `NCPA::arrays`.
+ * Defines `DimensionOutOfRange`, `InvalidRank`, `IndexOutOfRange`,
+ * `ShapesDoNotMatch`, and `ContainerTooSmall` in `NCPA::arrays`.
  *
  * @code{.cpp}
  * #include "NCPA/arrays.hpp"
@@ -54,5 +53,11 @@ namespace NCPA {
          * Inherits from `std::invalid_argument`.
          */
         NCPA_DEFINE_EXCEPTION( ShapesDoNotMatch, std::invalid_argument )
+        /**
+         * @brief Exception thrown when an array attempts to absorb a range larger than its size.
+         *
+         * Inherits from `std::out_of_range`.
+         */
+        NCPA_DEFINE_EXCEPTION( ContainerTooSmall, std::out_of_range )
     }
 }  // namespace NCPA

@@ -5,6 +5,8 @@
 #include "NCPA/arrays/Odometer.hpp"
 
 #include <algorithm>
+#include <iterator>
+#include <stdexcept>
 #include <type_traits>
 #include <vector>
 
@@ -140,6 +142,37 @@ namespace NCPA {
             void iterate_into( IteratorFrom abegin, IteratorFrom aend,
                                IteratorTo bbegin ) {
                 std::copy( abegin, aend, bbegin );
+            }
+
+            template<typename Iterator, typename DestContainer>
+            void absorb_into( Iterator it1, Iterator it2,
+                              DestContainer& dest ) {
+                using cat =
+                    typename std::iterator_traits<Iterator>::iterator_category;
+                if constexpr (std::is_base_of_v<std::forward_iterator_tag,
+                                                cat>) {
+                    const auto dist = std::distance( it1, it2 );
+                    if (dist < 0) {
+                        throw std::invalid_argument(
+                            "absorb(): iterator range is reversed" );
+                    }
+                    if (static_cast<size_t>( dist ) > dest.size()) {
+                        throw ContainerTooSmall(
+                            "absorb(): input range exceeds container size" );
+                    }
+                    iterate_into( it1, it2, dest.begin() );
+                } else {
+                    auto out     = dest.begin();
+                    auto out_end = dest.end();
+                    for (; it1 != it2; ++it1, ++out) {
+                        if (out == out_end) {
+                            throw ContainerTooSmall(
+                                "absorb(): input range exceeds container "
+                                "size" );
+                        }
+                        *out = *it1;
+                    }
+                }
             }
 
             template<typename ContainerA, typename ContainerB>

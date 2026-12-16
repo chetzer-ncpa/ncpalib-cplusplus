@@ -2,7 +2,6 @@
  * @file NCPA/interpolation.hpp
  * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
  * @date December 4, 2026
- * @version 1.0.0
  * @brief Umbrella header for the NCPA interpolation module.
  *
  * Includes the complete dimension-agnostic interpolation API (`Interpolator`,

@@ -1,7 +1,8 @@
 /**
  * @file NCPA/propagation/PropagationModel.hpp
- * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
- * @date December 11, 2026
+ * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical
+ * Acoustics, the University of Mississippi
+ * @date December 15, 2026
  * @version 1.1.0
  * @brief Abstract `Configurable` and `CloneBase` root class for acoustic
  *        propagation models.
@@ -39,6 +40,7 @@
 #include "NCPA/configuration.hpp"
 #include "NCPA/propagation/declarations.hpp"
 
+#include <chrono>
 #include <cstddef>
 #include <iostream>
 #include <memory>
@@ -129,8 +131,8 @@ namespace NCPA {
                  *        `Atmosphere` (or `nullptr` if unset).
                  * @return Shared pointer to the `Atmosphere`.
                  */
-                std::shared_ptr<const NCPA::atmos::Atmosphere>
-                    atmosphere_ptr() const noexcept {
+                std::shared_ptr<const NCPA::atmos::Atmosphere> atmosphere_ptr()
+                    const noexcept {
                     return _atmosphere;
                 }
 
@@ -144,7 +146,8 @@ namespace NCPA {
                     auto result = this->config().validate();
                     if (!result) {
                         throw std::invalid_argument(
-                            "PropagationModel::setup(): invalid configuration: "
+                            "PropagationModel::setup(): invalid "
+                            "configuration: "
                             + result.summary( "; " ) );
                     }
                     _is_setup    = false;
@@ -167,7 +170,9 @@ namespace NCPA {
                         setup();
                     }
                     _has_results = false;
+                    _start_timer();
                     _run();
+                    _stop_timer();
                     _has_results = true;
                     return *this;
                 }
@@ -182,6 +187,22 @@ namespace NCPA {
                     _invalidate();
                     return *this;
                 }
+
+                /**
+                 * @brief Returns the elapsed execution time of the current or
+                 *        most recent `run()` in seconds.
+                 * @return Elapsed wall-clock time in seconds.
+                 */
+                virtual double time() {
+                    _check_timer();
+                    return _elapsed.count();
+                }
+
+                /**
+                 * @brief Reports whether the timer is running or not.
+                 * @return `true` if running, `false` otherwise.
+                 */
+                bool is_running() const noexcept { return _is_running; }
 
                 /**
                  * @brief Reports whether `setup()` has completed since the
@@ -203,8 +224,8 @@ namespace NCPA {
                  * @param os Destination output stream (defaults to
                  *        `std::cout`).
                  */
-                virtual void print_parameters(
-                    std::ostream& os = std::cout ) const {
+                virtual void print_parameters( std::ostream& os
+                                               = std::cout ) const {
                     os << "Parameters:\n";
                     for (const auto& parampair : this->config()) {
                         os << "  " << parampair.first << ": "
@@ -219,7 +240,8 @@ namespace NCPA {
                 /// @brief Subclass hook executing the propagation calculation.
                 virtual void _run() = 0;
 
-                /// @brief Optional subclass hook releasing cached state/results.
+                /// @brief Optional subclass hook releasing cached
+                /// state/results.
                 virtual void _reset() {}
 
                 /// @brief Marks cached setup and results as stale.
@@ -277,10 +299,45 @@ namespace NCPA {
                     }
                 }
 
+                /**
+                 * @brief Updates `_elapsed` with the current wall-clock
+                 *        duration if the run timer is active.
+                 */
+                void _check_timer() {
+                    if (_is_running) {
+                        // if we're still running, update the clock first
+                        _elapsed = std::chrono::high_resolution_clock::now()
+                                 - _timer;
+                    }
+                }
+
+                /**
+                 * @brief Starts the internal run timer and marks the model as
+                 *        running.
+                 */
+                void _start_timer() {
+                    _is_running = true;
+                    _timer = std::chrono::high_resolution_clock::now();
+                }
+
+                /**
+                 * @brief Stops the internal run timer and records the total
+                 *        elapsed duration.
+                 */
+                void _stop_timer() {
+                    _is_running = false;
+                    _elapsed = std::chrono::high_resolution_clock::now()
+                                 - _timer;
+                }
+
             private:
                 std::shared_ptr<const NCPA::atmos::Atmosphere> _atmosphere;
                 bool _is_setup    = false;
                 bool _has_results = false;
+                bool _is_running  = false;
+
+                std::chrono::_V2::system_clock::time_point _timer;
+                std::chrono::duration<double> _elapsed;
         };
 
     }  // namespace propagation

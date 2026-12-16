@@ -1,8 +1,7 @@
 /**
  * @file NCPA/arrays/SmartArray.hpp
  * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
- * @date December 4, 2026
- * @version 1.0.0
+ * @date December 15, 2026
  * @brief Compile-time-rank multidimensional array container (`SmartArray`) and slice view (`SmartArrayView`).
  *
  * Defines `NCPA::arrays::SmartArray<N, T>` for owning contiguous row-major
@@ -211,6 +210,25 @@ namespace NCPA {
                             "Dimensions of input vector not compatible with "
                             "SmartArray" );
                     }
+                    return *this;
+                }
+
+                /**
+                 * @brief Copies elements from the iterator range `[it1, it2)` into the start of this array in row-major order.
+                 *
+                 * If fewer than `size()` elements are provided, trailing elements in this array remain unchanged.
+                 * As with `std::copy`, `begin()` must not lie within `[it1, it2)`.
+                 *
+                 * @tparam Iterator Input or forward iterator type whose value type is assignable to `T`.
+                 * @param it1 Start of the source range.
+                 * @param it2 Past-the-end iterator of the source range.
+                 * @return Reference to `*this`.
+                 * @throws ContainerTooSmall If the source range contains more than `size()` elements.
+                 * @throws std::invalid_argument If `[it1, it2)` is a reversed random-access range.
+                 */
+                template<typename Iterator>
+                SmartArray<N, T>& absorb( Iterator it1, Iterator it2 ) {
+                    details::absorb_into( it1, it2, *this );
                     return *this;
                 }
 
@@ -874,6 +892,27 @@ namespace NCPA {
                             "Dimensions of input vector not compatible with "
                             "SmartArrayView" );
                     }
+                    return *this;
+                }
+
+                /**
+                 * @brief Copies elements from the iterator range `[it1, it2)` into the start of this view in row-major order.
+                 *
+                 * If fewer than `size()` elements are provided, trailing viewed elements remain unchanged.
+                 * As with `std::copy`, `begin()` must not lie within `[it1, it2)`.
+                 *
+                 * @tparam Iterator Input or forward iterator type whose value type is assignable to `value_type`.
+                 * @tparam U Element type parameter (enabled only when `T` is non-const).
+                 * @param it1 Start of the source range.
+                 * @param it2 Past-the-end iterator of the source range.
+                 * @return Reference to `*this`.
+                 * @throws ContainerTooSmall If the source range contains more than `size()` elements.
+                 * @throws std::invalid_argument If `[it1, it2)` is a reversed random-access range.
+                 */
+                template<typename Iterator, typename U = T,
+                         typename = std::enable_if_t<!std::is_const_v<U>>>
+                SmartArrayView<N, T>& absorb( Iterator it1, Iterator it2 ) {
+                    details::absorb_into( it1, it2, *this );
                     return *this;
                 }
 

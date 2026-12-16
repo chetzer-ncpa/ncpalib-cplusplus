@@ -2,7 +2,6 @@
  * @file NCPA/propagation/SteppingFieldPropagationModel.hpp
  * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
  * @date December 11, 2026
- * @version 1.0.0
  * @brief Abstract base class for step-based structured-grid propagation models.
  *
  * Combines `NCPA::propagation::FieldPropagationModel<DIMS, output_type>` with

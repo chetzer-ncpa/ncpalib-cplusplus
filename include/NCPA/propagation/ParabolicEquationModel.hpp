@@ -1,7 +1,7 @@
 /**
  * @file NCPA/propagation/ParabolicEquationModel.hpp
  * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
- * @date December 11, 2026
+ * @date December 15, 2026
  * @version 1.1.0
  * @brief Abstract base class for 2-D and 3-D parabolic equation (PE) acoustic
  *        propagation models.
@@ -40,6 +40,7 @@
 #include "NCPA/propagation/PropagationModel.hpp"
 #include "NCPA/propagation/SteppingFieldPropagationModel.hpp"
 #include "NCPA/propagation/SteppingModel.hpp"
+#include "NCPA/propagation/ParabolicEquationStarter.hpp"
 #include "NCPA/propagation/declarations.hpp"
 
 #include <complex>
@@ -76,6 +77,10 @@ namespace NCPA {
 
                 /// @brief Virtual destructor.
                 virtual ~ParabolicEquationModel() = default;
+
+            protected:
+                /// @brief Initial wave-field starter for the parabolic equation model.
+                ParabolicEquationStarter _starter;
         };
 
     }  // namespace propagation

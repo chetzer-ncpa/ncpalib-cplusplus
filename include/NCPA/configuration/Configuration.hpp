@@ -2,7 +2,6 @@
  * @file NCPA/configuration/Configuration.hpp
  * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
  * @date December 4, 2026
- * @version 1.0.0
  * @brief Named collection of `NCPA::config::Parameter` objects with typed
  *        access, unit conversion, merging, and aggregate validation.
  *

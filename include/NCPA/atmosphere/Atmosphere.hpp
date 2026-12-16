@@ -2,7 +2,6 @@
  * @file NCPA/atmosphere/Atmosphere.hpp
  * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
  * @date December 4, 2026
- * @version 1.0.0
  * @brief Unified, dimension-agnostic (1D, 2D, or 3D) atmospheric model.
  *
  * `NCPA::atmos::Atmosphere` models an atmosphere of arbitrary dimensionality
@@ -2103,6 +2102,24 @@ namespace NCPA {
                 }
 
                 /**
+                 * @brief Evaluates property @p key at @p args and wraps the
+                 *        result with the property's physical units.
+                 * @tparam Args Coordinate argument types forwarded to
+                 *         `eval_f()`.
+                 * @param key Property key name.
+                 * @param args Coordinates forwarded to `eval_f()`.
+                 * @return Evaluated property value paired with its units.
+                 */
+                template<typename... Args>
+                NCPA::units::WithUnits<double> get_with_units(
+                    const std::string& key, Args&&... args ) const {
+                    return NCPA::units::WithUnits<double> {
+                        eval_f( key, std::forward<Args>( args )... ),
+                        get_units( key )
+                    };
+                }
+
+                /**
                  * @brief Alias forwarding all arguments to `eval_df()`.
                  * @tparam Args Argument types forwarded to `eval_df`.
                  * @param args Property key, coordinates, and axis passed to `eval_df`.
@@ -2122,6 +2139,332 @@ namespace NCPA {
                 template<typename... Args>
                 double get_second_derivative( Args&&... args ) const {
                     return eval_ddf( std::forward<Args>( args )... );
+                }
+
+                // -------------------------------------------------------------
+                // Grid sampling helpers
+                // -------------------------------------------------------------
+                /**
+                 * @brief Samples property @p key onto the atmosphere's own
+                 *        @p N-D coordinate grid, returning a unit-tagged
+                 *        `grid_units_t<N>`.
+                 *
+                 * Here @p N is the dimensionality (`1`, `2`, or `3`) of the
+                 * atmosphere and returned `SmartArray`, not a zero-based axis
+                 * index. If @p key is stored as a `GridProperty<N>` with
+                 * identity axis mapping and axes matching the atmosphere's
+                 * axes, its underlying `grid_units_t<N>` values are returned
+                 * directly without interpolation. Otherwise, @p key is
+                 * evaluated across all grid points via `eval_f()` (handling
+                 * scalars, stratified sub-dimensional properties, piecewise
+                 * profiles, and procedural engines seamlessly).
+                 *
+                 * @tparam N Number of dimensions (`1`, `2`, or `3`).
+                 * @param key Property key name.
+                 * @return `grid_units_t<N>` containing sampled values with the
+                 *         property's physical units.
+                 * @throws std::invalid_argument If `dimensions() != N`.
+                 * @throws std::out_of_range If @p key is not found.
+                 * @throws std::logic_error If any atmosphere axis has no
+                 *         defined grid points.
+                 */
+                template<size_t N>
+                grid_units_t<N> sample( const std::string& key ) const {
+                    static_assert(
+                        N >= 1 && N <= 3,
+                        "Atmosphere::sample<N>: N must be 1, 2, or 3" );
+                    if (_axes.size() != N) {
+                        std::ostringstream oss;
+                        oss << "Atmosphere::sample<" << N << ">('" << key
+                            << "'): atmosphere is " << _axes.size() << "-D";
+                        throw std::invalid_argument( oss.str() );
+                    }
+                    std::array<axis_units_t, N> axes;
+                    for (size_t d = 0; d < N; ++d) {
+                        axes[ d ] = get_axis_vector( d );
+                        if (axes[ d ].get().empty()) {
+                            std::ostringstream oss;
+                            oss << "Atmosphere::sample<" << N << ">('" << key
+                                << "'): axis " << d << " has no grid points";
+                            throw std::logic_error( oss.str() );
+                        }
+                    }
+                    return sample<N>( key, axes );
+                }
+
+                /**
+                 * @brief Samples property @p key onto caller-supplied
+                 *        coordinate axes, returning a unit-tagged
+                 *        `grid_units_t<N>`.
+                 *
+                 * Each axis in @p axes is converted automatically to the
+                 * corresponding atmosphere axis's units if both carry units.
+                 * If @p key is backed by a `GridProperty<N>` with identity
+                 * axis mapping and axes identical to @p axes (after unit
+                 * conversion), its stored `grid_units_t<N>` values are
+                 * returned directly without re-interpolation.
+                 *
+                 * @tparam N Number of dimensions (`1`, `2`, or `3`).
+                 * @param key Property key name.
+                 * @param axes Target coordinate axes (length @p N) with
+                 *        optional units.
+                 * @return `grid_units_t<N>` containing sampled values with the
+                 *         property's physical units.
+                 * @throws std::invalid_argument If `dimensions() != N` or any
+                 *         axis in @p axes is empty.
+                 * @throws std::out_of_range If @p key is not found.
+                 */
+                template<size_t N>
+                grid_units_t<N> sample(
+                    const std::string& key,
+                    const std::array<axis_units_t, N>& axes ) const {
+                    static_assert(
+                        N >= 1 && N <= 3,
+                        "Atmosphere::sample<N>: N must be 1, 2, or 3" );
+                    if (_axes.size() != N) {
+                        std::ostringstream oss;
+                        oss << "Atmosphere::sample<" << N << ">('" << key
+                            << "'): atmosphere is " << _axes.size() << "-D";
+                        throw std::invalid_argument( oss.str() );
+                    }
+                    const auto& entry = _entry( key );
+
+                    std::array<std::vector<double>, N> coords;
+                    std::array<size_t, N> shape;
+                    for (size_t d = 0; d < N; ++d) {
+                        if (axes[ d ].get().empty()) {
+                            std::ostringstream oss;
+                            oss << "Atmosphere::sample<" << N << ">('" << key
+                                << "'): target axis " << d << " is empty";
+                            throw std::invalid_argument( oss.str() );
+                        }
+                        auto atm_u = get_axis_units( d );
+                        if (atm_u != nullptr && axes[ d ].has_units()
+                            && !atm_u->equals( axes[ d ].get_units() )) {
+                            coords[ d ] = axes[ d ].get_as( atm_u );
+                        } else {
+                            coords[ d ] = axes[ d ].get();
+                        }
+                        shape[ d ] = coords[ d ].size();
+                    }
+
+                    // Fast path: direct copy from matching GridProperty<N>
+                    const auto& map = entry.axis_map;
+                    if (entry.property.dimensions() == N && map.size() == N) {
+                        bool identity_map = true;
+                        for (size_t d = 0; d < N; ++d) {
+                            if (map[ d ] != d) {
+                                identity_map = false;
+                                break;
+                            }
+                        }
+                        if (identity_map) {
+                            const auto *gp
+                                = dynamic_cast<const GridProperty<N> *>(
+                                    entry.property.engine() );
+                            if (gp != nullptr) {
+                                bool axes_match = true;
+                                for (size_t d = 0; d < N; ++d) {
+                                    auto gp_ax = gp->axis( d );
+                                    auto atm_u = get_axis_units( d );
+                                    std::vector<double> gp_coords;
+                                    if (atm_u != nullptr && gp_ax.has_units()
+                                        && !atm_u->equals(
+                                            gp_ax.get_units() )) {
+                                        gp_coords = gp_ax.get_as( atm_u );
+                                    } else {
+                                        gp_coords = gp_ax.get();
+                                    }
+                                    if (gp_coords != coords[ d ]) {
+                                        axes_match = false;
+                                        break;
+                                    }
+                                }
+                                if (axes_match) {
+                                    return gp->values();
+                                }
+                            }
+                        }
+                    }
+
+                    // General path: evaluate property across all grid points
+                    NCPA::arrays::SmartArray<N, double> vals( shape );
+                    double local[ 3 ];
+                    if constexpr (N == 1) {
+                        for (size_t i = 0; i < shape[ 0 ]; ++i) {
+                            if (map.size() == 1) {
+                                local[ 0 ] = coords[ 0 ][ i ];
+                            }
+                            vals.at( i )
+                                = entry.property.eval_f( local, map.size() );
+                        }
+                    } else if constexpr (N == 2) {
+                        for (size_t i = 0; i < shape[ 0 ]; ++i) {
+                            for (size_t j = 0; j < shape[ 1 ]; ++j) {
+                                const double c[ 2 ]
+                                    = { coords[ 0 ][ i ], coords[ 1 ][ j ] };
+                                for (size_t k = 0; k < map.size(); ++k) {
+                                    local[ k ] = c[ map[ k ] ];
+                                }
+                                vals.at( i, j ) = entry.property.eval_f(
+                                    local, map.size() );
+                            }
+                        }
+                    } else {
+                        for (size_t i = 0; i < shape[ 0 ]; ++i) {
+                            for (size_t j = 0; j < shape[ 1 ]; ++j) {
+                                for (size_t k = 0; k < shape[ 2 ]; ++k) {
+                                    const double c[ 3 ]
+                                        = { coords[ 0 ][ i ], coords[ 1 ][ j ],
+                                            coords[ 2 ][ k ] };
+                                    for (size_t m = 0; m < map.size(); ++m) {
+                                        local[ m ] = c[ map[ m ] ];
+                                    }
+                                    vals.at( i, j, k ) = entry.property.eval_f(
+                                        local, map.size() );
+                                }
+                            }
+                        }
+                    }
+
+                    return grid_units_t<N>( std::move( vals ),
+                                            entry.property.get_units() );
+                }
+
+                /**
+                 * @brief Convenience overload sampling a property in a 1-D
+                 *        atmosphere onto @p ax0.
+                 * @param key Property key name.
+                 * @param ax0 Target coordinate axis with optional units.
+                 * @return 1-D sampled `grid_units_t<1>` with property units.
+                 */
+                grid_units_t<1> sample( const std::string& key,
+                                        const axis_units_t& ax0 ) const {
+                    return sample<1>( key, std::array<axis_units_t, 1> { ax0 } );
+                }
+
+                /**
+                 * @brief Convenience overload sampling a property in a 2-D
+                 *        atmosphere onto `(ax0, ax1)`.
+                 * @param key Property key name.
+                 * @param ax0 First target coordinate axis with optional units.
+                 * @param ax1 Second target coordinate axis with optional units.
+                 * @return 2-D sampled `grid_units_t<2>` with property units.
+                 */
+                grid_units_t<2> sample( const std::string& key,
+                                        const axis_units_t& ax0,
+                                        const axis_units_t& ax1 ) const {
+                    return sample<2>(
+                        key, std::array<axis_units_t, 2> { ax0, ax1 } );
+                }
+
+                /**
+                 * @brief Convenience overload sampling a property in a 3-D
+                 *        atmosphere onto `(ax0, ax1, ax2)`.
+                 * @param key Property key name.
+                 * @param ax0 First target coordinate axis with optional units.
+                 * @param ax1 Second target coordinate axis with optional units.
+                 * @param ax2 Third target coordinate axis with optional units.
+                 * @return 3-D sampled `grid_units_t<3>` with property units.
+                 */
+                grid_units_t<3> sample( const std::string& key,
+                                        const axis_units_t& ax0,
+                                        const axis_units_t& ax1,
+                                        const axis_units_t& ax2 ) const {
+                    return sample<3>(
+                        key, std::array<axis_units_t, 3> { ax0, ax1, ax2 } );
+                }
+
+                /**
+                 * @brief Broadcasts coordinate axis @p dim across the
+                 *        atmosphere's full @p N-D grid as a `grid_units_t<N>`.
+                 *
+                 * Here @p N is the dimensionality (`1`, `2`, or `3`) of the
+                 * atmosphere and returned `SmartArray`, while @p dim is the
+                 * zero-based index of the coordinate axis whose values are
+                 * broadcast.
+                 *
+                 * @tparam N Number of dimensions (`1`, `2`, or `3`).
+                 * @param dim Zero-based axis index (`0 <= dim < N`, defaults
+                 *        to `0`).
+                 * @return `grid_units_t<N>` populated with the coordinates of
+                 *         axis @p dim and its physical units.
+                 * @throws std::invalid_argument If `dimensions() != N`.
+                 * @throws std::out_of_range If @p dim is out of range.
+                 * @throws std::logic_error If any atmosphere axis has no
+                 *         defined grid points.
+                 */
+                template<size_t N>
+                grid_units_t<N> sample_axis( size_t dim = 0 ) const {
+                    static_assert(
+                        N >= 1 && N <= 3,
+                        "Atmosphere::sample_axis<N>: N must be 1, 2, or 3" );
+                    if (_axes.size() != N) {
+                        std::ostringstream oss;
+                        oss << "Atmosphere::sample_axis<" << N
+                            << ">: atmosphere is " << _axes.size() << "-D";
+                        throw std::invalid_argument( oss.str() );
+                    }
+                    _validate_axis( dim );
+
+                    std::array<axis_units_t, N> axes;
+                    std::array<size_t, N> shape;
+                    for (size_t d = 0; d < N; ++d) {
+                        axes[ d ] = get_axis_vector( d );
+                        if (axes[ d ].get().empty()) {
+                            std::ostringstream oss;
+                            oss << "Atmosphere::sample_axis<" << N
+                                << ">: axis " << d << " has no grid points";
+                            throw std::logic_error( oss.str() );
+                        }
+                        shape[ d ] = axes[ d ].get().size();
+                    }
+
+                    const auto& ax = axes[ dim ].get();
+                    NCPA::arrays::SmartArray<N, double> vals( shape );
+                    if constexpr (N == 1) {
+                        for (size_t i = 0; i < shape[ 0 ]; ++i) {
+                            vals.at( i ) = ax[ i ];
+                        }
+                    } else if constexpr (N == 2) {
+                        for (size_t i = 0; i < shape[ 0 ]; ++i) {
+                            for (size_t j = 0; j < shape[ 1 ]; ++j) {
+                                vals.at( i, j ) = ax[ ( dim == 0 ) ? i : j ];
+                            }
+                        }
+                    } else {
+                        for (size_t i = 0; i < shape[ 0 ]; ++i) {
+                            for (size_t j = 0; j < shape[ 1 ]; ++j) {
+                                for (size_t k = 0; k < shape[ 2 ]; ++k) {
+                                    vals.at( i, j, k )
+                                        = ax[ ( dim == 0 )
+                                                  ? i
+                                                  : ( ( dim == 1 ) ? j : k ) ];
+                                }
+                            }
+                        }
+                    }
+
+                    return grid_units_t<N>( std::move( vals ),
+                                            axes[ dim ].get_units() );
+                }
+
+                /**
+                 * @brief Broadcasts the coordinate axis named @p label across
+                 *        the atmosphere's full @p N-D grid as a
+                 *        `grid_units_t<N>`.
+                 * @tparam N Number of dimensions (`1`, `2`, or `3`).
+                 * @param label Axis label (e.g., `"Z"`, `"R"`).
+                 * @return `grid_units_t<N>` populated with the coordinates of
+                 *         axis @p label and its physical units.
+                 * @throws std::invalid_argument If `dimensions() != N`.
+                 * @throws std::out_of_range If @p label is not found.
+                 * @throws std::logic_error If any atmosphere axis has no
+                 *         defined grid points.
+                 */
+                template<size_t N>
+                grid_units_t<N> sample_axis( std::string_view label ) const {
+                    return sample_axis<N>( axis_index( label ) );
                 }
 
                 // -------------------------------------------------------------

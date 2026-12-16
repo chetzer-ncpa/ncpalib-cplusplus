@@ -2,7 +2,6 @@
  * @file NCPA/cloneable.hpp
  * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
  * @date December 4, 2026
- * @version 1.0.0
  * @brief CRTP base classes and type traits for polymorphic cloning.
  *
  * Implements a generic CRTP-based cloning framework for polymorphic class

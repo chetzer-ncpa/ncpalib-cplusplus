@@ -2,7 +2,6 @@
  * @file NCPA/atmosphere/readers/NCPAPropReader2D.hpp
  * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
  * @date December 8, 2026
- * @version 1.1.0
  * @brief `Configurable` reader for 2-D `ncpaprop` range-dependent atmosphere
  *        summary files.
  *

@@ -2,7 +2,6 @@
  * @file NCPA/linearalgebra/defines.hpp
  * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
  * @date December 4, 2026
- * @version 1.0.0
  * @brief Type-trait and template declaration helper macros for `NCPA::linear`.
  *
  * Defines convenience SFINAE and class-template declaration macros used

@@ -3,7 +3,6 @@
  * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical
  * Acoustics, the University of Mississippi
  * @date December 4, 2026
- * @version 1.0.0
  * @brief Type-erased configuration parameter with optional units, enum
  *        mapping, string parsing, and attached validations.
  *

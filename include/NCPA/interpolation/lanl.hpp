@@ -2,7 +2,6 @@
  * @file NCPA/interpolation/lanl.hpp
  * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
  * @date December 4, 2026
- * @version 1.0.0
  * @brief Umbrella header for the LANL InfraGA interpolation backend.
  *
  * Includes forward declarations, common lookup/matrix utilities, and 1-D,

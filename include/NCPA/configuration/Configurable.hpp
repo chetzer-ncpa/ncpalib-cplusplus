@@ -2,7 +2,6 @@
  * @file NCPA/configuration/Configurable.hpp
  * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
  * @date December 4, 2026
- * @version 1.0.0
  * @brief CRTP mix-in giving user classes a fluent `Configuration`, validation
  *        reporting, help-text formatting, and `ArgumentSet` generation.
  *

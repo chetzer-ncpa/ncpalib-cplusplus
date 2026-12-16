@@ -2,7 +2,6 @@
  * @file NCPA/linearalgebra/BlockMatrixPolynomial.hpp
  * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
  * @date December 4, 2026
- * @version 1.0.0
  * @brief Lazy cache of `BlockMatrix` powers and block-matrix polynomial evaluation.
  *
  * Provides `NCPA::linear::BlockMatrixPolynomial<T>`, a container derived from

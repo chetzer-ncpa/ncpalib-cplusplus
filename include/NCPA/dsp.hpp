@@ -1,12 +1,14 @@
 /**
  * @file NCPA/dsp.hpp
- * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
- * @date December 4, 2026
+ * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical
+ * Acoustics, the University of Mississippi
+ * @date December 15, 2026
  * @version 1.0.0
- * @brief Digital signal processing utilities including FFT wrappers and window functions.
+ * @brief Digital signal processing utilities including FFT wrappers and window
+ * functions.
  *
- * Provides a backend-agnostic Fast Fourier Transform (FFT) interface supporting
- * PocketFFT and FFTW3 backends through @ref NCPA::dsp::FFT and
+ * Provides a backend-agnostic Fast Fourier Transform (FFT) interface
+ * supporting PocketFFT and FFTW3 backends through @ref NCPA::dsp::FFT and
  * @ref NCPA::dsp::FFTFactory, along with cosine-sum taper window classes
  * (@ref NCPA::dsp::CosineWindow, @ref NCPA::dsp::HannWindow, and
  * @ref NCPA::dsp::HammingWindow).
@@ -28,17 +30,13 @@
  */
 #pragma once
 
-#if __has_include( "fftw3.h" )
-#  ifndef NCPA_HAVE_FFTW3
-#    define NCPA_HAVE_FFTW3
-#  endif
+#include "NCPA/extern.hpp"
+
+#if NCPA_ENABLE_FFTW3
 #  include "fftw3.h"
 #endif
 
-#if __has_include( "pocketfft_hdronly.h" )
-#  ifndef NCPA_HAVE_POCKETFFT
-#    define NCPA_HAVE_POCKETFFT
-#  endif
+#if NCPA_ENABLE_POCKETFFT
 #  include "pocketfft_hdronly.h"
 #endif
 
@@ -56,7 +54,8 @@
 namespace NCPA {
     /**
      * @namespace NCPA::dsp
-     * @brief Digital signal processing utilities including FFT interfaces and window functions.
+     * @brief Digital signal processing utilities including FFT interfaces and
+     * window functions.
      */
     namespace dsp {
 
@@ -82,6 +81,17 @@ namespace NCPA {
             FFTW3,     ///< FFTW3 backend.
             POCKETFFT  ///< PocketFFT header-only backend.
         };
+
+/**
+ * @def NCPA_DEFAULT_FFT_T
+ * @brief Default @ref NCPA::dsp::fft_t backend selected at compile time
+ *        (`FFTW3` when enabled, otherwise `POCKETFFT`).
+ */
+#if NCPA_ENABLE_FFTW3
+#  define NCPA_DEFAULT_FFT_T NCPA::dsp::fft_t::FFTW3
+#else
+#  define NCPA_DEFAULT_FFT_T NCPA::dsp::fft_t::POCKETFFT
+#endif
 
         /**
          * @brief Scaling to apply to transform output.
@@ -177,7 +187,7 @@ namespace NCPA {
                  * @param other The FFT instance to copy from.
                  * @return Reference to this FFT object.
                  */
-                FFT& operator=( const FFT& other )     = default;
+                FFT& operator=( const FFT& other ) = default;
 
                 /**
                  * @brief Move assignment operator.
@@ -202,7 +212,8 @@ namespace NCPA {
                 }
 
                 /**
-                 * @brief Sets the internal stored input vector from complex data.
+                 * @brief Sets the internal stored input vector from complex
+                 * data.
                  * @param in The complex vector to copy and store.
                  * @return Reference to this FFT object.
                  */
@@ -282,6 +293,7 @@ namespace NCPA {
                  * @param scaling Scaling to apply to the transform.
                  * @return The complex transform.
                  */
+                [[nodiscard]]
                 virtual std::vector<std::complex<double>> compute(
                     fft_sign_t sign,
                     fft_scaling_t scaling = fft_scaling_t::NONE ) {
@@ -303,6 +315,7 @@ namespace NCPA {
                  * @param scaling Scaling to apply to the transform.
                  * @return The complex transform.
                  */
+                [[nodiscard]]
                 virtual std::vector<std::complex<double>> compute(
                     std::vector<std::complex<double>>& in, fft_sign_t sign,
                     fft_scaling_t scaling = fft_scaling_t::NONE ) {
@@ -324,6 +337,7 @@ namespace NCPA {
                  * @param scaling Scaling to apply to the transform.
                  * @return The complex transform.
                  */
+                [[nodiscard]]
                 virtual std::vector<std::complex<double>> compute(
                     std::vector<double>& in, fft_sign_t sign,
                     fft_scaling_t scaling = fft_scaling_t::NONE ) {
@@ -407,7 +421,7 @@ namespace NCPA {
          */
         using fft_ptr_t = std::unique_ptr<FFT>;
 
-#ifdef NCPA_HAVE_POCKETFFT
+#if NCPA_ENABLE_POCKETFFT
         /**
          * @class PocketFFT
          * @brief Implementation of FFT interface for PocketFFT backend.
@@ -454,7 +468,7 @@ namespace NCPA {
                  * @param other The PocketFFT instance to copy from.
                  * @return Reference to this PocketFFT object.
                  */
-                PocketFFT& operator=( const PocketFFT& other )     = default;
+                PocketFFT& operator=( const PocketFFT& other ) = default;
 
                 /**
                  * @brief Move assignment operator.
@@ -535,11 +549,11 @@ namespace NCPA {
         };
 #endif
 
-#ifdef NCPA_HAVE_FFTW3
-
+#if NCPA_ENABLE_FFTW3
         /**
          * @class FFTW
-         * @brief Implementation of the @ref FFT interface using the FFTW3 backend.
+         * @brief Implementation of the @ref FFT interface using the FFTW3
+         * backend.
          */
         class FFTW : public Cloneable<FFTW, FFT> {
             public:
@@ -583,7 +597,7 @@ namespace NCPA {
                  * @param other The FFTW instance to copy from.
                  * @return Reference to this FFTW object.
                  */
-                FFTW& operator=( const FFTW& other )     = default;
+                FFTW& operator=( const FFTW& other ) = default;
 
                 /**
                  * @brief Move assignment operator.
@@ -686,7 +700,8 @@ namespace NCPA {
 
         /**
          * @class FFTFactory
-         * @brief Factory class for constructing backend-specific @ref FFT calculators.
+         * @brief Factory class for constructing backend-specific @ref FFT
+         * calculators.
          */
         class FFTFactory {
             public:
@@ -702,12 +717,12 @@ namespace NCPA {
                  */
                 static fft_ptr_t build( fft_t fft_type ) {
                     switch (fft_type) {
-#ifdef NCPA_HAVE_FFTW3
+#if NCPA_ENABLE_FFTW3
                         case fft_t::FFTW:
                         case fft_t::FFTW3:
                             return std::make_unique<FFTW>();
 #endif
-#ifdef NCPA_HAVE_POCKETFFT
+#if NCPA_ENABLE_POCKETFFT
                         case fft_t::POCKETFFT:
                             return std::make_unique<PocketFFT>();
 #endif
@@ -780,7 +795,8 @@ namespace NCPA {
                 _window() : _window( 0 ) {}
 
                 /**
-                 * @brief Constructs a window of @p n points initialized to @p val.
+                 * @brief Constructs a window of @p n points initialized to @p
+                 * val.
                  * @param n Number of points in the window.
                  * @param val Initial weight value for every point.
                  */
@@ -803,7 +819,7 @@ namespace NCPA {
                  * @param other The window to copy from.
                  * @return Reference to this window.
                  */
-                _window<T>& operator=( const _window<T>& other )     = default;
+                _window<T>& operator=( const _window<T>& other ) = default;
 
                 /**
                  * @brief Move assignment operator.
@@ -832,7 +848,8 @@ namespace NCPA {
                  * @param v Input signal vector.
                  * @param w Window to apply.
                  * @return A new vector containing the windowed signal.
-                 * @throws std::range_error if @p v and @p w have different sizes.
+                 * @throws std::range_error if @p v and @p w have different
+                 * sizes.
                  */
                 friend std::vector<T> operator*( const std::vector<T>& v,
                                                  const _window<T>& w ) {
@@ -850,7 +867,8 @@ namespace NCPA {
                  * @param w Window to apply.
                  * @param v Input signal vector.
                  * @return A new vector containing the windowed signal.
-                 * @throws std::range_error if @p w and @p v have different sizes.
+                 * @throws std::range_error if @p w and @p v have different
+                 * sizes.
                  */
                 friend std::vector<T> operator*( const _window<T>& w,
                                                  const std::vector<T>& v ) {
@@ -861,12 +879,14 @@ namespace NCPA {
                  * @brief Computes the window value at a given sample index.
                  * @param winsize Total number of samples in the window.
                  * @param n Zero-based sample index.
-                 * @return Window weight at index @p n for a window of length @p winsize.
+                 * @return Window weight at index @p n for a window of length
+                 * @p winsize.
                  */
                 virtual T value( size_t winsize, size_t n ) const = 0;
 
                 /**
-                 * @brief Applies the window weight for a specified window length to a single sample in place.
+                 * @brief Applies the window weight for a specified window
+                 * length to a single sample in place.
                  * @param winsize Total number of samples in the window.
                  * @param n Zero-based sample index.
                  * @param point Sample value to scale in place.
@@ -879,11 +899,13 @@ namespace NCPA {
                 }
 
                 /**
-                 * @brief Applies the precomputed window weight at index @p n to a single sample in place.
+                 * @brief Applies the precomputed window weight at index @p n
+                 * to a single sample in place.
                  * @param n Zero-based sample index.
                  * @param point Sample value to scale in place.
                  * @return Const reference to this window.
-                 * @throws std::out_of_range if the window is empty or @p n is out of bounds.
+                 * @throws std::out_of_range if the window is empty or @p n is
+                 * out of bounds.
                  */
                 virtual const _window& apply( size_t n, T& point ) const {
                     if (this->empty()) {
@@ -901,7 +923,8 @@ namespace NCPA {
                 }
 
                 /**
-                 * @brief Applies the window to an entire signal vector in place.
+                 * @brief Applies the window to an entire signal vector in
+                 * place.
                  *
                  * Uses cached window weights if @p signal matches the window's
                  * precomputed size; otherwise evaluates @ref value on the fly
@@ -923,7 +946,8 @@ namespace NCPA {
                 }
 
                 /**
-                 * @brief Precomputes and stores window weights for a given length.
+                 * @brief Precomputes and stores window weights for a given
+                 * length.
                  * @param npts Number of samples in the window.
                  * @return Reference to this window.
                  */
@@ -937,12 +961,14 @@ namespace NCPA {
 
                 /**
                  * @brief Checks whether the window has no precomputed weights.
-                 * @return @c true if the window size is zero, @c false otherwise.
+                 * @return @c true if the window size is zero, @c false
+                 * otherwise.
                  */
                 virtual bool empty() const { return _vals.empty(); }
 
                 /**
-                 * @brief Returns the number of precomputed weights in the window.
+                 * @brief Returns the number of precomputed weights in the
+                 * window.
                  * @return Number of points in the window.
                  */
                 virtual size_t size() const { return _vals.size(); }
@@ -995,21 +1021,24 @@ namespace NCPA {
          * @brief General cosine-sum taper window.
          *
          * Computes weights of the form
-         * \f$w[n] = \sum_{k=0}^{K-1} (-1)^k a_k \cos\left(\frac{2 \pi k n}{N - 1}\right)\f$
-         * for coefficients \f$a_k\f$.
+         * \f$w[n] = \sum_{k=0}^{K-1} (-1)^k a_k \cos\left(\frac{2 \pi k n}{N -
+         * 1}\right)\f$ for coefficients \f$a_k\f$.
          *
-         * @tparam T Floating-point element type of the window weights and coefficients.
+         * @tparam T Floating-point element type of the window weights and
+         * coefficients.
          */
         template<typename T>
         class CosineWindow : public _window<T> {
             public:
                 /**
-                 * @brief Default constructor creating an empty cosine window with no coefficients.
+                 * @brief Default constructor creating an empty cosine window
+                 * with no coefficients.
                  */
                 CosineWindow() : _window<T>(), _a {} {}
 
                 /**
-                 * @brief Constructs and builds a cosine-sum window from a vector of coefficients.
+                 * @brief Constructs and builds a cosine-sum window from a
+                 * vector of coefficients.
                  * @param N Number of samples in the window.
                  * @param a Vector of cosine-sum coefficients \f$a_k\f$.
                  */
@@ -1019,9 +1048,11 @@ namespace NCPA {
                 }
 
                 /**
-                 * @brief Constructs and builds a cosine-sum window from an initializer list of coefficients.
+                 * @brief Constructs and builds a cosine-sum window from an
+                 * initializer list of coefficients.
                  * @param N Number of samples in the window.
-                 * @param a Initializer list of cosine-sum coefficients \f$a_k\f$.
+                 * @param a Initializer list of cosine-sum coefficients
+                 * \f$a_k\f$.
                  */
                 CosineWindow( size_t N, std::initializer_list<T> a ) :
                     CosineWindow<T>( N, std::vector<T> { a } ) {}
@@ -1030,7 +1061,7 @@ namespace NCPA {
                  * @brief Copy constructor.
                  * @param other The CosineWindow to copy from.
                  */
-                CosineWindow( const CosineWindow<T>& other )     = default;
+                CosineWindow( const CosineWindow<T>& other ) = default;
 
                 /**
                  * @brief Move constructor.
@@ -1074,7 +1105,8 @@ namespace NCPA {
 
                 /**
                  * @brief Evaluates the cosine-sum window at sample index @p n.
-                 * @param winsize Total number of samples in the window. Returns 1 if @p winsize <= 1.
+                 * @param winsize Total number of samples in the window.
+                 * Returns 1 if @p winsize <= 1.
                  * @param n Zero-based sample index.
                  * @return Window weight at index @p n.
                  */
@@ -1090,8 +1122,8 @@ namespace NCPA {
                         / static_cast<double>( winsize - 1 );
                     for (size_t k = 0; k < _a.size(); ++k) {
                         w += kfactor * _a[ k ]
-                           * static_cast<T>( std::cos(
-                               static_cast<double>( k ) * base_angle ) );
+                           * static_cast<T>( std::cos( static_cast<double>( k )
+                                                       * base_angle ) );
                         kfactor = -kfactor;
                     }
                     return w;
@@ -1124,7 +1156,7 @@ namespace NCPA {
                  * @brief Copy constructor.
                  * @param other The HannWindow to copy from.
                  */
-                HannWindow( const HannWindow<T>& other )     = default;
+                HannWindow( const HannWindow<T>& other ) = default;
 
                 /**
                  * @brief Move constructor.
@@ -1186,7 +1218,8 @@ namespace NCPA {
                 HammingWindow() : CosineWindow<T>( 0, { 0.54, 0.46 } ) {}
 
                 /**
-                 * @brief Constructs and builds a Hamming window of length @p n.
+                 * @brief Constructs and builds a Hamming window of length @p
+                 * n.
                  * @param n Number of samples in the window.
                  */
                 HammingWindow( size_t n ) :
@@ -1196,7 +1229,7 @@ namespace NCPA {
                  * @brief Copy constructor.
                  * @param other The HammingWindow to copy from.
                  */
-                HammingWindow( const HammingWindow<T>& other )     = default;
+                HammingWindow( const HammingWindow<T>& other ) = default;
 
                 /**
                  * @brief Move constructor.
@@ -1217,8 +1250,8 @@ namespace NCPA {
                  * @param other The HammingWindow to move from.
                  * @return Reference to this HammingWindow.
                  */
-                HammingWindow<T>& operator=( HammingWindow<T>&& other ) noexcept
-                    = default;
+                HammingWindow<T>& operator=(
+                    HammingWindow<T>&& other ) noexcept = default;
 
                 /**
                  * @brief Virtual destructor.

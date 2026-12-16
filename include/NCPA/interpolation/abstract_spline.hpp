@@ -2,7 +2,6 @@
  * @file NCPA/interpolation/abstract_spline.hpp
  * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
  * @date December 4, 2026
- * @version 1.0.0
  * @brief Dimension-agnostic spline engine interface (`abstract_spline`) and
  *        fixed-dimension storage base (`spline_nd<N, FloatType>`).
  *

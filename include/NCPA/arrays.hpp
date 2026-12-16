@@ -2,7 +2,6 @@
  * @file NCPA/arrays.hpp
  * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
  * @date December 4, 2026
- * @version 1.0.0
  * @brief Umbrella header for the NCPA multidimensional array, view, and vector utility module.
  *
  * Includes fixed-rank (`SmartArray`, `SmartArrayView`) and dynamic-rank

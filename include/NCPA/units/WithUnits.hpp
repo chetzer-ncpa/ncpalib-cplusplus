@@ -2,7 +2,6 @@
  * @file NCPA/units/WithUnits.hpp
  * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
  * @date December 4, 2026
- * @version 1.0.0
  * @brief Generic wrapper associating physical units with scalar or iterable container values.
  *
  * Defines the `NCPA::units::WithUnits` template class, unit-aware arithmetic

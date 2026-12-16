@@ -59,6 +59,8 @@ namespace {
                 return true;
             }
 
+            size_t step_count() const override { return _next_range_idx; }
+
             size_t setup_count    = 0;
             size_t steps_executed = 0;
 
@@ -116,6 +118,8 @@ namespace {
                 }
                 return true;
             }
+
+            size_t step_count() const override { return _next_x; }
 
         protected:
             void _setup() override {
@@ -189,6 +193,8 @@ namespace {
                 }
                 return true;
             }
+
+            size_t step_count() const override { return _ray_x.size(); }
 
             const std::vector<double>& ray_x() const {
                 this->_require_results();

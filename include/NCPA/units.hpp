@@ -2,7 +2,6 @@
  * @file NCPA/units.hpp
  * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
  * @date December 8, 2026
- * @version 2.0.0
  * @brief Umbrella header for the NCPA physical units and dimensional conversion module.
  *
  * Includes unit definitions, conversion registries, exception types, type traits,

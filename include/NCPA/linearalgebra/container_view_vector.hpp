@@ -2,7 +2,6 @@
  * @file NCPA/linearalgebra/container_view_vector.hpp
  * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
  * @date December 11, 2026
- * @version 1.0.1
  * @brief Non-copying `abstract_vector` adapter operating directly on an
  *        underlying iterable container or view (e.g. `SmartArrayView<1, T>`).
  *

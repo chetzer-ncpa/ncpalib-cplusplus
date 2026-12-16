@@ -2,7 +2,6 @@
  * @file NCPA/atmosphere/PiecewiseStratifiedProperty.hpp
  * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
  * @date December 8, 2026
- * @version 1.1.0
  * @brief 2-D piecewise-stratified atmospheric property (stepped along axis 0,
  *        continuously interpolated 1-D profiles along axis 1).
  *

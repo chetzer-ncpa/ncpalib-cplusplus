@@ -2,7 +2,6 @@
  * @file NCPA/math.hpp
  * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
  * @date December 4, 2026
- * @version 1.0.0
  * @brief General-purpose mathematical utilities, grid/search helpers, and complex polynomial root finding.
  *
  * Provides numeric comparison helpers (@ref NCPA::math::equals, @ref NCPA::math::within),

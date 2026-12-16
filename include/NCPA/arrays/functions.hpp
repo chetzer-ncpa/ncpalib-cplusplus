@@ -2,7 +2,6 @@
  * @file NCPA/arrays/functions.hpp
  * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
  * @date December 4, 2026
- * @version 1.0.0
  * @brief Utility functions for raw C-style arrays and STL iterable containers.
  *
  * Provides dynamic 1-D/2-D/3-D raw array allocation and deallocation, circular

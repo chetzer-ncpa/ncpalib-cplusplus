@@ -2,7 +2,6 @@
  * @file NCPA/linearalgebra/abstract_vector.hpp
  * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
  * @date December 4, 2026
- * @version 1.0.0
  * @brief Polymorphic abstract base class for `NCPA::linear` vector storage backends.
  *
  * Defines `NCPA::linear::abstract_vector`, the virtual interface implemented by

@@ -43,7 +43,6 @@ claus@olemiss.edu
  * @file NCPA/interpolation/lanl/HybridSpline3D.hpp
  * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
  * @date December 4, 2026
- * @version 1.0.0
  * @brief 3-D hybrid bicubic/natural-cubic spline engine implementing
  *        `spline3d<FloatType>` (LANL InfraGA algorithm).
  *

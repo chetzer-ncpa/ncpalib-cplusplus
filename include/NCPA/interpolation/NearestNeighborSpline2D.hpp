@@ -2,7 +2,6 @@
  * @file NCPA/interpolation/NearestNeighborSpline2D.hpp
  * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
  * @date December 4, 2026
- * @version 1.0.0
  * @brief 2-D nearest-neighbor interpolator implementing `spline2d<FloatType>`.
  *
  * Evaluates `f(x, y)` at the nearest rectilinear grid node `(x_i, y_j)` and

@@ -2,7 +2,6 @@
  * @file NCPA/linearalgebra/BlockMatrix.hpp
  * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
  * @date December 8, 2026
- * @version 1.1.0
  * @brief Value-semantics block-matrix wrapper deriving from `Matrix<ELEMENTTYPE>`.
  *
  * Because `BlockMatrix<ELEMENTTYPE>` inherits from `Matrix<ELEMENTTYPE>` and

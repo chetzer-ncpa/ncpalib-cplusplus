@@ -801,3 +801,170 @@ TEST_F( _TEST_TITLE_, AtmosphericPropertiesUseCloneableFramework ) {
     EXPECT_EQ( pw_def->dimensions(), 2u );
     EXPECT_THROW( { (void)pw_def->size( 0 ); }, std::logic_error );
 }
+
+TEST_F( _TEST_TITLE_, AtmosphereSampleHelpersWork ) {
+    using namespace NCPA::atmos;
+
+    // 1-D atmosphere: fast-path sampling, pd2c -> add_property, scalar & custom axis
+    Atmosphere atm1d( std::vector<std::string> { "z" } );
+    axis_units_t z( { 0.0, 1.0, 2.0 }, "km" );
+    axis_units_t p( { 101325.0, 89875.0, 79495.0 }, "Pa" );
+    axis_units_t rho( { 1.225, 1.1117, 1.0065 }, "kg/m3" );
+    atm1d.set_axis( "z", z );
+    atm1d.add_property( "P", p );
+    atm1d.add_property( "RHO", rho );
+    atm1d.add_property( "Z0", 120.0, "m" );
+
+    auto p_samp   = atm1d.sample<1>( "P" );
+    auto rho_samp = atm1d.sample<1>( "RHO" );
+    ASSERT_EQ( p_samp.get().shape(), ( std::array<size_t, 1> { 3 } ) );
+    EXPECT_TRUE( p_samp.get_units()->equals( NCPA::units::PASCALS ) );
+    EXPECT_DOUBLE_EQ( p_samp.get().at( 0 ), 101325.0 );
+    EXPECT_DOUBLE_EQ( p_samp.get().at( 2 ), 79495.0 );
+
+    atm1d.add_property(
+        "C0", pd2c( atm1d.sample<1>( "P" ), atm1d.sample<1>( "RHO" ) ) );
+    EXPECT_TRUE( atm1d.contains_key( "C0" ) );
+    EXPECT_NEAR( atm1d.eval_f( "C0", 0.0 ),
+                 std::sqrt( constants::GAMMA() * 101325.0 / 1.225 ), 1e-6 );
+
+    auto z0_samp = atm1d.sample<1>( "Z0" );
+    ASSERT_EQ( z0_samp.get().shape(), ( std::array<size_t, 1> { 3 } ) );
+    EXPECT_TRUE( z0_samp.get_units()->equals( NCPA::units::METERS ) );
+    EXPECT_DOUBLE_EQ( z0_samp.get().at( 1 ), 120.0 );
+
+    axis_units_t z_m( { 0.0, 500.0, 1500.0, 2000.0 }, "m" );
+    auto p_custom = atm1d.sample( "P", z_m );
+    ASSERT_EQ( p_custom.get().shape(), ( std::array<size_t, 1> { 4 } ) );
+    EXPECT_NEAR( p_custom.get().at( 0 ), 101325.0, 1e-6 );
+    EXPECT_NEAR( p_custom.get().at( 1 ), atm1d.eval_f( "P", 0.5 ), 1e-9 );
+    EXPECT_NEAR( p_custom.get().at( 2 ), atm1d.eval_f( "P", 1.5 ), 1e-9 );
+    EXPECT_NEAR( p_custom.get().at( 3 ), 79495.0, 1e-6 );
+
+    Atmosphere atm2d( std::vector<std::string> { "r", "z" } );
+    axis_units_t r( { 0.0, 50.0 }, "km" );
+    atm2d.set_axis( "r", r ).set_axis( "z", z );
+    atm2d.add_property( "P", AtmosphericProperty( z, p ), { "z" } );
+    NCPA::arrays::SmartArray<2, double> t2d_arr(
+        std::array<size_t, 2> { 2, 3 } );
+    t2d_arr.at( 0, 0 ) = 288.0;
+    t2d_arr.at( 0, 1 ) = 281.5;
+    t2d_arr.at( 0, 2 ) = 275.0;
+    t2d_arr.at( 1, 0 ) = 290.0;
+    t2d_arr.at( 1, 1 ) = 283.5;
+    t2d_arr.at( 1, 2 ) = 277.0;
+    atm2d.add_property( "T", grid_units_t<2>( t2d_arr, "K" ) );
+
+    auto p2d = atm2d.sample<2>( "P" );
+    ASSERT_EQ( p2d.get().shape(), ( std::array<size_t, 2> { 2, 3 } ) );
+    EXPECT_DOUBLE_EQ( p2d.get().at( 0, 1 ), 89875.0 );
+    EXPECT_DOUBLE_EQ( p2d.get().at( 1, 1 ), 89875.0 );
+
+    auto t2d = atm2d.sample<2>( "T" );
+    ASSERT_EQ( t2d.get().shape(), ( std::array<size_t, 2> { 2, 3 } ) );
+    EXPECT_DOUBLE_EQ( t2d.get().at( 1, 2 ), 277.0 );
+
+    axis_units_t r_sub( { 25000.0 }, "m" );
+    auto t2d_custom = atm2d.sample( "T", r_sub, z_m );
+    ASSERT_EQ( t2d_custom.get().shape(), ( std::array<size_t, 2> { 1, 4 } ) );
+    EXPECT_NEAR( t2d_custom.get().at( 0, 0 ), atm2d.eval_f( "T", 25.0, 0.0 ),
+                 1e-9 );
+
+    Atmosphere atm3d( std::vector<std::string> { "x", "y", "z" } );
+    axis_units_t x( { 0.0, 10.0 }, "km" );
+    axis_units_t y( { 0.0, 20.0 }, "km" );
+    atm3d.set_axis( "x", x ).set_axis( "y", y ).set_axis( "z", z );
+    atm3d.add_property( "P", AtmosphericProperty( z, p ), { "z" } );
+    auto p3d = atm3d.sample<3>( "P" );
+    ASSERT_EQ( p3d.get().shape(), ( std::array<size_t, 3> { 2, 2, 3 } ) );
+    EXPECT_DOUBLE_EQ( p3d.get().at( 1, 1, 2 ), 79495.0 );
+
+    EXPECT_THROW( (void)atm1d.sample<2>( "P" ), std::invalid_argument );
+    EXPECT_THROW( (void)atm1d.sample<1>( "NO_SUCH_KEY" ), std::out_of_range );
+    EXPECT_THROW( (void)atm1d.sample( "P", axis_units_t( {}, "km" ) ),
+                  std::invalid_argument );
+
+    Atmosphere atm_empty( std::vector<std::string> { "z" } );
+    atm_empty.add_property( "Z0", 10.0, "m" );
+    EXPECT_THROW( (void)atm_empty.sample<1>( "Z0" ), std::logic_error );
+}
+
+TEST_F( _TEST_TITLE_, AtmosphereSampleAxisHelpersWork ) {
+    using namespace NCPA::atmos;
+
+    Atmosphere atm1d( std::vector<std::string> { "Z" } );
+    axis_units_t z( { 0.0, 5.0, 10.0 }, "km" );
+    axis_units_t t( { 288.15, 255.65, 223.25 }, "K" );
+    axis_units_t p( { 101325.0, 54020.0, 26500.0 }, "Pa" );
+    axis_units_t rho( { 1.225, 0.7364, 0.4135 }, "kg/m3" );
+    atm1d.set_axis( "Z", z );
+    atm1d.add_property( "T", t );
+    atm1d.add_property( "P", p );
+    atm1d.add_property( "RHO", rho );
+
+    auto z1_def = atm1d.sample_axis<1>();
+    auto z1_idx = atm1d.sample_axis<1>( 0 );
+    auto z1_lbl = atm1d.sample_axis<1>( "Z" );
+    ASSERT_EQ( z1_def.get().shape(), ( std::array<size_t, 1> { 3 } ) );
+    EXPECT_TRUE( z1_lbl.get_units()->equals( NCPA::units::KILOMETERS ) );
+    EXPECT_DOUBLE_EQ( z1_idx.get().at( 1 ), 5.0 );
+    EXPECT_DOUBLE_EQ( z1_lbl.get().at( 2 ), 10.0 );
+
+    atm1d.add_property(
+        "ALPHA",
+        attenuation_sutherland_bass( atm1d.sample_axis<1>( "Z" ),
+                                     atm1d.sample<1>( "T" ),
+                                     atm1d.sample<1>( "P" ),
+                                     atm1d.sample<1>( "RHO" ), 1.0 ) );
+    EXPECT_TRUE( atm1d.contains_key( "ALPHA" ) );
+    auto alpha_ref = attenuation_sutherland_bass(
+        NCPA::units::WithUnits<double>( 10.0, "km" ),
+        NCPA::units::WithUnits<double>( 223.25, "K" ),
+        NCPA::units::WithUnits<double>( 26500.0, "Pa" ),
+        NCPA::units::WithUnits<double>( 0.4135, "kg/m3" ), 1.0 );
+    EXPECT_NEAR( atm1d.eval_f( "ALPHA", 10.0 ), alpha_ref.get(), 1e-12 );
+
+    Atmosphere atm2d( std::vector<std::string> { "R", "Z" } );
+    axis_units_t r( { 0.0, 50.0 }, "km" );
+    atm2d.set_axis( "R", r ).set_axis( "Z", z );
+    atm2d.add_property( "T", AtmosphericProperty( z, t ), { "Z" } );
+    atm2d.add_property( "P", AtmosphericProperty( z, p ), { "Z" } );
+    atm2d.add_property( "RHO", AtmosphericProperty( z, rho ), { "Z" } );
+
+    auto r2 = atm2d.sample_axis<2>( "R" );
+    auto z2 = atm2d.sample_axis<2>( "Z" );
+    ASSERT_EQ( r2.get().shape(), ( std::array<size_t, 2> { 2, 3 } ) );
+    ASSERT_EQ( z2.get().shape(), ( std::array<size_t, 2> { 2, 3 } ) );
+    EXPECT_DOUBLE_EQ( r2.get().at( 0, 2 ), 0.0 );
+    EXPECT_DOUBLE_EQ( r2.get().at( 1, 0 ), 50.0 );
+    EXPECT_DOUBLE_EQ( z2.get().at( 0, 2 ), 10.0 );
+    EXPECT_DOUBLE_EQ( z2.get().at( 1, 1 ), 5.0 );
+
+    atm2d.add_property(
+        "ALPHA",
+        attenuation_sutherland_bass( atm2d.sample_axis<2>( "Z" ),
+                                     atm2d.sample<2>( "T" ),
+                                     atm2d.sample<2>( "P" ),
+                                     atm2d.sample<2>( "RHO" ), 1.0 ) );
+    EXPECT_NEAR( atm2d.eval_f( "ALPHA", 50.0, 10.0 ), alpha_ref.get(), 1e-12 );
+
+    Atmosphere atm3d( std::vector<std::string> { "X", "Y", "Z" } );
+    axis_units_t x( { 0.0, 10.0 }, "km" );
+    axis_units_t y( { 0.0, 20.0 }, "km" );
+    atm3d.set_axis( "X", x ).set_axis( "Y", y ).set_axis( "Z", z );
+    auto x3 = atm3d.sample_axis<3>( 0 );
+    auto y3 = atm3d.sample_axis<3>( "Y" );
+    auto z3 = atm3d.sample_axis<3>( "Z" );
+    ASSERT_EQ( z3.get().shape(), ( std::array<size_t, 3> { 2, 2, 3 } ) );
+    EXPECT_DOUBLE_EQ( x3.get().at( 1, 0, 2 ), 10.0 );
+    EXPECT_DOUBLE_EQ( y3.get().at( 0, 1, 0 ), 20.0 );
+    EXPECT_DOUBLE_EQ( z3.get().at( 1, 1, 2 ), 10.0 );
+
+    EXPECT_THROW( (void)atm1d.sample_axis<2>( 0 ), std::invalid_argument );
+    EXPECT_THROW( (void)atm1d.sample_axis<1>( 1 ), std::out_of_range );
+    EXPECT_THROW( (void)atm1d.sample_axis<1>( "NO_SUCH_AXIS" ),
+                  std::out_of_range );
+
+    Atmosphere atm_empty( std::vector<std::string> { "Z" } );
+    EXPECT_THROW( (void)atm_empty.sample_axis<1>( "Z" ), std::logic_error );
+}

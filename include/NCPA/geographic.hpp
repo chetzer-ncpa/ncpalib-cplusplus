@@ -2,7 +2,6 @@
  * @file NCPA/geographic.hpp
  * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
  * @date December 4, 2026
- * @version 1.0.0
  * @brief Geographic coordinate representation and spherical/geodetic calculation utilities.
  *
  * Provides the @ref NCPA::geographic::Location class template and free functions

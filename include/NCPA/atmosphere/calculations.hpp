@@ -1,7 +1,8 @@
 /**
  * @file NCPA/atmosphere/calculations.hpp
- * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
- * @date December 4, 2026
+ * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical
+ * Acoustics, the University of Mississippi
+ * @date December 15, 2026
  * @version 1.0.0
  * @brief Acoustic and thermodynamic atmospheric property calculations.
  *
@@ -120,17 +121,19 @@ namespace NCPA {
                                                      double P_Pa,
                                                      double D_kgm3,
                                                      double freq_Hz ) {
-                constexpr double mu_o = 18.192e-6;  // Reference viscosity [kg/(m*s)]
-                constexpr double T_o  = 293.15;     // Reference temperature [K]
-                constexpr double P_o  = 101325.0;   // Reference pressure [Pa]
-                constexpr double S    = 117.0;      // Sutherland constant [K]
-                constexpr double pi   = NCPA::constants::pi_v<double>;
+                constexpr double mu_o
+                    = 18.192e-6;  // Reference viscosity [kg/(m*s)]
+                constexpr double T_o = 293.15;    // Reference temperature [K]
+                constexpr double P_o = 101325.0;  // Reference pressure [Pa]
+                constexpr double S   = 117.0;     // Sutherland constant [K]
+                constexpr double pi  = NCPA::constants::pi_v<double>;
 
                 // Heat capacity at constant volume/pressure & characteristic
                 // temperature for O2, N2, CO2, and O3
-                constexpr double Cv_R[ 4 ]  = { 2.5, 2.5, 3.0, 3.0 };
-                constexpr double Cp_R[ 4 ]  = { 3.5, 3.5, 4.0, 4.0 };
-                constexpr double theta[ 4 ] = { 2239.1, 3352.0, 915.0, 1037.0 };
+                constexpr double Cv_R[ 4 ] = { 2.5, 2.5, 3.0, 3.0 };
+                constexpr double Cp_R[ 4 ] = { 3.5, 3.5, 4.0, 4.0 };
+                constexpr double theta[ 4 ]
+                    = { 2239.1, 3352.0, 915.0, 1037.0 };
 
                 const double c_snd_z
                     = std::sqrt( constants::GAMMA() * P_Pa / D_kgm3 );
@@ -147,10 +150,10 @@ namespace NCPA {
                 double X[ 7 ];
                 // O2 profile
                 if (z > 90.0) {
-                    X[ 0 ] = std::pow( 10.0,
-                                       49.296 - 1.5524 * z + 1.8714e-2 * z2
-                                           - 1.1069e-4 * z3 + 3.199e-7 * z4
-                                           - 3.6211e-10 * z5 );
+                    X[ 0 ]
+                        = std::pow( 10.0, 49.296 - 1.5524 * z + 1.8714e-2 * z2
+                                              - 1.1069e-4 * z3 + 3.199e-7 * z4
+                                              - 3.6211e-10 * z5 );
                 } else {
                     X[ 0 ] = std::pow( 10.0, -0.67887 );
                 }
@@ -171,10 +174,10 @@ namespace NCPA {
                 if (z > 80.0) {
                     X[ 3 ] = std::pow( 10.0, -4.234 - 3.0975e-2 * z );
                 } else {
-                    X[ 3 ] = std::pow( 10.0,
-                                       -19.027 + 1.3093 * z - 4.6496e-2 * z2
-                                           + 7.8543e-4 * z3 - 6.5169e-6 * z4
-                                           + 2.1343e-8 * z5 );
+                    X[ 3 ]
+                        = std::pow( 10.0, -19.027 + 1.3093 * z - 4.6496e-2 * z2
+                                              + 7.8543e-4 * z3 - 6.5169e-6 * z4
+                                              + 2.1343e-8 * z5 );
                 }
 
                 // O profile
@@ -220,7 +223,8 @@ namespace NCPA {
 
                 // Nondimensional atmospheric quantities
                 const double sigma = 5.0 / std::sqrt( 21.0 );
-                const double nn = ( 4.0 / 5.0 ) * std::sqrt( 3.0 / 7.0 ) * Z_rot_;
+                const double nn
+                    = ( 4.0 / 5.0 ) * std::sqrt( 3.0 / 7.0 ) * Z_rot_;
                 const double chi  = 3.0 * nn * nu / 4.0;
                 const double cchi = 2.36 * chi;
 
@@ -229,10 +233,12 @@ namespace NCPA {
                 const double cchi2 = cchi * cchi;
                 const double a_cl
                     = ( 2.0 * pi * freq_Hz / c_snd_z )
-                    * std::sqrt( 0.5 * ( std::sqrt( 1.0 + nu2 ) - 1.0 )
-                                 * ( 1.0 + cchi2 )
-                                 / ( ( 1.0 + nu2 )
-                                     * ( 1.0 + ( sigma * cchi ) * ( sigma * cchi ) ) ) );
+                    * std::sqrt(
+                          0.5 * ( std::sqrt( 1.0 + nu2 ) - 1.0 )
+                          * ( 1.0 + cchi2 )
+                          / ( ( 1.0 + nu2 )
+                              * ( 1.0
+                                  + ( sigma * cchi ) * ( sigma * cchi ) ) ) );
                 const double a_rot
                     = ( 2.0 * pi * freq_Hz / c_snd_z ) * X_ON
                     * ( ( sigma * sigma - 1.0 ) * chi / ( 2.0 * sigma ) )
@@ -242,37 +248,37 @@ namespace NCPA {
 
                 // Vibrational relaxation
                 const double Tr = std::pow( T_K / T_o, -1.0 / 3.0 ) - 1.0;
-                const double A1 = ( X[ 0 ] + X[ 1 ] ) * 24.0 * std::exp( -9.16 * Tr );
-                const double A2 = ( X[ 4 ] + X[ 5 ] ) * 2400.0;
-                const double B  = 40400.0 * std::exp( 10.0 * Tr );
-                const double C  = 0.02 * std::exp( -11.2 * Tr );
-                const double D  = 0.391 * std::exp( 8.41 * Tr );
-                const double E  = 9.0 * std::exp( -19.9 * Tr );
-                const double F  = 60000.0;
-                const double G  = 28000.0 * std::exp( -4.17 * Tr );
-                const double H  = 22000.0 * std::exp( -7.68 * Tr );
-                const double I  = 15100.0 * std::exp( -10.4 * Tr );
-                const double J  = 11500.0 * std::exp( -9.17 * Tr );
-                const double K  = 8.48e8 * std::exp( 9.17 * Tr );
-                const double L  = std::exp( -7.72 * Tr );
-                const double ZZ = H * X[ 2 ] + I * ( X[ 0 ] + 0.5 * X[ 4 ] )
-                                + J * ( X[ 1 ] + 0.5 * X[ 5 ] )
-                                + K * ( X[ 6 ] + X[ 3 ] );
-                const double hu       = 100.0 * ( X[ 3 ] + X[ 6 ] );
-                const double pref     = ( P_Pa / P_o ) * ( mu_o / mu );
-                const double f_vib[ 4 ] = {
-                    pref * ( A1 + A2 + B * hu * ( C + hu ) * ( D + hu ) ),
-                    pref * ( E + F * X[ 3 ] + G * X[ 6 ] ),
-                    pref * ZZ,
-                    pref * 1.2e5 * L
-                };
+                const double A1
+                    = ( X[ 0 ] + X[ 1 ] ) * 24.0 * std::exp( -9.16 * Tr );
+                const double A2   = ( X[ 4 ] + X[ 5 ] ) * 2400.0;
+                const double B    = 40400.0 * std::exp( 10.0 * Tr );
+                const double C    = 0.02 * std::exp( -11.2 * Tr );
+                const double D    = 0.391 * std::exp( 8.41 * Tr );
+                const double E    = 9.0 * std::exp( -19.9 * Tr );
+                const double F    = 60000.0;
+                const double G    = 28000.0 * std::exp( -4.17 * Tr );
+                const double H    = 22000.0 * std::exp( -7.68 * Tr );
+                const double I    = 15100.0 * std::exp( -10.4 * Tr );
+                const double J    = 11500.0 * std::exp( -9.17 * Tr );
+                const double K    = 8.48e8 * std::exp( 9.17 * Tr );
+                const double L    = std::exp( -7.72 * Tr );
+                const double ZZ   = H * X[ 2 ] + I * ( X[ 0 ] + 0.5 * X[ 4 ] )
+                                  + J * ( X[ 1 ] + 0.5 * X[ 5 ] )
+                                  + K * ( X[ 6 ] + X[ 3 ] );
+                const double hu   = 100.0 * ( X[ 3 ] + X[ 6 ] );
+                const double pref = ( P_Pa / P_o ) * ( mu_o / mu );
+                const double f_vib[ 4 ]
+                    = { pref * ( A1 + A2 + B * hu * ( C + hu ) * ( D + hu ) ),
+                        pref * ( E + F * X[ 3 ] + G * X[ 6 ] ), pref * ZZ,
+                        pref * 1.2e5 * L };
 
                 double a_vib = 0.0;
                 for (size_t m = 0; m < 4; ++m) {
                     const double ratio = theta[ m ] / T_K;
                     const double exp_r = std::exp( -ratio );
                     const double denom = 1.0 - exp_r;
-                    const double C_R   = ( ratio * ratio * exp_r ) / ( denom * denom );
+                    const double C_R
+                        = ( ratio * ratio * exp_r ) / ( denom * denom );
                     const double A_max = ( X[ m ] * ( pi * 0.5 ) * C_R )
                                        / ( Cp_R[ m ] * ( Cv_R[ m ] + C_R ) );
                     const double fr    = freq_Hz / f_vib[ m ];
@@ -289,7 +295,8 @@ namespace NCPA {
             struct has_shape : std::false_type {};
 
             template<typename C>
-            struct has_shape<C, std::void_t<decltype( std::declval<const C&>().shape() )>>
+            struct has_shape<
+                C, std::void_t<decltype( std::declval<const C&>().shape() )>>
                 : std::true_type {};
 
             template<typename Container>
@@ -299,7 +306,8 @@ namespace NCPA {
                 if constexpr (has_shape<Container>::value) {
                     if (a.shape() != b.shape()) {
                         throw std::invalid_argument(
-                            std::string( fn ) + ": array shapes do not match" );
+                            std::string( fn )
+                            + ": array shapes do not match" );
                     }
                 } else {
                     if (a.size() != b.size()) {
@@ -313,7 +321,8 @@ namespace NCPA {
 
         // =====================================================================
         // Modern C++17 overloads using NCPA::units::WithUnits & any iterable
-        // container (std::vector<double>, SmartVector<double>, SmartArray<N,double>)
+        // container (std::vector<double>, SmartVector<double>,
+        // SmartArray<N,double>)
         // =====================================================================
 
         // --- Temperature & Pressure -> Density (ideal gas: rho = P / (R * T))
@@ -330,9 +339,9 @@ namespace NCPA {
             const NCPA::units::WithUnits<double>& t,
             const NCPA::units::WithUnits<double>& p,
             const units_ptr_t units_out = NCPA_ATMOS_TP2D_D_UNITS ) {
-            const double rho_si = p.get_as( NCPA_ATMOS_TP2D_P_UNITS )
-                                / ( constants::R()
-                                    * t.get_as( NCPA_ATMOS_TP2D_T_UNITS ) );
+            const double rho_si
+                = p.get_as( NCPA_ATMOS_TP2D_P_UNITS )
+                / ( constants::R() * t.get_as( NCPA_ATMOS_TP2D_T_UNITS ) );
             NCPA::units::WithUnits<double> res( rho_si,
                                                 NCPA_ATMOS_TP2D_D_UNITS );
             return ( units_out == nullptr ? res : res.as( units_out ) );
@@ -341,14 +350,17 @@ namespace NCPA {
         /**
          * @brief Computes element-wise air density from temperature and
          *        pressure containers using the ideal gas law.
-         * @tparam Container Iterable container type (e.g., `std::vector<double>`,
-         *         `SmartVector<double>`, or `SmartArray<N, double>`).
+         * @tparam Container Iterable container type (e.g.,
+         * `std::vector<double>`, `SmartVector<double>`, or `SmartArray<N,
+         * double>`).
          * @param t Temperature values with units.
-         * @param p Pressure values with units (must have the same shape/size as @p t).
+         * @param p Pressure values with units (must have the same shape/size
+         * as @p t).
          * @param units_out Desired output density units (defaults to
          *        `"kg/m3"`; if null, returns `"kg/m3"`).
          * @return Container of density values with the requested output units.
-         * @throws std::invalid_argument If @p t and @p p shapes or sizes do not match.
+         * @throws std::invalid_argument If @p t and @p p shapes or sizes do
+         * not match.
          */
         template<typename Container,
                  std::enable_if_t<NCPA::types::is_iterable_v<Container>, int>
@@ -423,8 +435,8 @@ namespace NCPA {
          * @brief Computes temperature from scalar adiabatic sound speed
          *        (\f$T = c^2 / (\gamma R)\f$).
          * @param c Sound speed with units.
-         * @param units_out Desired output temperature units (defaults to `"K"`;
-         *        if null, returns `"K"`).
+         * @param units_out Desired output temperature units (defaults to
+         * `"K"`; if null, returns `"K"`).
          * @return Temperature with the requested output units.
          */
         inline NCPA::units::WithUnits<double> c2t(
@@ -442,8 +454,8 @@ namespace NCPA {
          *        speeds.
          * @tparam Container Iterable container type.
          * @param c Sound speed values with units.
-         * @param units_out Desired output temperature units (defaults to `"K"`;
-         *        if null, returns `"K"`).
+         * @param units_out Desired output temperature units (defaults to
+         * `"K"`; if null, returns `"K"`).
          * @return Container of temperatures with the requested output units.
          */
         template<typename Container,
@@ -491,11 +503,13 @@ namespace NCPA {
          *        density containers.
          * @tparam Container Iterable container type.
          * @param p Pressure values with units.
-         * @param d Density values with units (must have the same shape/size as @p p).
+         * @param d Density values with units (must have the same shape/size as
+         * @p p).
          * @param units_out Desired output speed units (defaults to `"m/s"`;
          *        if null, returns `"m/s"`).
          * @return Container of sound speeds with the requested output units.
-         * @throws std::invalid_argument If @p p and @p d shapes or sizes do not match.
+         * @throws std::invalid_argument If @p p and @p d shapes or sizes do
+         * not match.
          */
         template<typename Container,
                  std::enable_if_t<NCPA::types::is_iterable_v<Container>, int>
@@ -512,11 +526,77 @@ namespace NCPA {
             auto it_d       = d_si.begin();
             for (auto it_o = out.begin(); it_o != out.end();
                  ++it_o, ++it_p, ++it_d) {
-                *it_o = std::sqrt( constants::GAMMA() * ( *it_p ) / ( *it_d ) );
+                *it_o
+                    = std::sqrt( constants::GAMMA() * ( *it_p ) / ( *it_d ) );
             }
             NCPA::units::WithUnits<Container> res( std::move( out ),
                                                    NCPA_ATMOS_PD2C_C_UNITS );
             return ( units_out == nullptr ? res : res.as( units_out ) );
+        }
+
+        // --- U & V Winds ->  Component along Azimuth (deg)
+        /**
+         * @brief Projects scalar horizontal wind components (@p u, @p v) onto
+         *        a propagation azimuth (degrees clockwise from North).
+         * @param u Zonal (eastward) wind component with units.
+         * @param v Meridional (northward) wind component with units.
+         * @param azimuth Propagation azimuth in degrees clockwise from North.
+         * @param units_out Desired output wind-speed units (defaults to the
+         *        units of @p u when null).
+         * @return Wind component along @p azimuth with the requested units.
+         */
+        inline NCPA::units::WithUnits<double> uv2wc(
+            const NCPA::units::WithUnits<double>& u,
+            const NCPA::units::WithUnits<double>& v, double azimuth,
+            const units_ptr_t units_out = nullptr ) {
+            const units_ptr_t uout
+                = ( units_out == nullptr ? u.get_units() : units_out );
+            return NCPA::units::WithUnits<double> {
+                u.get_as( uout ) * std::sin( NCPA::math::deg2rad( azimuth ) )
+                    + v.get_as( uout )
+                          * std::cos( NCPA::math::deg2rad( azimuth ) ),
+                uout
+            };
+        }
+
+        /**
+         * @brief Projects element-wise horizontal wind component containers
+         *        (@p u, @p v) onto a propagation azimuth (degrees clockwise
+         *        from North).
+         * @tparam Container Iterable container type.
+         * @param u Zonal (eastward) wind components with units.
+         * @param v Meridional (northward) wind components with units (must
+         *        match shape/size of @p u).
+         * @param azimuth Propagation azimuth in degrees clockwise from North.
+         * @param units_out Desired output wind-speed units (defaults to the
+         *        units of @p u when null).
+         * @return Container of wind components along @p azimuth with the
+         *         requested units.
+         * @throws std::invalid_argument If @p u and @p v shapes or sizes do
+         *         not match.
+         */
+        template<typename Container,
+                 std::enable_if_t<NCPA::types::is_iterable_v<Container>, int>
+                 = 0>
+        inline NCPA::units::WithUnits<Container> uv2wc(
+            const NCPA::units::WithUnits<Container>& u,
+            const NCPA::units::WithUnits<Container>& v, double azimuth,
+            const units_ptr_t units_out = nullptr ) {
+            detail::assert_same_shape( u.get(), v.get(), "uv2wc" );
+            const units_ptr_t uout
+                = ( units_out == nullptr ? u.get_units() : units_out );
+            const auto u_conv = u.as( uout );
+            const auto v_conv = v.as( uout );
+            Container out     = u.get();
+            auto it_u         = u_conv.begin();
+            auto it_v         = v_conv.begin();
+            double sinaz      = std::sin( NCPA::math::deg2rad( azimuth ) );
+            double cosaz      = std::cos( NCPA::math::deg2rad( azimuth ) );
+            for (auto it_o = out.begin(); it_o != out.end();
+                 ++it_o, ++it_u, ++it_v) {
+                *it_o = *it_u * sinaz + *it_v * cosaz;
+            }
+            return NCPA::units::WithUnits<Container>( std::move( out ), uout );
         }
 
         // --- U & V Winds -> Wind Speed
@@ -537,7 +617,8 @@ namespace NCPA {
                 = ( units_out == nullptr ? u.get_units() : units_out );
             const double uu = u.get_as( uout );
             const double vv = v.get_as( uout );
-            return NCPA::units::WithUnits<double>( std::hypot( uu, vv ), uout );
+            return NCPA::units::WithUnits<double>( std::hypot( uu, vv ),
+                                                   uout );
         }
 
         /**
@@ -549,8 +630,10 @@ namespace NCPA {
          *        match the shape/size of @p u).
          * @param units_out Desired output speed units (defaults to the units
          *        of @p u when null).
-         * @return Container of wind speed magnitudes with the requested output units.
-         * @throws std::invalid_argument If @p u and @p v shapes or sizes do not match.
+         * @return Container of wind speed magnitudes with the requested output
+         * units.
+         * @throws std::invalid_argument If @p u and @p v shapes or sizes do
+         * not match.
          */
         template<typename Container,
                  std::enable_if_t<NCPA::types::is_iterable_v<Container>, int>
@@ -606,8 +689,10 @@ namespace NCPA {
          *        match the shape/size of @p u).
          * @param units_out Desired output angle units (defaults to `"deg"`;
          *        if null, returns `"deg"`).
-         * @return Container of wind direction azimuths with the requested output units.
-         * @throws std::invalid_argument If @p u and @p v shapes or sizes do not match.
+         * @return Container of wind direction azimuths with the requested
+         * output units.
+         * @throws std::invalid_argument If @p u and @p v shapes or sizes do
+         * not match.
          */
         template<typename Container,
                  std::enable_if_t<NCPA::types::is_iterable_v<Container>, int>
@@ -650,8 +735,9 @@ namespace NCPA {
                 = ( units_out == nullptr ? ws.get_units() : units_out );
             const double val
                 = ws.get_as( uout )
-                * std::cos( wd.get_as( NCPA::units::Units::from_string( "rad" ) )
-                            - NCPA::math::deg2rad( az ) );
+                * std::cos(
+                      wd.get_as( NCPA::units::Units::from_string( "rad" ) )
+                      - NCPA::math::deg2rad( az ) );
             return NCPA::units::WithUnits<double>( val, uout );
         }
 
@@ -665,8 +751,10 @@ namespace NCPA {
          * @param az Propagation azimuth in degrees (clockwise from north).
          * @param units_out Desired output speed units (defaults to the units
          *        of @p ws when null).
-         * @return Container of projected wind components with the requested output units.
-         * @throws std::invalid_argument If @p ws and @p wd shapes or sizes do not match.
+         * @return Container of projected wind components with the requested
+         * output units.
+         * @throws std::invalid_argument If @p ws and @p wd shapes or sizes do
+         * not match.
          */
         template<typename Container,
                  std::enable_if_t<NCPA::types::is_iterable_v<Container>, int>
@@ -678,7 +766,7 @@ namespace NCPA {
             detail::assert_same_shape( ws.get(), wd.get(), "w2wc" );
             const units_ptr_t uout
                 = ( units_out == nullptr ? ws.get_units() : units_out );
-            const auto ws_conv  = ws.as( uout );
+            const auto ws_conv = ws.as( uout );
             const auto wd_rad
                 = wd.as( NCPA::units::Units::from_string( "rad" ) );
             const double az_rad = NCPA::math::deg2rad( az );
@@ -728,14 +816,19 @@ namespace NCPA {
          *        the Sutherland-Bass (2004) absorption model.
          * @tparam Container Iterable container type.
          * @param zs Altitudes with length units.
-         * @param ts Temperatures with temperature units (must match shape/size of @p zs).
-         * @param ps Pressures with pressure units (must match shape/size of @p zs).
-         * @param ds Densities with density units (must match shape/size of @p zs).
+         * @param ts Temperatures with temperature units (must match shape/size
+         * of @p zs).
+         * @param ps Pressures with pressure units (must match shape/size of @p
+         * zs).
+         * @param ds Densities with density units (must match shape/size of @p
+         * zs).
          * @param freq Acoustic frequency in Hz.
          * @param units_out Desired output attenuation units (defaults to
          *        `"np/m"`; if null, returns `"np/m"`).
-         * @return Container of attenuation coefficients with the requested output units.
-         * @throws std::invalid_argument If input container shapes or sizes do not match.
+         * @return Container of attenuation coefficients with the requested
+         * output units.
+         * @throws std::invalid_argument If input container shapes or sizes do
+         * not match.
          */
         template<typename Container,
                  std::enable_if_t<NCPA::types::is_iterable_v<Container>, int>
@@ -837,9 +930,8 @@ namespace NCPA {
             const units_ptr_t units ) {
             std::vector<double> c( t.size() );
             for (size_t i = 0; i < t.size(); ++i) {
-                c[ i ]
-                    = t2c( NCPA::units::WithUnits<double>( t[ i ], units ) )
-                          .get();
+                c[ i ] = t2c( NCPA::units::WithUnits<double>( t[ i ], units ) )
+                             .get();
             }
             return c;
         }
@@ -892,9 +984,8 @@ namespace NCPA {
             const units_ptr_t units ) {
             std::vector<double> t( c.size() );
             for (size_t i = 0; i < c.size(); ++i) {
-                t[ i ]
-                    = c2t( NCPA::units::WithUnits<double>( c[ i ], units ) )
-                          .get();
+                t[ i ] = c2t( NCPA::units::WithUnits<double>( c[ i ], units ) )
+                             .get();
             }
             return t;
         }
@@ -942,8 +1033,8 @@ namespace NCPA {
                                 = NCPA_ATMOS_PD2C_C_UNITS ) {
             vector_u_t c( p.size(), units_out );
             for (size_t i = 0; i < p.size(); i++) {
-                c.set( i,
-                       pd2c( p.get_scalar( i ), d.get_scalar( i ), units_out ) );
+                c.set( i, pd2c( p.get_scalar( i ), d.get_scalar( i ),
+                                units_out ) );
             }
             return c;
         }
@@ -990,10 +1081,11 @@ namespace NCPA {
             const units_ptr_t units_out = NCPA_ATMOS_PD2C_C_UNITS ) {
             std::vector<double> c( p.size() );
             for (size_t i = 0; i < p.size(); ++i) {
-                c[ i ] = pd2c( NCPA::units::WithUnits<double>( p[ i ], p_units ),
-                               NCPA::units::WithUnits<double>( d[ i ], d_units ),
-                               units_out )
-                             .get();
+                c[ i ]
+                    = pd2c( NCPA::units::WithUnits<double>( p[ i ], p_units ),
+                            NCPA::units::WithUnits<double>( d[ i ], d_units ),
+                            units_out )
+                          .get();
             }
             return c;
         }
@@ -1021,11 +1113,10 @@ namespace NCPA {
             const NCPA::units::Vector3DWithUnits<T>& d,
             const units_ptr_t units_out = NCPA_ATMOS_PD2C_C_UNITS ) {
             return NCPA::units::Vector3DWithUnits<T>(
-                pd2c(
-                    static_cast<const NCPA::arrays::ndvector<3, T>&>( p ),
-                    p.get_units(),
-                    static_cast<const NCPA::arrays::ndvector<3, T>&>( d ),
-                    d.get_units(), units_out ),
+                pd2c( static_cast<const NCPA::arrays::ndvector<3, T>&>( p ),
+                      p.get_units(),
+                      static_cast<const NCPA::arrays::ndvector<3, T>&>( d ),
+                      d.get_units(), units_out ),
                 units_out );
         }
 
@@ -1056,7 +1147,8 @@ namespace NCPA {
                 = ( units_out == nullptr ? u.get_units() : units_out );
             vector_u_t ws( u.size(), uout );
             for (size_t i = 0; i < u.size(); i++) {
-                ws.set( i, uv2ws( u.get_scalar( i ), v.get_scalar( i ), uout ) );
+                ws.set( i,
+                        uv2ws( u.get_scalar( i ), v.get_scalar( i ), uout ) );
             }
             return ws;
         }
@@ -1372,17 +1464,14 @@ namespace NCPA {
             = NCPA_ATMOS_SUTHERLAND_BASS_ATTENUATION_ALPHA_UNITS ) {
             std::vector<double> alpha( z.size() );
             for (size_t i = 0; i < z.size(); ++i) {
-                alpha[ i ] = attenuation_sutherland_bass(
-                                 NCPA::units::WithUnits<double>( z[ i ],
-                                                                 z_units ),
-                                 NCPA::units::WithUnits<double>( t[ i ],
-                                                                 t_units ),
-                                 NCPA::units::WithUnits<double>( p[ i ],
-                                                                 p_units ),
-                                 NCPA::units::WithUnits<double>( d[ i ],
-                                                                 d_units ),
-                                 freq, units_out )
-                                 .get();
+                alpha[ i ]
+                    = attenuation_sutherland_bass(
+                          NCPA::units::WithUnits<double>( z[ i ], z_units ),
+                          NCPA::units::WithUnits<double>( t[ i ], t_units ),
+                          NCPA::units::WithUnits<double>( p[ i ], p_units ),
+                          NCPA::units::WithUnits<double>( d[ i ], d_units ),
+                          freq, units_out )
+                          .get();
             }
             return alpha;
         }

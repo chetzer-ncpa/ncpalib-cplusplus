@@ -2,7 +2,6 @@
  * @file NCPA/interpolation/builders.hpp
  * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
  * @date December 4, 2026
- * @version 1.0.0
  * @brief Factory classes for constructing concrete interpolation engines.
  *
  * Defines `NCPA::interpolation::NewInterpolatorFactory` for the unified

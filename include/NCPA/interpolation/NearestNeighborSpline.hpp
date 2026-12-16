@@ -2,7 +2,6 @@
  * @file NCPA/interpolation/NearestNeighborSpline.hpp
  * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
  * @date December 4, 2026
- * @version 1.0.0
  * @brief 1-D nearest-neighbor interpolator implementing `spline1d<FloatType>`.
  *
  * Evaluates `f(x)` at the grid point closest to `x`, estimates `df/dx` via the

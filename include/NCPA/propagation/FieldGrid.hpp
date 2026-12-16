@@ -2,7 +2,6 @@
  * @file NCPA/propagation/FieldGrid.hpp
  * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
  * @date December 10, 2026
- * @version 1.0.0
  * @brief Unit-aware N-dimensional structured field grid, axis slicing, and
  *        complex-to-scalar conversion helpers for `NCPA::propagation`.
  *
@@ -166,6 +165,52 @@ namespace NCPA {
                 grid_type values;
 
                 /**
+                 * @brief Resizes `values` to match the lengths of `axes`.
+                 */
+                void resize_to_axes() {
+                    std::array<size_t, N> shape {};
+                    for (size_t i = 0; i < N; ++i) {
+                        shape[ i ] = axes[ i ].get().size();
+                    }
+                    values.get().resize( shape );
+                }
+
+                /**
+                 * @brief Returns a const reference to coordinate axis @p i.
+                 * @param i Zero-based axis index (`0 <= i < N`).
+                 * @return Const reference to `axes[i]`.
+                 * @throws std::out_of_range If `i >= N`.
+                 */
+                const axis_type& axis( size_t i ) const {
+                    if (i >= N) {
+                        throw std::out_of_range(
+                            "FieldGrid::axis(): axis index out of range" );
+                    }
+                    return axes[ i ];
+                }
+
+                /**
+                 * @brief Returns a const reference to the coordinate axis
+                 *        named @p label.
+                 * @param label Axis label to look up.
+                 * @return Const reference to the requested axis.
+                 * @throws std::out_of_range If @p label is not found.
+                 */
+                const axis_type& axis( std::string_view label ) const {
+                    return axis( axis_index( label ) );
+                }
+
+                /**
+                 * @brief Clears stored field values and coordinate axes.
+                 */
+                void clear() {
+                    values.get().clear();
+                    for (size_t i = 0; i < N; ++i) {
+                        axes[ i ].get().clear();
+                    }
+                }
+
+                /**
                  * @brief Returns the number of grid points along axis @p i.
                  * @param i Zero-based axis index (`0 <= i < N`).
                  * @return Extent along axis @p i.
@@ -177,6 +222,17 @@ namespace NCPA {
                             "FieldGrid::dim(): axis index out of range" );
                     }
                     return values.get().dim( i );
+                }
+
+                /**
+                 * @brief Returns the number of grid points along the axis
+                 *        named @p label.
+                 * @param label Axis label to look up.
+                 * @return Extent along axis @p label.
+                 * @throws std::out_of_range If @p label is not found.
+                 */
+                size_t dim( std::string_view label ) const {
+                    return dim( axis_index( label ) );
                 }
 
                 /**

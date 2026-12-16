@@ -2,7 +2,6 @@
  * @file NCPA/linearalgebra/lu.hpp
  * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
  * @date December 4, 2026
- * @version 1.0.0
  * @brief Dense pivoted LU decomposition and band-diagonal LU decomposition.
  *
  * Provides `LUDecomposition<ELEMENTTYPE>` for general square matrices

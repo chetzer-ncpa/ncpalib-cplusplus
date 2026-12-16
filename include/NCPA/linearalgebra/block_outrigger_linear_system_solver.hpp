@@ -2,7 +2,6 @@
  * @file NCPA/linearalgebra/block_outrigger_linear_system_solver.hpp
  * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
  * @date December 4, 2026
- * @version 1.0.0
  * @brief Sherman-Morrison cyclic block-tridiagonal ("outrigger") linear system solver.
  *
  * Implements `NCPA::linear::block_outrigger_linear_system_solver<ELEMENTTYPE>`,

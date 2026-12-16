@@ -2,7 +2,6 @@
  * @file NCPA/configuration/ArgumentParser.hpp
  * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
  * @date December 4, 2026
- * @version 1.0.0
  * @brief Command-line tokenizer and parser (`CommandLineParser`) with unit
  *        suffix recognition, mode enforcement, and `Configuration` application.
  *

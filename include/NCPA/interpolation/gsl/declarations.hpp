@@ -2,7 +2,6 @@
  * @file NCPA/interpolation/gsl/declarations.hpp
  * @author Claus Hetzer (claus@olemiss.edu), National Center for Physical Acoustics, the University of Mississippi
  * @date December 4, 2026
- * @version 1.0.0
  * @brief Forward declarations for the GSL interpolation backend.
  *
  * Forward-declares `NCPA::interpolation::GSL::GSLSpline` when
