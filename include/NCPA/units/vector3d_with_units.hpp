@@ -25,6 +25,8 @@
 // void swap( NCPA::units::Vector3DWithUnits<T>&,
 //            NCPA::units::Vector3DWithUnits<T>& ) noexcept;
 
+NCPA_SUPPRESS_DEPRECATION_PUSH
+
 namespace NCPA {
     namespace units {
 
@@ -444,3 +446,5 @@ namespace NCPA {
         };
     }  // namespace units
 }  // namespace NCPA
+
+NCPA_SUPPRESS_DEPRECATION_POP

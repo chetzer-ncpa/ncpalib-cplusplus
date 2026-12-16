@@ -17,6 +17,8 @@
 #  define NCPA_INTERPOLATION_DEFAULT_1D_EXTRAPOLATOR FORBIDDEN
 #endif
 
+NCPA_SUPPRESS_DEPRECATION_PUSH
+
 namespace NCPA {
     namespace interpolation {
 
@@ -224,3 +226,5 @@ namespace NCPA {
 //     using std::swap;
 //     swap( a._engine, b._engine );
 // }
+
+NCPA_SUPPRESS_DEPRECATION_POP

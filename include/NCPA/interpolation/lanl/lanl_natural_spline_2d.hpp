@@ -58,6 +58,8 @@ static void swap(
     NCPA::interpolation::LANL::natural_spline_2d<T, U>& a,
     NCPA::interpolation::LANL::natural_spline_2d<T, U>& b ) noexcept;
 
+NCPA_SUPPRESS_DEPRECATION_PUSH
+
 namespace NCPA {
     namespace interpolation {
         namespace LANL {
@@ -642,3 +644,5 @@ static void swap(
     swap( a._node_vals, b._node_vals );
     swap( a._node_slopes, b._node_slopes );
 }
+
+NCPA_SUPPRESS_DEPRECATION_POP

@@ -20,6 +20,8 @@
 #include <utility>
 #include <vector>
 
+NCPA_SUPPRESS_DEPRECATION_PUSH
+
 template<typename T, typename U>
 static void swap(
     NCPA::interpolation::stratified_spline_2d<T, U>& a,
@@ -216,3 +218,5 @@ static void swap(
     swap( a._stratified_axis, b._stratified_axis );
     swap( a._interp1d, b._interp1d );
 }
+
+NCPA_SUPPRESS_DEPRECATION_POP

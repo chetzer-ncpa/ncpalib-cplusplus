@@ -13,6 +13,8 @@
 #include <unordered_map>
 #include <vector>
 
+NCPA_SUPPRESS_DEPRECATION_PUSH
+
 namespace NCPA {
     namespace units {
 
@@ -441,3 +443,5 @@ namespace NCPA {
         };
     }  // namespace units
 }  // namespace NCPA
+
+NCPA_SUPPRESS_DEPRECATION_POP

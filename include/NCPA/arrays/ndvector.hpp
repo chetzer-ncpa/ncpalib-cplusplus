@@ -1,5 +1,7 @@
 #pragma once
 
+#include "NCPA/defines.hpp"
+
 #include "NCPA/arrays/declarations.hpp"
 #include "NCPA/arrays/exceptions.hpp"
 
@@ -9,6 +11,8 @@
 #include <stdexcept>
 #include <utility>
 #include <vector>
+
+NCPA_SUPPRESS_DEPRECATION_PUSH
 
 namespace NCPA {
     namespace arrays {
@@ -558,3 +562,5 @@ namespace NCPA {
 
     }  // namespace arrays
 }  // namespace NCPA
+
+NCPA_SUPPRESS_DEPRECATION_POP

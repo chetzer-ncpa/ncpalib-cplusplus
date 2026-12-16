@@ -58,6 +58,8 @@ static void swap(
     NCPA::interpolation::LANL::hybrid_spline_3d<T, U>& a,
     NCPA::interpolation::LANL::hybrid_spline_3d<T, U>& b ) noexcept;
 
+NCPA_SUPPRESS_DEPRECATION_PUSH
+
 namespace NCPA {
     namespace interpolation {
         namespace LANL {
@@ -1437,3 +1439,5 @@ static void swap(
     swap( a._dfdx_slopes, b._dfdx_slopes );
     swap( a._dfdy_slopes, b._dfdy_slopes );
 }
+
+NCPA_SUPPRESS_DEPRECATION_POP

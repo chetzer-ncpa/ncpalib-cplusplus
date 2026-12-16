@@ -30,6 +30,7 @@
 
 // new API
 #include "NCPA/interpolation/abstract_spline.hpp"
+#include "NCPA/defines.hpp"
 #include "NCPA/interpolation/declarations.hpp"
 #include "NCPA/interpolation/exceptions.hpp"
 #include "NCPA/interpolation/NearestNeighborSpline.hpp"
@@ -159,6 +160,7 @@ namespace NCPA {
         };
 
         // old API
+        NCPA_SUPPRESS_DEPRECATION_PUSH
         template<typename INDEPTYPE, typename DEPTYPE>
         class [[deprecated(
             "Use NCPA::interpolation::NewInterpolatorFactory or "
@@ -428,6 +430,7 @@ namespace NCPA {
                     return extrap;
                 }
         };
+        NCPA_SUPPRESS_DEPRECATION_POP
 
     }  // namespace interpolation
 }  // namespace NCPA

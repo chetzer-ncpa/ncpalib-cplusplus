@@ -14,6 +14,8 @@
 #include <unordered_map>
 #include <vector>
 
+NCPA_SUPPRESS_DEPRECATION_PUSH
+
 namespace NCPA {
     namespace units {
 
@@ -416,3 +418,5 @@ namespace NCPA {
 //           static_cast<NCPA::arrays::vector2d_t<T>&>( b ) );
 //     swap( a._units, b._units );
 // }
+
+NCPA_SUPPRESS_DEPRECATION_POP

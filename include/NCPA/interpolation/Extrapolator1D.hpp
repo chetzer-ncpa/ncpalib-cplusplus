@@ -8,6 +8,8 @@
 #include <memory>
 #include <stdexcept>
 
+NCPA_SUPPRESS_DEPRECATION_PUSH
+
 namespace NCPA {
     namespace interpolation {
         template<typename INDEPTYPE, typename DEPTYPE>
@@ -659,3 +661,5 @@ static void swap( NCPA::interpolation::Extrapolator1D<T, U>& a,
     using std::swap;
     swap( a._engine, b._engine );
 }
+
+NCPA_SUPPRESS_DEPRECATION_POP

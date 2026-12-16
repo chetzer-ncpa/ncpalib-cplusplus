@@ -5,6 +5,20 @@
 #include <stdexcept>
 #include <string>
 
+#if defined( __GNUC__ ) || defined( __clang__ )
+#  define NCPA_SUPPRESS_DEPRECATION_PUSH \
+      _Pragma( "GCC diagnostic push" )   \
+      _Pragma( "GCC diagnostic ignored \"-Wdeprecated-declarations\"" )
+#  define NCPA_SUPPRESS_DEPRECATION_POP _Pragma( "GCC diagnostic pop" )
+#elif defined( _MSC_VER )
+#  define NCPA_SUPPRESS_DEPRECATION_PUSH \
+      __pragma( warning( push ) ) __pragma( warning( disable : 4996 ) )
+#  define NCPA_SUPPRESS_DEPRECATION_POP __pragma( warning( pop ) )
+#else
+#  define NCPA_SUPPRESS_DEPRECATION_PUSH
+#  define NCPA_SUPPRESS_DEPRECATION_POP
+#endif
+
 #define DECLARE_PURE_VIRTUAL_CLONE_METHOD( _CLASS_ ) \
     virtual std::unique_ptr<_CLASS_> clone() const = 0;
 #define DECLARE_OVERRIDE_CLONE_METHOD( _SUPERCLASS_ ) \

@@ -59,6 +59,8 @@ static void swap(
     NCPA::interpolation::LANL::bicubic_spline_2d<T, U>& a,
     NCPA::interpolation::LANL::bicubic_spline_2d<T, U>& b ) noexcept;
 
+NCPA_SUPPRESS_DEPRECATION_PUSH
+
 namespace NCPA {
     namespace interpolation {
         namespace LANL {
@@ -572,3 +574,5 @@ static void swap(
     swap( a._dfdx_coeffs, b._dfdx_coeffs );
     swap( a._dfdy_coeffs, b._dfdy_coeffs );
 }
+
+NCPA_SUPPRESS_DEPRECATION_POP

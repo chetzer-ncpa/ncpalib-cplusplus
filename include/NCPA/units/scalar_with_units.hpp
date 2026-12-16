@@ -12,6 +12,8 @@
 #include <unordered_map>
 #include <vector>
 
+NCPA_SUPPRESS_DEPRECATION_PUSH
+
 namespace NCPA {
     namespace units {
         template<typename T,
@@ -387,3 +389,5 @@ namespace NCPA {
 
     }  // namespace units
 }  // namespace NCPA
+
+NCPA_SUPPRESS_DEPRECATION_POP

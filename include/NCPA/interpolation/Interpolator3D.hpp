@@ -15,6 +15,8 @@ template<typename T, typename U>
 static void swap( NCPA::interpolation::Interpolator3D<T, U>& a,
                   NCPA::interpolation::Interpolator3D<T, U>& b ) noexcept;
 
+NCPA_SUPPRESS_DEPRECATION_PUSH
+
 namespace NCPA {
     namespace interpolation {
 
@@ -127,3 +129,5 @@ static void swap( NCPA::interpolation::Interpolator3D<T, U>& a,
     using std::swap;
     swap( a._engine, b._engine );
 }
+
+NCPA_SUPPRESS_DEPRECATION_POP

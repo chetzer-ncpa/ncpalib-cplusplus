@@ -127,6 +127,8 @@ template<typename T, typename U>
 static void swap( NCPA::interpolation::_spline_3d<T, U>& a,
                   NCPA::interpolation::_spline_3d<T, U>& b ) noexcept;
 
+NCPA_SUPPRESS_DEPRECATION_PUSH
+
 namespace NCPA {
     namespace interpolation {
         template<typename INDEPTYPE, typename DEPTYPE>
@@ -282,3 +284,5 @@ namespace NCPA {
 template<typename T, typename U>
 static void swap( NCPA::interpolation::_spline_3d<T, U>& a,
                   NCPA::interpolation::_spline_3d<T, U>& b ) noexcept {}
+
+NCPA_SUPPRESS_DEPRECATION_POP

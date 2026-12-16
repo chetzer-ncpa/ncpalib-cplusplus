@@ -18,6 +18,8 @@
 #include <tuple>
 #include <vector>
 
+NCPA_SUPPRESS_DEPRECATION_PUSH
+
 template<typename T,typename U>
 static void swap( NCPA::interpolation::nearest_neighbor_spline_1d<T,U>& a,
                   NCPA::interpolation::nearest_neighbor_spline_1d<T,U>& b ) noexcept;
@@ -145,3 +147,5 @@ static void swap( NCPA::interpolation::nearest_neighbor_spline_1d<T,U>& a,
     swap( a._f, b._f );
     swap( a._size, b._size );
 }
+
+NCPA_SUPPRESS_DEPRECATION_POP
