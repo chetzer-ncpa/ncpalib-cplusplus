@@ -62,10 +62,10 @@ namespace NCPA {
             ,
             GSL_STEFFEN  ///< 1-D GSL monotonic Steffen spline (GSL >= 2).
 #  endif
+#endif
             ,
             DELAUNAY_CLOUGH_TOCHER_2D  ///< 2-D Delaunay triangulation with
                                        ///< Clough-Tocher interpolation
-#endif
         };
 
         /**

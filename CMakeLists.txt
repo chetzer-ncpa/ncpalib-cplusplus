@@ -26,6 +26,8 @@ option(NCPALIB_USE_GSL "Allow GSL interpolation backend if headers are found" ON
 option(NCPALIB_USE_GSL_STEFFEN "Allow GSL Steffen interpolation if GSL >= 2.0 is found" ON)
 option(NCPALIB_USE_LANL "Allow LANL interpolation backend if headers are found" ON)
 option(NCPALIB_USE_NETCDF "Allow NetCDF support if headers are found" ON)
+option(NCPALIB_USE_FFTW3 "Allow FFTW3 FFT backend if headers are found" ON)
+option(NCPALIB_USE_POCKETFFT "Allow PocketFFT header-only FFT backend if headers are found" ON)
 
 # ------------------------------------------------------------------------------
 # Header-only INTERFACE library target
@@ -43,6 +45,11 @@ target_include_directories(ncpalib
 
 if(NOT NCPALIB_USE_GSL)
     target_compile_definitions(ncpalib INTERFACE NCPA_USE_GSL=0)
+else()
+    find_package(GSL QUIET)
+    if(GSL_FOUND)
+        target_link_libraries(ncpalib INTERFACE GSL::gsl GSL::gslcblas)
+    endif()
 endif()
 if(NOT NCPALIB_USE_GSL_STEFFEN)
     target_compile_definitions(ncpalib INTERFACE NCPA_USE_GSL_STEFFEN=0)
@@ -52,6 +59,17 @@ if(NOT NCPALIB_USE_LANL)
 endif()
 if(NOT NCPALIB_USE_NETCDF)
     target_compile_definitions(ncpalib INTERFACE NCPA_USE_NETCDF=0)
+endif()
+if(NOT NCPALIB_USE_FFTW3)
+    target_compile_definitions(ncpalib INTERFACE NCPA_USE_FFTW3=0)
+else()
+    find_library(NCPALIB_FFTW3_LIBRARY NAMES fftw3)
+    if(NCPALIB_FFTW3_LIBRARY)
+        target_link_libraries(ncpalib INTERFACE ${NCPALIB_FFTW3_LIBRARY})
+    endif()
+endif()
+if(NOT NCPALIB_USE_POCKETFFT)
+    target_compile_definitions(ncpalib INTERFACE NCPA_USE_POCKETFFT=0)
 endif()
 
 # ------------------------------------------------------------------------------
